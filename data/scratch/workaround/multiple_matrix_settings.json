@@ -1,0 +1,13 @@
+{
+  "version": "multiple_matrix_settings_v1",
+  "approved": "ACK 21 Nov 2026 (AVS-ENH-2026-11-21 E-02, E-03, E-08). Grid values are the brief's own.",
+  "sd_moves": [1, 2, 3],
+  "iv_changes_pts": [-10, 0, 12],
+  "sessions_held": [3, 10],
+  "sd_horizon_sessions": 10,
+  "multiples_named": [2, 5, 10],
+  "sessions_per_year": 252,
+  "calendar_days_per_year": 365,
+  "calendar_days_per_session": 1.4,
+  "rate_when_not_on_handoff": null
+}
