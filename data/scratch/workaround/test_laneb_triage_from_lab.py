@@ -198,3 +198,39 @@ def test_the_prefill_cannot_be_mistaken_for_a_finished_triage(world):
 def test_a_missing_hand_off_stops_with_its_name(tmp_path):
     with pytest.raises(FileNotFoundError, match="handoff.csv"):
         tfl.build_prefill(tmp_path / "nowhere", SESSION, batches=[1], packs_folder=tmp_path, handoff_root=tmp_path)
+
+
+# ---------------------------------------------------------------- AVS-ENH-2026-11-21 E-02 / E-03 / E-08 on the prefill
+MM_LAB = {"contract_iv": "0.40", "valuation_rate_annual": "0.04", "valuation_dividend_yield_annual": "0.0",
+          "contract_calendar_dte_reference_date": "2026-11-19"}
+
+
+def test_the_prefill_shows_what_the_labs_contract_needs_for_2x_5x_and_10x():
+    lab = lab_row("AAA", 1, **MM_LAB)
+    row = tfl._prefill_row(lab, 1, {}, {"atr14": "1.96"}, {}, "rev-1")
+    assert row["mm_state"] == "OK" and "saved IV 40.0%" in row["mm_basis"]
+    assert float(row["sd_1d_usd"]) == pytest.approx(83.35 * 0.40 / 252 ** 0.5, abs=0.01)
+    assert row["strike_dist_sd10d"] and row["target_dist_sd10d"] and row["stop_dist_sd10d"]
+    assert float(row["atr14_vs_breakeven"]) > 0
+    assert len(json.loads(row["mm_grid_json"])) == 18
+    for column in ("mm_2x", "mm_5x", "mm_10x"):
+        assert "SD" in row[column] or row[column] == "not reached in the grid"
+    assert "MULTIPLE_MATRIX" not in row["prefill_gaps"]
+
+
+def test_the_matrix_uses_the_labs_saved_quote_and_says_the_other_side_is_not_priced():
+    row = tfl._prefill_row(lab_row("AAA", 1, **MM_LAB), 1, {}, {}, {}, "rev-1")
+    assert "bought at the ask 3.5" in row["mm_basis"]
+    assert row["mm_other_side"].startswith("CALL: no contract on the hand-off")
+    assert row["contract_bid"] == "" and row["contract_ask"] == ""              # the live-quote columns stay blank
+
+
+def test_a_row_the_matrix_cannot_price_says_why_and_shows_no_number():
+    row = tfl._prefill_row(lab_row("AAA", 1), 1, {}, {}, {}, "rev-1")            # the hand-off row has no IV
+    assert row["mm_state"] == "NO_IV" and row["mm_2x"] == "" and row["mm_grid_json"] == ""
+    assert "MULTIPLE_MATRIX:NO_IV" in row["prefill_gaps"]
+
+
+def test_the_matrix_columns_are_extra_columns_and_the_first_84_are_untouched():
+    assert len(tfl.TRIAGE_COLUMNS) == 84 and not set(tfl.MATRIX_COLUMNS) & set(tfl.TRIAGE_COLUMNS)
+    assert all(column in tfl.EXTRA_COLUMNS for column in tfl.MATRIX_COLUMNS)

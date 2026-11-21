@@ -39,6 +39,8 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 
+import multiple_matrix
+
 VERSION = "triage_from_lab_v1"
 WORK = Path("data") / "scratch" / "workaround"
 PACKS_ROOT = Path("data") / "scratch" / "ticker_packs"
@@ -61,6 +63,11 @@ TRIAGE_COLUMNS = [
 EXTRA_COLUMNS = ["trig_kind", "trig_v", "trig_lo", "trig_hi", "stop_dir", "stop_v", "half_v", "inval_v",
                  "lab_saved_bid", "lab_saved_ask", "lab_saved_oi", "lab_saved_quote_tier", "lab_earnings_date", "lb_focus",
                  "pack_as_of", "prefill_gaps", "prefill_state"]
+# AVS-ENH-2026-11-21 E-02, E-03, E-08: what the Lab's contract needs for 2x, 5x and 10x. Advisory columns only.
+MATRIX_COLUMNS = multiple_matrix.MM_COLUMNS + ["mm_other_side"]
+EXTRA_COLUMNS = EXTRA_COLUMNS + MATRIX_COLUMNS
+_MATRIX_SETTINGS: dict = {}
+
 JUDGEMENT_COLUMNS = ["money_map_place", "trigger", "half_target", "level", "invalidation", "key_level", "entry_criterion", "kill",
                      "events_read", "contract_why", "narrative_catalyst", "prev_session_status", "cluster", "cluster_role",
                      "main_challenge", "rank_reason", "earnings_in_q80", "w52_check"]
@@ -208,6 +215,16 @@ def _prefill_row(lab: dict, rank: int, macro: dict | None, levels: dict | None, 
         short = [column for column in PACK_COLUMNS if not levels.get(column)]
         if short:
             gaps.append("PACK_SHORT_HISTORY:" + "+".join(short))
+    if not _MATRIX_SETTINGS:
+        _MATRIX_SETTINGS.update(multiple_matrix.load_settings())
+    quote_day = lab.get("contract_calendar_dte_reference_date") or lab.get("contract_trading_dte_reference_date")
+    matrix = multiple_matrix.from_lab_row(lab, _MATRIX_SETTINGS, as_of=quote_day, atr14=(levels or {}).get("atr14"))
+    row.update(matrix)
+    if matrix["mm_state"] != "OK" and contract:
+        gaps.append("MULTIPLE_MATRIX:" + matrix["mm_state"])
+    if side and contract:
+        row["mm_other_side"] = (f"{OPPOSITE[side]}: no contract on the hand-off, so not priced here; price it from the live chain "
+                                "in the deep dive (multiple_matrix.py)")
     row["prefill_gaps"] = ";".join(gaps)
     row["prefill_state"] = "PREFILLED_BY_CODE: judgement, decision and live-quote columns are blank"
     return row
@@ -276,6 +293,10 @@ def write_prefill(prefill: dict[int, list[dict]], out_folder: Path, session: str
         "- **Ticker pack, measured from daily bars:** " + ", ".join(PACK_COLUMNS) + " (pack_as_of gives the last bar).",
         "- **Numbers for the board:** trig_kind, trig_v, stop_dir, stop_v, half_v, inval_v (the Lab's levels). trig_lo and trig_hi are "
         "for a zone and are left for the chat.",
+        "- **What the Lab's contract needs for 2x, 5x and 10x (AVS-ENH E-02, E-03, E-08):** " + ", ".join(MATRIX_COLUMNS) + ". "
+        "Priced by Black-Scholes from the Lab's saved quote and saved IV, bought at the ask and sold less half the spread. It is a "
+        "possibility grid: it says what move, IV change and time a multiple needs, not how likely that is. Re-run it on the live "
+        "quote before a ticket. mm_state says why a row has no numbers.",
         "- **Earlier card:** priority_card, prev_card_date, prev_card_side, prev_card_url, prev_card_decision.", "",
         "## Left blank for the chat: judgement", "",
         ", ".join(JUDGEMENT_COLUMNS) + ". Also deep_mine_rank (given here in the Lab order; re-order it and say why in rank_reason), "
