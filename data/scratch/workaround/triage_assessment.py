@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import gzip
 import json
 import math
 from datetime import date, datetime
@@ -44,11 +45,11 @@ REPO = WORK.parents[2]
 CONFIG = REPO / "config" / "triage_assessment_v1.json"
 OCC = multiple_matrix.OCC
 TA_COLUMNS = ["ta_order", "ticker", "side", "group", "ta_state", "ta_notes", "thesis_id", "ledger_id", "lab_rank", "readiness", "spot", "trigger",
-              "first_target", "full_target", "stop", "median_sessions", "hold_sessions", "ta_window", "ta_entry", "money_tag", "earnings_in_hold",
+              "first_target", "full_target", "target_basis", "stop", "median_sessions", "hold_sessions", "ta_window", "ta_entry", "money_tag", "earnings_in_hold",
               "codex_route", "codex_reasons", "ta_inventory", "ta_usable_quotes", "ta_liquid_contracts", "ta_other_side_liquid_contracts",
               "ta_contract", "ta_contract_is_labs", "ta_contract_tier", "ta_runway", "ta_expiry", "ta_bid", "ta_ask", "ta_iv",
               "ta_cost_per_contract", "ta_over_cap", "ta_first_target_net_usd", "ta_first_target_return_pct", "ta_first_target_exit_date",
-              "ta_full_target_return_pct", "ta_full_target_exit_date", "ta_half_move_return_pct", "ta_late_return_pct", "ta_iv_down_return_pct",
+              "ta_full_target_return_pct", "ta_full_target_exit_date", "ta_full_target_basis", "ta_half_move_return_pct", "ta_late_return_pct", "ta_iv_down_return_pct",
               "ta_stall_return_pct", "ta_stop_return_pct", "ta_needs_2x", "ta_needs_5x", "ta_needs_10x", "ta_best_illiquid_contract",
               "ta_lab_contract", "ta_lab_contract_tier", "ta_lab_contract_runway", "ta_lab_contract_return_pct", "ta_basis"]
 
@@ -88,18 +89,24 @@ def _quote(raw: dict | None, side_letter: str, as_of: date, exit_full: date | No
     oi = _number(raw.get("open_interest") if raw.get("open_interest") is not None else raw.get("oi"))
     expiry = datetime.strptime(found.group(2), "%y%m%d").date()
     usable = bool(bid and bid > 0 and ask and ask > 0 and iv and iv > 0 and expiry > as_of)
+    # contract_comparison_inventory_v1 states its own verdict on the quote and its IV: both must allow it
+    quote_state, iv_state = raw.get("quote_state"), raw.get("iv_state")
+    if quote_state is not None and quote_state != "SAVED_TWO_SIDED_REFERENCE":
+        usable = False
+    if iv_state is not None and iv_state != "AVAILABLE_SAVED_VALUE":
+        usable = False
     tier, why, _ = build_lab_handoff.liquidity_tier(bid, ask, oi)
     runway = "FULL" if exit_full and expiry >= exit_full else "MEDIAN_ONLY" if exit_median and expiry >= exit_median else "SHORT"
     return {"symbol": found.group(0), "underlying": found.group(1), "kind": found.group(3), "strike": int(found.group(4)) / 1000, "expiry": expiry,
             "bid": bid, "ask": ask, "iv": iv, "oi": oi, "usable": usable, "tier": tier, "tier_reason": why, "runway": runway,
-            "zero_iv": iv is not None and iv <= 0}
+            "zero_iv": (iv is not None and iv <= 0) or iv_state == "UNAVAILABLE", "conflict": quote_state == "INVALID_OR_IDENTITY_CONFLICT"}
 
 
 def assess_name(name: dict, criteria: dict) -> dict:
     """The assessment row for one name. `name` holds the joined inputs (see build()). Every value is text for a CSV row."""
     row = {column: "" for column in TA_COLUMNS}
     side = str(name.get("side") or "").upper()
-    for key in ("ticker", "side", "group", "thesis_id", "ledger_id", "readiness", "money_tag", "earnings_in_hold", "codex_route", "codex_reasons"):
+    for key in ("ticker", "side", "group", "thesis_id", "ledger_id", "readiness", "money_tag", "earnings_in_hold", "codex_route", "codex_reasons", "target_basis"):
         row[key] = str(name.get(key) if name.get(key) is not None else "")
     for key in ("lab_rank", "spot", "trigger", "first_target", "full_target", "stop", "median_sessions", "hold_sessions"):
         row[key] = "" if name.get(key) is None else f"{name[key]:g}"
@@ -127,6 +134,8 @@ def assess_name(name: dict, criteria: dict) -> dict:
         return row
     if missing:
         row["ta_state"] = "ASSESSMENT_INCOMPLETE"
+        if "NO_FIRST_TARGET" in missing and name.get("first_target_state"):
+            missing[missing.index("NO_FIRST_TARGET")] = f"NO_FIRST_TARGET ({name['first_target_state']})"
         row["ta_notes"] = "; ".join(missing)
         return row
 
@@ -147,7 +156,9 @@ def assess_name(name: dict, criteria: dict) -> dict:
     row["ta_usable_quotes"], row["ta_liquid_contracts"] = str(len(usable)), str(len(liquid))
     row["ta_other_side_liquid_contracts"] = str(sum(1 for q in other if q["usable"] and q["tier"] in criteria["liquid_tiers"]))
     if any(q["zero_iv"] for q in pool):
-        notes.append(f"{sum(q['zero_iv'] for q in pool)} saved quote(s) with IV 0 treated as missing")
+        notes.append(f"{sum(q['zero_iv'] for q in pool)} saved quote(s) with IV unavailable (recorded as zero) treated as missing")
+    if any(q["conflict"] for q in pool):
+        notes.append(f"{sum(q['conflict'] for q in pool)} saved quote(s) with an identity conflict not used")
     if str(name.get("inventory_state") or "") != "PUBLISHED":
         notes.append("quote inventory not published for this run: only the Lab's saved contract was assessed")
 
@@ -199,6 +210,9 @@ def assess_name(name: dict, criteria: dict) -> dict:
         on_full = multiple_matrix.exit_date(as_of, hold if hold is not None else median)
         if on_full < chosen["expiry"]:
             row["ta_full_target_return_pct"], row["ta_full_target_exit_date"] = f"{net_return(chosen, full, on_full) * 100:.1f}", on_full.isoformat()
+            row["ta_full_target_basis"] = (f"Lane B assumption: the full target reached by the end of the long hold ({(hold if hold is not None else median):g} sessions, "
+                                           f"{on_full}). The Lab publishes the full target as a reference with no arrival clock and the Evening card does "
+                                           "not price it, so this is not a card figure")
         else:
             notes.append("full target not priced: the long hold ends at or after this contract's expiry")
     row["ta_half_move_return_pct"] = f"{net_return(chosen, (spot + first) / 2, on_median) * 100:.1f}"
@@ -239,19 +253,44 @@ def _read_csv(path: Path) -> list[dict]:
         return list(csv.DictReader(handle))
 
 
-def _inventory(path: Path, tickers: set[str]) -> dict[str, dict]:
+def read_inventory(path: Path, tickers: set[str]) -> tuple[dict[str, dict], str]:
+    """({ticker: {"CALL": [...], "PUT": [...]}}, schema). Reads contract_comparison_inventory_v1 (gzip JSONL) and the earlier
+    raw saved file. Quotes are passed through as published; nothing is filled in."""
     found: dict[str, dict] = {}
-    with Path(path).open(encoding="utf-8") as handle:
+    schema = "RAW_SAVED_OBSERVATIONS"
+    opener = (lambda: gzip.open(path, "rt", encoding="utf-8")) if str(path).lower().endswith(".gz") else (lambda: Path(path).open(encoding="utf-8"))
+    with opener() as handle:
         for line in handle:
             try:
                 record = json.loads(line)
             except ValueError:
                 continue
+            if record.get("schema"):
+                schema = str(record["schema"])
             ticker = str(record.get("ticker") or "").upper()
             if ticker in tickers:
                 both = record.get("available_contracts_both_sides") or {}
                 found[ticker] = {side: (both.get(side) or {}).get("contracts") or [] for side in ("CALL", "PUT")}
-    return found
+    return found, schema
+
+
+def _targets(lab: dict) -> dict:
+    """First and full target for one hand-off row: Codex's canonical target roles when the assessment publishes them, else
+    the hand-off's own fields. A missing, invalid or nonpositive level is None, never a price."""
+    def positive(value):
+        number = _number(value)
+        return number if number is not None and number > 0 else None
+    try:
+        targets = json.loads(lab.get("evening_assessment_json") or "{}").get("targets")
+    except (TypeError, ValueError):
+        targets = None
+    if isinstance(targets, dict):
+        first, full = targets.get("first_target") or {}, targets.get("full_target") or {}
+        return {"first_target": positive(first.get("price")) if first.get("state") == "AVAILABLE" else None, "first_target_state": first.get("state") or "",
+                "full_target": positive(full.get("price")) if full.get("state") == "AVAILABLE" else None, "target_basis": "evening_target_roles_v1"}
+    first = positive(lab.get("anticipated_level_q50"))
+    return {"first_target": first, "first_target_state": "" if first is not None else "UNASSESSED_MISSING_OR_INVALID",
+            "full_target": positive(lab.get("anticipated_level")), "target_basis": "hand-off fields (target roles not published)"}
 
 
 def build(folder: Path, session: str, criteria: dict, *, runs_dir: Path, inventory_file: Path | None = None) -> tuple[list[dict], dict]:
@@ -262,8 +301,10 @@ def build(folder: Path, session: str, criteria: dict, *, runs_dir: Path, invento
     lab_rows = [r for r in _read_csv(folder / "handoff.csv")
                 if r.get("trade_lane") == criteria["lane"] and (r.get("thesis__readiness") in criteria["groups"] or str(r.get("thesis__readiness") or "").startswith("CLOSED"))]
     tickers = {str(r.get("ticker") or "").upper() for r in lab_rows}
-    inventory_path = Path(inventory_file) if inventory_file else Path(runs_dir) / run_id / "intelligence_lab" / f"available_contracts_both_sides_{run_id}.jsonl"
-    inventory = _inventory(inventory_path, tickers) if inventory_path.is_file() else None
+    lab_folder = Path(runs_dir) / run_id / "intelligence_lab"
+    normalised = sorted(lab_folder.glob("contract_comparison_inventory_*.jsonl.gz")) if lab_folder.is_dir() else []
+    inventory_path = Path(inventory_file) if inventory_file else (normalised[-1] if normalised else lab_folder / f"available_contracts_both_sides_{run_id}.jsonl")
+    inventory, inventory_schema = read_inventory(inventory_path, tickers) if inventory_path.is_file() else (None, "")
     macro_path = folder / f"triage_macro_context_{session}.csv"
     macro = {r.get("ledger_id"): r for r in _read_csv(macro_path)} if macro_path.is_file() else {}
     cap = None
@@ -279,8 +320,7 @@ def build(folder: Path, session: str, criteria: dict, *, runs_dir: Path, invento
             "ticker": ticker, "side": str(lab.get("direction") or "").upper(), "group": criteria["groups"].get(readiness, "CLOSED"),
             "readiness": readiness, "event_state": lab.get("thesis_event_state"), "thesis_id": lab.get("thesis_id") or "",
             "ledger_id": lab.get("lb_ledger_id") or "", "lab_rank": _number(lab.get("lab_rank")), "spot": _number(lab.get("signal_price")),
-            "trigger": _number(lab.get("thesis_trigger_level")), "first_target": _number(lab.get("anticipated_level_q50")),
-            "full_target": _number(lab.get("anticipated_level")), "stop": _number(lab.get("invalidation_price")),
+            "trigger": _number(lab.get("thesis_trigger_level")), **_targets(lab), "stop": _number(lab.get("invalidation_price")),
             "median_sessions": _number(lab.get("anticipated_sessions_q50")), "hold_sessions": _number(lab.get("planned_hold_sessions")),
             "as_of": as_of, "rate": _number(lab.get("valuation_rate_annual")), "dividend_yield": _number(lab.get("valuation_dividend_yield_annual")),
             "money_tag": (macro.get(lab.get("lb_ledger_id")) or {}).get("money_tag", ""), "earnings_in_hold": lab.get("earnings_inside_hold") or "",
@@ -291,7 +331,7 @@ def build(folder: Path, session: str, criteria: dict, *, runs_dir: Path, invento
                              "iv": lab.get("contract_iv"), "open_interest": lab.get("contract_oi")} if lab.get("contract_symbol") else None,
         }, criteria))
     facts = {"run_id": run_id, "lab_revision": receipt.get("lab_revision"), "inventory_state": "PUBLISHED" if inventory is not None else "NOT_PUBLISHED",
-             "inventory_file": str(inventory_path) if inventory is not None else "", "assessment_published": any(r.get("evening_assessment_route") for r in lab_rows)}
+             "inventory_file": str(inventory_path) if inventory is not None else "", "inventory_schema": inventory_schema, "assessment_published": any(r.get("evening_assessment_route") for r in lab_rows)}
     return put_in_order(rows, criteria), facts
 
 
@@ -315,7 +355,9 @@ def write(rows: list[dict], out_folder: Path, session: str, facts: dict) -> tupl
              "valuation engine, net of the spread and fees; each is a possibility and not a probability. Re-price on the live chain before a ticket.", "",
              f"**Levels.** {criteria['level_names']['anticipated_level_q50']} and {criteria['level_names']['anticipated_level']} are shown together. The "
              f"{criteria['window_sessions']}-session window uses the median arrival; the long hold sets how much time to buy.", "",
-             f"Quote inventory for both sides: {facts.get('inventory_state')}. Evening assessment on this publication: "
+             f"Quote inventory for both sides: {facts.get('inventory_state')}" + (f" ({facts.get('inventory_schema')})" if facts.get("inventory_schema") else "")
+             + ". The full target return is Lane B's assumption (reached by the end of the long hold); the card does not price it. "
+             "Evening assessment on this publication: "
              f"{'published' if facts.get('assessment_published') else 'not published'}.", "",
              "## States", "", ", ".join(f"{state} {counts[state]}" for state in criteria["state_order"] if state in counts), "",
              "## Order", "", "State, then net return at the first target, then entry closeness, then board money, then Lab rank. No points.", "",

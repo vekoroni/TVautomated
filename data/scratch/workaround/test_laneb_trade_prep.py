@@ -173,6 +173,32 @@ def test_a_sale_price_is_never_below_zero_and_is_blank_when_it_cannot_be_priced(
     assert priced["sale_at_target"] is None and "IV_NOT_SOLVED" in priced["flags"]
 
 
+@pytest.mark.parametrize("bad_iv", [0.0, -0.1, "0"])
+def test_a_saved_iv_of_zero_or_less_is_unavailable_and_the_contract_is_not_priced(bad_iv):
+    # Codex promotion review, 22 Nov 2026 (NXT): a saved IV of 0 was labelled "as saved by the run" and a sale price was shown.
+    # ACK 22 Nov: a zero or negative saved IV is the provider saying it has none. It is never priced and never replaced by a solved one.
+    quote = dict(saved(110), bid=2.0, ask=2.2, iv=bad_iv)
+    one = name(tested=[quote], lab_contract="", triage_contract="")
+    priced = tp._priced(quote, one, SETTINGS, mm.load_settings())
+    assert "IV_UNAVAILABLE_AS_SAVED" in priced["flags"] and priced["iv"] is None and priced["iv_basis"] == "saved IV is zero or negative: unavailable"
+    for field in ("sale_at_target", "sale_at_half_target", "sale_at_target_iv_down", "multiple_at_target", "multiple_at_half_target", "pricing", "cost"):
+        assert priced[field] is None, field
+    assert priced["mm_2x"] == priced["mm_5x"] == priced["mm_10x"] == ""
+    assert priced["bid"] == 2.0 and priced["ask"] == 2.2                       # the saved quote is still shown
+    lab = dict(one, lab_contract=quote["symbol"])                              # the Lab's own contract stays on the sheet, labelled
+    shown = tp.prepare_name(lab, SETTINGS)["contracts"]
+    assert [c["symbol"] for c in shown] == [quote["symbol"]] and "IV_UNAVAILABLE_AS_SAVED" in shown[0]["flags"] and shown[0]["sale_at_target"] is None
+
+
+def test_a_missing_saved_iv_is_still_solved_from_the_mid_and_a_good_one_is_used_as_saved():
+    quote = dict(saved(110), bid=2.0, ask=2.2)
+    one = name(tested=[quote], lab_contract="", triage_contract="")
+    missing = tp._priced(dict(quote, iv=None), one, SETTINGS, mm.load_settings())
+    assert missing["iv_basis"] == "solved from the saved mid" and missing["sale_at_target"] is not None
+    good = tp._priced(dict(quote, iv=0.45), one, SETTINGS, mm.load_settings())
+    assert good["iv"] == 0.45 and good["iv_basis"] == "as saved by the run" and good["sale_at_target"] is not None
+
+
 def test_the_sheet_states_the_iv_rank_with_how_much_history_stands_behind_it():
     sheet = tp.prepare_name(name(iv_rank=73.7, iv_percentile=0.847, iv_label="EXPENSIVE", iv_history_state="SHORT_HISTORY", iv_history_samples=118.0), SETTINGS)
     assert sheet["iv_rank"] == 73.7 and sheet["iv_history_state"] == "SHORT_HISTORY"

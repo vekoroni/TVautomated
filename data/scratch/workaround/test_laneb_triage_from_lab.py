@@ -367,3 +367,43 @@ def test_build_prefill_reads_the_assessment_file_beside_the_hand_off(world):
     by = {r["ticker"]: r for r in rows}
     assert by["AAA"]["ta_state"] == "TRADEABLE_WITHIN_20" and by["AAA"]["ta_order"] == "3" and by["BBB"]["ta_state"] == "NOT_ASSESSED"
     assert [r["ticker"] for r in rows] == ["AAA", "BBB", "CCC"]                                  # still the Lab's order
+
+
+# ---------------------------------------------------------------- Codex's target roles on the prefill (evening_target_roles_v1)
+def with_targets(first_price=76.12345, first_state="AVAILABLE", **over):
+    fields = assessment(**over)
+    body = json.loads(fields["evening_assessment_json"])
+    body["targets"] = {"first_target": {"price": first_price, "state": first_state, "label": "First target (median arrival)", "source_field": "anticipated_level_q50"},
+                       "full_target": {"price": 70.9553, "state": "AVAILABLE", "label": "Full target (original Lab)", "source_field": "anticipated_level",
+                                       "valuation_state": "REFERENCE_ONLY_NOT_REPRICED"}}
+    for case in body["scenarios"]:
+        case["target_role"] = "FIRST_TARGET_MEDIAN_ARRIVAL"
+    fields["evening_assessment_json"] = json.dumps(body)
+    return fields
+
+
+def test_the_prefill_reads_the_canonical_first_and_full_targets_with_their_states():
+    row = tfl._prefill_row(lab_row("AAA", 1, **with_targets()), 1, {}, {}, {}, "rev-1")
+    assert (row["ea_first_target"], row["ea_first_target_state"]) == ("76.12345", "AVAILABLE")
+    assert (row["ea_full_target"], row["ea_full_target_state"]) == ("70.9553", "AVAILABLE")
+    assert row["ea_full_target_valuation"] == "REFERENCE_ONLY_NOT_REPRICED" and row["ea_case_target_role"] == "FIRST_TARGET_MEDIAN_ARRIVAL"
+    assert "First target (median arrival)" in row["ea_target_naming"] and "Full target (original Lab)" in row["ea_target_naming"]
+
+
+def test_a_target_the_card_marks_invalid_is_blank_and_flagged_never_shown_as_a_price():
+    row = tfl._prefill_row(lab_row("AAA", 1, **with_targets(first_price=None, first_state="UNASSESSED_MISSING_OR_INVALID")), 1, {}, {}, {}, "rev-1")
+    assert row["ea_first_target"] == "" and row["ea_first_target_state"] == "UNASSESSED_MISSING_OR_INVALID"
+    assert "FIRST_TARGET_UNASSESSED" in row["prefill_gaps"]
+
+
+def test_a_publication_before_the_target_roles_uses_the_old_alias_and_says_so():
+    row = tfl._prefill_row(lab_row("AAA", 1, **assessment()), 1, {}, {}, {}, "rev-1")          # no targets block
+    assert row["ea_first_target"] == "76.12345" and row["ea_first_target_state"] == "LEGACY_TARGET_ALIAS" and row["ea_full_target"] == ""
+
+
+def test_the_script_finds_its_folders_from_its_own_location_not_from_where_it_is_started(tmp_path, monkeypatch):
+    # 22 Nov 2026: started from C:\Users\ACKVerissimo it reported "no session in today_context.json", because its paths were relative
+    monkeypatch.chdir(tmp_path)
+    assert tfl.WORK.is_absolute() and tfl.WORK.name == "workaround" and tfl.PACKS_ROOT.is_absolute()
+    assert tfl.in_repo(r"data\scratch\workaround\handoff\lab_2026-11-23") == tfl.REPO / "data" / "scratch" / "workaround" / "handoff" / "lab_2026-11-23"
+    assert tfl.in_repo(tmp_path) == tmp_path

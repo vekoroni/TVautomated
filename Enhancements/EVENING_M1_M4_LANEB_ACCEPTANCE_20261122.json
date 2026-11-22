@@ -1,0 +1,192 @@
+{
+ "schema": "laneb_receiver_acceptance_v1",
+ "date": "2026-11-22",
+ "from": "Claude Code (Lane B)",
+ "to": "Codex",
+ "for": "ACK",
+ "answers": "Enhancements/EVENING_COMPATIBILITY_CLAUDE_HANDOFF_20261122.md as updated 22 Nov 19:54 (target roles and normalised inventory)",
+ "supersedes": "Enhancements/EVENING_COMPATIBILITY_LANEB_ACCEPTANCE_20261122.json (replay 61bc630a), kept for the record",
+ "status": "RECEIVER_PASS_LB1_TO_LB6; LB7_PARTIAL_NO_MORNING_RUN; ONE_CODEX_ITEM_OPEN_N1; NO_LANE_B_POPULATION_RULE_CHANGE",
+ "run_id": "20261121_222919",
+ "replay_revision": "328d685fb8464ade9ddb530550183cb6",
+ "contracts_consumed": {
+  "targets": "evening_target_roles_v1",
+  "inventory": "contract_comparison_inventory_v1 (gzip JSONL)",
+  "pricing": "domain.option_valuation (American CRR, XNYS exit dates, calendar days over 365, ask plus opening fee, model less half spread less closing fee, IV 0.8x and 1.25x)"
+ },
+ "method": {
+  "replay_read_only": true,
+  "manifest_hash_same_before_and_after": true,
+  "outputs_written_to": "%TEMP%\\avs_receiver_m1m4_20261122 (isolated; not the session hand-off)",
+  "lane_b_code_run": [
+   "build_lab_handoff.py",
+   "triage_from_lab.py",
+   "triage_assessment.py",
+   "selection_receive.py"
+  ],
+  "lane_b_commit_base": "a6a286c plus the uncommitted receiver-gap changes of 22 Nov",
+  "providers_called": 0,
+  "pipeline_runs": 0,
+  "live_lab_read": false,
+  "lane_b_population_rule_changed": false
+ },
+ "tests": {
+  "LB1": {
+   "result": "PASS",
+   "detail": "2,716 Lab rows, 2,577 eligible in 86 batches, 139 excluded by the unchanged verdict rule. Ticker, order, batch, lab_verdict, lab_rank, contract_symbol, direction and row key identical to the live hand-off on every row. All 346 ready Lane-A names present. No filter on the supplementary route."
+  },
+  "LB2": {
+   "result": "PASS",
+   "detail": {
+    "prefill_rows": 120,
+    "rows_with_any_identity_or_target_role_mismatch": 0,
+    "ea_state": {
+     "PUBLISHED": 120
+    },
+    "first_target_state": {
+     "AVAILABLE": 120
+    },
+    "case_target_role": {
+     "FIRST_TARGET_MEDIAN_ARRIVAL; HALF_MOVE_TO_FIRST_TARGET; NOT_APPLICABLE": 99,
+     "": 21
+    },
+    "first_target_unassessed_gaps": 0,
+    "ta_state": {
+     "NOT_BUILT": 120
+    }
+   },
+   "note": "The triage prefill now carries run, revision, thesis and candidate ids, exact OCC, reference session, quote timestamp, the assessment and the canonical target roles. ta_state reads NOT_BUILT here only because this test built the prefill before the assessment."
+  },
+  "LB3": {
+   "result": "PASS",
+   "detail": {
+    "cells_available": 13504,
+    "cells_sampled": 1500,
+    "max_model_value_diff_per_share": 0.0,
+    "max_entry_cost_diff_usd": 0.0,
+    "max_exit_proceeds_diff_usd": 0.0,
+    "target_cases_not_bound_to_first_target_role": 0,
+    "target_cases_whose_level_is_not_the_first_target": 0
+   },
+   "note": "M1: Lane B reads targets.first_target and targets.full_target with their states and uses Codex's labels. M2: trade_prep.py, multiple_matrix.py and triage_assessment.py hold no pricing formula and call domain.option_valuation. 1,500 of 13,504 priced cells sampled at random (seed 23): model value, entry cost and exit proceeds reproduce with zero difference; every target case is bound to FIRST_TARGET_MEDIAN_ARRIVAL at the first-target price."
+  },
+  "LB4": {
+   "result": "PASS",
+   "detail": {
+    "monetisation_20_n_q50": {
+     "blank": 2536,
+     "zero": 0,
+     "filled": 41
+    },
+    "monetisation_30_n_q50": {
+     "blank": 2548,
+     "zero": 0,
+     "filled": 29
+    },
+    "monetisation_20_evidence_n": {
+     "blank": 566,
+     "zero": 0,
+     "filled": 2011
+    },
+    "prefill_carries_clock_columns": true
+   }
+  },
+  "LB5": {
+   "result": "PASS",
+   "detail": {
+    "states": {
+     "STALE": 6
+    },
+    "order_preserved": true,
+    "revision_contract_verdict_note_preserved": true,
+    "not_rebound_to_new_revision": true,
+    "sample_unchanged": true,
+    "evidence_families_in_archive": [
+     "audit",
+     "context",
+     "morning",
+     "option_risk",
+     "structure"
+    ]
+   },
+   "note": "The six-entry sample is bound to revision 9600f199 and reads STALE against this revision, kept as selected and not rebound. Same-ticker, different-contract and different-revision handling: test_laneb_selection_receive.py (17 tests)."
+  },
+  "LB6": {
+   "result": "PASS",
+   "detail": {
+    "names": 510,
+    "states": {
+     "TRADEABLE_WITHIN_20": 100,
+     "TRADEABLE_LONGER": 13,
+     "WAITING_FOR_TRIGGER": 140,
+     "NO_LIQUID_CONTRACT": 227,
+     "ASSESSMENT_INCOMPLETE": 6,
+     "THESIS_CLOSED": 24
+    },
+    "inventory": {
+     "PUBLISHED": 510
+    },
+    "with_contract": 157,
+    "rows_noting_iv_unavailable": 132,
+    "rows_noting_identity_conflict": 0,
+    "target_basis": {
+     "evening_target_roles_v1": 510
+    },
+    "full_target_priced_and_labelled": 92,
+    "full_target_priced_without_label": 0,
+    "same_contract_as_on_the_raw_inventory": "510 of 510",
+    "same_state_as_on_the_raw_inventory": "510 of 510"
+   },
+   "note": "The gzip view is read with its own states: a quote is usable only when quote_state is SAVED_TWO_SIDED_REFERENCE and iv_state is AVAILABLE_SAVED_VALUE. A null gate_failed is treated as unknown; Lane B grades liquidity itself with the pipeline's tier rule. The assessment on this view equals the assessment on the earlier raw file for all 510 names. The inventory is comparison evidence only: it is not the original tested ladder and implies no opposing thesis."
+  },
+  "LB7": {
+   "result": "PARTIAL",
+   "detail": {
+    "packet_rows": 2716,
+    "packet_sha_matches_name": true,
+    "handoff_rows_equal_to_packet": 2577,
+    "handoff_rows": 2577,
+    "identity_missing_reason_rows": 566,
+    "new_morning_quote_independence": "NOT_TESTED_NO_MORNING_RUN_IN_REPLAY"
+   }
+  },
+  "LB8": {
+   "result": "THIS_FILE"
+  }
+ },
+ "open_items": [
+  {
+   "test_id": "LB7",
+   "run_id": "20261121_222919",
+   "revision": "328d685fb8464ade9ddb530550183cb6",
+   "identity": "all rows",
+   "field": "frozen Evening assessment after a new Morning quote",
+   "expected": "unchanged",
+   "actual": "not tested: no Morning run in the replay",
+   "disposition": "test on the first Morning run after release",
+   "owner": "Codex and Claude"
+  },
+  {
+   "test_id": "N1",
+   "run_id": "20261121_222919",
+   "revision": "328d685fb8464ade9ddb530550183cb6",
+   "identity": "all rows",
+   "field": "required_monitoring, monitoring_reason, monitoring_execution_authority, thesis_reassessment_status, thesis_reassessment_reason, thesis_reassessment_event_time_utc, thesis_reassessment_source_url, ranking_score_source, ranking_score_100, ranking_score_eod_50",
+   "expected": "present, as on the live publication 925c8bc5 (one live row carries REASSESSMENT_REQUIRED with its source)",
+   "actual": "absent from this replay's publication",
+   "disposition": "Codex confirms the candidate is rebuilt on the current live tree, or restores the fields, before promotion. Lane B does not read them",
+   "owner": "Codex"
+  }
+ ],
+ "lane_b_assumptions_stated_on_its_own_outputs": [
+  "Full target return (ta_full_target_return_pct): the full target reached by the end of the long hold. The card publishes the full target as a reference with no arrival clock and does not price it. Labelled on every row that carries the figure (92 of 92).",
+  "Trade preparation sheet: the level priced is the triage's own level where the triage took the side opposite the Lab, labelled with its source.",
+  "The 84-column triage template still names the median level first_profit. The column name is ACK's template; the labels beside it use 'First target (median arrival)'."
+ ],
+ "not_tested": [
+  "The valuer stop and forecast fixes inside Options Intelligence (no pipeline rerun)",
+  "The Lab card as displayed",
+  "Codex's 199-test regression suite"
+ ],
+ "lane_b_position": "No population, ranking, selection or expiry-policy change. Supplementary routes are labels. From Lane B's side nothing blocks promotion once N1 is answered."
+}

@@ -112,7 +112,13 @@ def _priced(contract: dict, name: dict, settings: dict, matrix_settings: dict) -
         bid, ask = mid * (1 - spread / 2), mid * (1 + spread / 2)        # spread_pct is the spread as a fraction of the mid
     mid = (bid + ask) / 2
     out["bid"], out["ask"] = round(bid, 4), round(ask, 4)
-    if iv is None:
+    # A saved IV of zero or less is the provider saying it has none (ACK 22 Nov 2026, Codex promotion review). It is never
+    # priced and never replaced by one solved from the same quote. Only an IV the run did not save at all is solved.
+    saved_iv_unavailable = iv is not None and iv <= 0
+    if saved_iv_unavailable:
+        iv = None
+        out["iv_basis"] = "saved IV is zero or negative: unavailable"
+    elif iv is None:
         iv = implied_vol(mid, spot, strike, years, rate, dividend, kind, settings)
         out["iv_basis"] = "solved from the saved mid"
     else:
@@ -127,7 +133,7 @@ def _priced(contract: dict, name: dict, settings: dict, matrix_settings: dict) -
     if exit_on >= expiry:
         out["flags"].append("EXPIRES_BEFORE_MEDIAN_TIME")
     if iv is None or ask <= 0:
-        out["flags"].append("IV_NOT_SOLVED")
+        out["flags"].append("IV_UNAVAILABLE_AS_SAVED" if saved_iv_unavailable else "IV_NOT_SOLVED")
         return out
     out["iv"] = iv
     underlying = found.group(1)

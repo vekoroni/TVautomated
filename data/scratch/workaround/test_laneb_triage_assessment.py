@@ -164,5 +164,84 @@ def test_the_sheet_is_written_as_one_table_and_one_page(tmp_path):
     saved = list(csv.DictReader(table.open(encoding="utf-8")))
     assert table.name == "triage_assessment_2026-11-23.csv" and [r["ticker"] for r in saved] == ["ABC", "XYZ"] and list(saved[0]) == ta.TA_COLUMNS
     text = page.read_text(encoding="utf-8")
-    assert "TRADEABLE_WITHIN_20 1" in text and "THESIS_CLOSED 1" in text and "first target (median)" in text and "15:50" not in text
+    assert "TRADEABLE_WITHIN_20 1" in text and "THESIS_CLOSED 1" in text and "First target (median arrival)" in text and "Full target (original Lab)" in text and "15:50" not in text
     assert "not a probability" in text and "never removes a name" in text
+
+
+# ---------------------------------------------------------------- closing the receiver gaps against Codex's contracts (22 Nov 2026)
+# Enhancements\EVENING_TARGET_INVENTORY_CONTRACT_20261122.json: evening_target_roles_v1 and contract_comparison_inventory_v1.
+import gzip
+import json
+
+
+def normalised(strike, expiry="270219", kind="C", bid=2.0, ask=2.1, iv=0.40, oi=500.0, quote_state="SAVED_TWO_SIDED_REFERENCE", iv_state="AVAILABLE_SAVED_VALUE"):
+    """A quote as contract_comparison_inventory_v1 publishes it."""
+    return {"symbol": f"ABC{expiry}{kind}{int(strike * 1000):08d}", "right": "CALL" if kind == "C" else "PUT", "strike": float(strike),
+            "expiry": f"20{expiry[:2]}-{expiry[2:4]}-{expiry[4:]}", "dte": 91.0, "bid": bid, "ask": ask, "iv": iv, "delta": None, "mid": None,
+            "spread_pct": None, "open_interest": oi, "volume": 10.0, "quote_timestamp_utc": "2026-11-20T21:00:00+00:00", "gate_failed": None,
+            "schema": "contract_comparison_inventory_v1", "iv_state": iv_state, "quote_state": quote_state,
+            "gate_evidence_state": "NOT_RECORDED_IN_SAVED_SCOPE", "raw_observation": {"option_symbol": "x", "iv": 0.0}}
+
+
+def test_a_normalised_quote_is_usable_only_when_its_own_states_say_so():
+    good, no_iv = normalised(105), normalised(100, iv=None, iv_state="UNAVAILABLE")
+    no_bid = normalised(110, bid=0.0, quote_state="NO_OBSERVED_EXECUTABLE_BID")
+    conflict = normalised(95, quote_state="INVALID_OR_IDENTITY_CONFLICT")
+    row = ta.assess_name(name(contracts={"CALL": [good, no_iv, no_bid, conflict], "PUT": []}, lab_contract=None), CRITERIA)
+    assert row["ta_usable_quotes"] == "1" and row["ta_contract"] == good["symbol"]
+    assert "IV unavailable" in row["ta_notes"] and "identity conflict" in row["ta_notes"]
+    only_bad = ta.assess_name(name(contracts={"CALL": [no_iv, no_bid], "PUT": []}, lab_contract=None), CRITERIA)
+    assert only_bad["ta_state"] == "NO_LIQUID_CONTRACT" and only_bad["ta_usable_quotes"] == "0"       # a missing gate result is not an acceptance
+
+
+def test_the_gzip_inventory_is_read_and_the_earlier_raw_file_still_is(tmp_path):
+    record = {"ticker": "ABC", "session": "2026-11-20", "schema": "contract_comparison_inventory_v1",
+              "available_contracts_both_sides": {"CALL": {"state": "AVAILABLE", "truncated": False, "contracts": [normalised(105)]},
+                                                 "PUT": {"state": "NOT_PRESENT_IN_SAVED_SESSION_SCOPE", "truncated": False, "contracts": []}}}
+    packed = tmp_path / "contract_comparison_inventory_20261120.jsonl.gz"
+    with gzip.open(packed, "wt", encoding="utf-8") as handle:
+        handle.write(json.dumps(record) + "\n")
+    found, schema = ta.read_inventory(packed, {"ABC"})
+    assert schema == "contract_comparison_inventory_v1" and [c["symbol"] for c in found["ABC"]["CALL"]] == ["ABC270219C00105000"] and found["ABC"]["PUT"] == []
+    raw = tmp_path / "available_contracts_both_sides_x.jsonl"
+    raw.write_text(json.dumps({"ticker": "ABC", "available_contracts_both_sides": {"CALL": {"contracts": [{"option_symbol": "ABC270219C00105000", "bid": 2.0,
+                   "ask": 2.1, "iv": 0.4, "open_interest": 500}]}, "PUT": {"contracts": []}}}) + "\n", encoding="utf-8")
+    found, schema = ta.read_inventory(raw, {"ABC"})
+    assert schema == "RAW_SAVED_OBSERVATIONS" and found["ABC"]["CALL"][0]["option_symbol"] == "ABC270219C00105000"
+
+
+def test_the_full_target_figure_is_labelled_as_lane_bs_assumption_not_the_cards():
+    row = ta.assess_name(name(), CRITERIA)
+    assert row["ta_full_target_return_pct"] != ""
+    assert "Lane B assumption" in row["ta_full_target_basis"] and "no arrival clock" in row["ta_full_target_basis"] and "30 sessions" in row["ta_full_target_basis"]
+    assert ta.assess_name(name(full_target=None), CRITERIA)["ta_full_target_basis"] == ""
+
+
+def test_a_target_the_card_marks_missing_or_invalid_is_not_priced():
+    row = ta.assess_name(name(first_target=None, first_target_state="UNASSESSED_MISSING_OR_INVALID"), CRITERIA)
+    assert row["ta_state"] == "ASSESSMENT_INCOMPLETE" and "UNASSESSED_MISSING_OR_INVALID" in row["ta_notes"] and row["first_target"] == ""
+
+
+def test_the_canonical_target_roles_are_used_before_the_old_fields(tmp_path):
+    folder = tmp_path / "lab_2026-11-23"
+    folder.mkdir()
+    def lab(ticker, first, first_state, column_value):
+        body = {"targets": {"first_target": {"price": first, "state": first_state, "label": "First target (median arrival)"},
+                            "full_target": {"price": 112.0, "state": "AVAILABLE", "label": "Full target (original Lab)"}}}
+        return {"ticker": ticker, "trade_lane": "A", "thesis__readiness": "READY_FOR_HUMAN_REVIEW", "direction": "CALL", "lb_ledger_id": f"2026-11-23_{ticker}_CALL",
+                "lab_rank": "1", "signal_price": "100", "thesis_trigger_level": "99", "anticipated_level_q50": column_value, "anticipated_level": "112",
+                "invalidation_price": "96", "anticipated_sessions_q50": "10", "planned_hold_sessions": "30", "contract_calendar_dte_reference_date": "2026-11-20",
+                "valuation_rate_annual": "0.04", "valuation_dividend_yield_annual": "0", "contract_symbol": f"{ticker}270219C00105000", "contract_bid": "2.0",
+                "contract_ask": "2.1", "contract_iv": "0.4", "contract_oi": "500", "evening_assessment_route": "EVENING_QUALIFIED",
+                "evening_assessment_json": json.dumps(body)}
+    rows = [lab("AAA", 106.0, "AVAILABLE", "-1"), lab("BBB", None, "UNASSESSED_MISSING_OR_INVALID", "-1")]
+    with (folder / "handoff.csv").open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+    (folder / "receipt.json").write_text(json.dumps({"run_id": "R1", "lab_revision": "rev"}), encoding="utf-8")
+    out, facts = ta.build(folder, "2026-11-23", CRITERIA, runs_dir=tmp_path)
+    by = {r["ticker"]: r for r in out}
+    assert by["AAA"]["first_target"] == "106" and by["AAA"]["ta_state"] == "TRADEABLE_WITHIN_20" and by["AAA"]["target_basis"] == "evening_target_roles_v1"
+    assert by["BBB"]["ta_state"] == "ASSESSMENT_INCOMPLETE" and by["BBB"]["first_target"] == ""          # the -1 sentinel is never priced
+    assert facts["inventory_state"] == "NOT_PUBLISHED"

@@ -43,8 +43,16 @@ import multiple_matrix
 import trigger_rules
 
 VERSION = "triage_from_lab_v1"
-WORK = Path("data") / "scratch" / "workaround"
-PACKS_ROOT = Path("data") / "scratch" / "ticker_packs"
+# Found from this file, so the script works from any folder (22 Nov 2026: it failed when started outside the repo root).
+WORK = Path(__file__).resolve().parent
+REPO = WORK.parents[2]
+PACKS_ROOT = REPO / "data" / "scratch" / "ticker_packs"
+
+
+def in_repo(path) -> Path:
+    """A path as written in today_context.json (relative to the repo root) or given absolute."""
+    path = Path(path)
+    return path if path.is_absolute() else REPO / path
 
 # The triage layout in use on 19 and 20 Nov 2026 (84 columns, same order in every batch). The two dated names
 # (live_price_1536Z, prev_close_1117) are kept because the deep-dive prompts read them by these names.
@@ -84,7 +92,9 @@ ASSESSMENT_CASES = {"TARGET_IF_REACHED": "ea_target_return_pct", "HALF_MOVE_IF_R
                     "TARGET_WIDE_EXIT": "ea_target_wide_exit_return_pct"}
 ASSESSMENT_COLUMNS = (["ea_state"] + ASSESSMENT_COPIED
                       + ["ea_run_id", "ea_reference_session", "ea_quote_timestamp_utc", "ea_contract_symbol", "ea_contract_state", "ea_contract_limitations",
-                         "ea_planned_hold_sessions", "ea_arrival_q50_sessions", "ea_expiry_sessions", "ea_card_target_q50_level", "ea_invalidation",
+                         "ea_planned_hold_sessions", "ea_arrival_q50_sessions", "ea_expiry_sessions", "ea_card_target_q50_level", "ea_first_target",
+                         "ea_first_target_state", "ea_full_target", "ea_full_target_state", "ea_full_target_valuation", "ea_target_naming",
+                         "ea_case_target_role", "ea_invalidation",
                          "ea_execution_validation", "ea_authority", "ea_iv_rank", "ea_iv_percentile", "ea_iv_vs_hv", "ea_iv_history_state",
                          "ea_case_sessions", "ea_case_exit_date", "ea_entry_cost_per_contract", "ea_target_net_usd"]
                       + list(ASSESSMENT_CASES.values()) + ["ea_case_basis"] + CLOCK_COLUMNS + ["ea_clock_note"])
@@ -142,6 +152,22 @@ def assessment_fields(lab: dict) -> dict:
                 "ea_execution_validation": _plain(body.get("execution_validation")), "ea_authority": _plain(body.get("authority")),
                 "ea_iv_rank": _plain(iv.get("iv_rank")), "ea_iv_percentile": _plain(iv.get("iv_percentile")), "ea_iv_vs_hv": _plain(iv.get("iv_vs_hv")),
                 "ea_iv_history_state": _plain(iv.get("iv_history_state"))})
+    # Target roles (Codex evening_target_roles_v1): the canonical price and state; the legacy alias only for an older revision
+    targets = body.get("targets") if isinstance(body.get("targets"), dict) else None
+    if targets:
+        first, full = targets.get("first_target") or {}, targets.get("full_target") or {}
+        out.update({"ea_first_target": _plain(first.get("price")) if first.get("state") == "AVAILABLE" else "",
+                    "ea_first_target_state": _plain(first.get("state")),
+                    "ea_full_target": _plain(full.get("price")) if full.get("state") == "AVAILABLE" else "",
+                    "ea_full_target_state": _plain(full.get("state")), "ea_full_target_valuation": _plain(full.get("valuation_state")),
+                    "ea_target_naming": f"{first.get('label') or 'First target'} = {first.get('source_field') or 'anticipated_level_q50'}; "
+                                        f"{full.get('label') or 'Full target'} = {full.get('source_field') or 'anticipated_level'}"})
+    else:
+        legacy = _number(body.get("target"))
+        out.update({"ea_first_target": _plain(body.get("target")) if legacy is not None and legacy > 0 else "",
+                    "ea_first_target_state": "LEGACY_TARGET_ALIAS" if legacy is not None and legacy > 0 else "UNASSESSED_MISSING_OR_INVALID"})
+    roles = {s.get("target_role") for s in body.get("scenarios") or [] if isinstance(s, dict) and s.get("target_role")}
+    out["ea_case_target_role"] = "; ".join(sorted(roles))
     priced = [s for s in body.get("scenarios") or [] if isinstance(s, dict) and s.get("state") == "CONDITIONAL_NOT_FORECAST"
               and s.get("net_return_fraction") is not None]
     if not priced:
@@ -336,6 +362,8 @@ def _prefill_row(lab: dict, rank: int, macro: dict | None, levels: dict | None, 
         row.update({column: str(assessment.get(column) or "") for column in TRIAGE_ASSESSMENT_COLUMNS})
     evening = assessment_fields(lab)
     row.update(evening)
+    if evening["ea_state"] == "PUBLISHED" and evening["ea_first_target_state"] not in ("AVAILABLE", "LEGACY_TARGET_ALIAS"):
+        gaps.append("FIRST_TARGET_UNASSESSED")
     if evening["ea_contract_symbol"] and contract and evening["ea_contract_symbol"].replace(" ", "") != contract.replace(" ", ""):
         gaps.append("EVENING_ASSESSMENT_CONTRACT_DIFFERS")
     if not _MATRIX_SETTINGS:
@@ -472,7 +500,7 @@ def main(argv=None) -> int:
     if not session:
         parser.error("no --session and no session in today_context.json")
     folder = Path(args.folder) if args.folder else (
-        Path(context["handoff"]) if context.get("handoff") and context.get("session") == session
+        in_repo(context["handoff"]) if context.get("handoff") and context.get("session") == session
         else Path(args.handoff_root) / f"lab_{session}")
     packs = Path(args.packs_folder) if args.packs_folder else PACKS_ROOT / session
     prefill = build_prefill(folder, session, batches=args.batches, packs_folder=packs if packs.is_dir() else None,
