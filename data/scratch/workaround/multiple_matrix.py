@@ -1,14 +1,27 @@
 #!/usr/bin/env python3
-"""What a contract needs to pay 2x, 5x and 10x: SD units, breakeven daily move and the Multiple Matrix (v1, 21 Nov 2026).
+"""What a contract needs to pay 2x, 5x and 10x: SD units, breakeven daily move and the Multiple Matrix (v2, 22 Nov 2026).
 
 AVS-ENH-2026-11-21 Part C, E-02, E-03 and E-08 (ACK approved 21 Nov 2026). Lane B only. Advisory columns: nothing here
 ranks, gates or removes a name, and nothing is written to a ledger, a card or the board.
 
+v2 (ACK 22 Nov 2026: "switch trade prep and multiple matrix to the shared pricer"). v1 carried its own Black-Scholes
+formula and so disagreed with the Evening card. There is one option valuation engine, domain\\option_valuation.py, and
+this now uses it for every price and every cost:
+
+    Model value   option_valuation.option_value: American CRR for stock and ETF options, the engine's own exercise-style
+                  policy for index roots.
+    Time left     actual calendar days from the exit date to expiry, over 365. The exit date is the real XNYS session
+                  that many sessions after the quote date (holidays skipped), not 1.4 days a session.
+    Entry         option_valuation.entry_cost_usd_per_share: the ask plus the opening fee.
+    Exit          option_valuation.exit_proceeds_usd_per_share: model value less half the quoted spread, less the closing
+                  fee, never below zero.
+    IV stress     the governed relative stress in config\\governed_constants_v1.json (contract_economics.iv_stress):
+                  0.8x lower, and its reciprocal 1.25x higher. Not a fixed number of IV points.
+
     E-02  one SD move = spot x IV x sqrt(sessions / 252); strike, target and stop as a distance in SD.
     E-03  breakeven daily move = sqrt(2 x theta / gamma) per session, the IV / 16 rule, and the measured ATR14 beside it.
-    E-08  the contract repriced (Black-Scholes, the contract's own saved IV) over stock move in SD in the option's
-          favour x IV change x sessions held. Each cell is a multiple of the premium: bought at the ask, sold at the
-          model price less half the spread.
+    E-08  the contract repriced over stock move in SD in the option's favour x IV stress x sessions held. Each cell is a
+          multiple of what was paid.
 
 What it does not say: how often a cell happens. That needs the weekend evidence tables (E-05 to E-07), not built yet.
 Missing is never neutral: without IV, a quote or a spot price the state says which, and every number is blank.
@@ -23,21 +36,34 @@ import argparse
 import json
 import math
 import re
-from datetime import date, datetime
+import sys
+from datetime import date, datetime, timedelta
 from pathlib import Path
-from statistics import NormalDist
 
-VERSION = "multiple_matrix_v1"
+REPO = Path(__file__).resolve().parents[3]
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+from avshunter.shared import xnys_calendar  # noqa: E402
+from domain import option_valuation  # noqa: E402  the one option valuation engine
+
+VERSION = "multiple_matrix_v2"
 SETTINGS_FILE = Path(__file__).resolve().parent / "multiple_matrix_settings.json"
 OCC = re.compile(r"^([A-Z]{1,6})\s*(\d{6})([CP])(\d{8})$")
 MM_COLUMNS = ["mm_state", "mm_basis", "sd_1d_usd", "sd_10d_usd", "strike_dist_sd10d", "target_dist_sd10d", "stop_dist_sd10d",
               "breakeven_daily_move_usd", "iv_over_16_pct", "atr14_vs_breakeven", "mm_2x", "mm_5x", "mm_10x",
               "mm_max_multiple", "mm_grid_json"]
-_NORMAL = NormalDist()
+DAYS_PER_YEAR = 365.0
 
 
 def load_settings(path: Path | None = None) -> dict:
     return json.loads(Path(path or SETTINGS_FILE).read_text(encoding="utf-8-sig"))
+
+
+def iv_multiples() -> list[float]:
+    """The governed IV stresses: lower, unchanged, and the reciprocal higher (0.8, 1.0, 1.25)."""
+    constants = json.loads(option_valuation.CONSTANTS_PATH.read_text(encoding="utf-8-sig"))
+    down = float(min(constants["contract_economics"]["iv_stress"]))
+    return [down, 1.0, round(1.0 / down, 6)]
 
 
 def _number(value) -> float | None:
@@ -51,30 +77,60 @@ def _number(value) -> float | None:
 
 
 def _day(value) -> date | None:
+    if isinstance(value, datetime):
+        return value.date()
     if isinstance(value, date):
         return value
     found = re.search(r"(\d{4})-(\d{2})-(\d{2})", str(value or ""))
     return date(int(found.group(1)), int(found.group(2)), int(found.group(3))) if found else None
 
 
-def bs_price(spot: float, strike: float, years: float, rate: float, dividend: float, vol: float, kind: str) -> float:
-    """Black-Scholes value of a European call ("C") or put ("P") with a continuous dividend yield."""
-    if years <= 0 or vol <= 0:
-        return max(0.0, spot - strike) if kind == "C" else max(0.0, strike - spot)
-    d1 = (math.log(spot / strike) + (rate - dividend + vol * vol / 2) * years) / (vol * math.sqrt(years))
-    d2 = d1 - vol * math.sqrt(years)
-    if kind == "C":
-        return spot * math.exp(-dividend * years) * _NORMAL.cdf(d1) - strike * math.exp(-rate * years) * _NORMAL.cdf(d2)
-    return strike * math.exp(-rate * years) * _NORMAL.cdf(-d2) - spot * math.exp(-dividend * years) * _NORMAL.cdf(-d1)
+def exit_date(as_of: date, sessions: float) -> date:
+    """The XNYS session that is `sessions` sessions after `as_of` (holidays and weekends skipped)."""
+    day, left = as_of, int(round(sessions))
+    while left > 0:
+        day += timedelta(days=1)
+        if xnys_calendar.is_xnys_session(day):
+            left -= 1
+    return day
 
 
-def _gamma_and_decay(spot, strike, years, rate, dividend, vol, kind, sessions_per_year) -> tuple[float, float]:
-    """(gamma, value lost over one session with the stock unchanged), by repricing: no closed-form Greek to mistype."""
+def years_left(expiry: date, on: date) -> float:
+    """Actual calendar days from `on` to expiry, over 365. Never negative."""
+    return max((expiry - on).days, 0) / DAYS_PER_YEAR
+
+
+def model_value(spot: float, strike: float, years: float, rate: float, dividend: float, vol: float, kind: str, underlying: str = "") -> float:
+    """Model value per share from the one shared engine. kind is "C" or "P"; intrinsic value at or past expiry."""
+    side = "CALL" if kind == "C" else "PUT"
+    if years <= 0 or vol <= 0 or spot <= 0:
+        return max(spot - strike, 0.0) if side == "CALL" else max(strike - spot, 0.0)
+    return float(option_valuation.option_value(side, spot, strike, years, vol, rate=rate, dividend_yield=dividend,
+                                               style=option_valuation.exercise_style(underlying))["value"])
+
+
+def entry_cost(ask: float) -> float:
+    """What is paid per share: the ask plus the opening fee (shared engine)."""
+    return option_valuation.entry_cost_usd_per_share(ask)
+
+
+def exit_proceeds(value: float, bid: float | None, ask: float) -> float:
+    """What a sale brings per share: model value less half the spread, less the closing fee (shared engine)."""
+    return option_valuation.exit_proceeds_usd_per_share(value, bid=bid, ask=ask)
+
+
+def _gamma_and_decay(spot, strike, years, one_session_years, rate, dividend, vol, kind) -> tuple[float, float]:
+    """(gamma, value lost over one session with the stock unchanged), from the shared engine's Black-Scholes-Merton
+    function. The closed form is used here because a second difference on a binomial lattice is too rough for a gamma."""
+    side = "CALL" if kind == "C" else "PUT"
+
+    def value(at_spot: float, at_years: float) -> float:
+        return option_valuation.european_bsm_value(side, at_spot, strike, at_years, vol, rate=rate, dividend_yield=dividend)
+
     bump = spot * 0.001
-    value = bs_price(spot, strike, years, rate, dividend, vol, kind)
-    gamma = (bs_price(spot + bump, strike, years, rate, dividend, vol, kind) - 2 * value
-             + bs_price(spot - bump, strike, years, rate, dividend, vol, kind)) / (bump * bump)
-    decay = value - bs_price(spot, strike, max(years - 1 / sessions_per_year, 0.0), rate, dividend, vol, kind)
+    here = value(spot, years)
+    gamma = (value(spot + bump, years) - 2 * here + value(spot - bump, years)) / (bump * bump)
+    decay = here - value(spot, max(years - one_session_years, 0.0))
     return gamma, decay
 
 
@@ -88,7 +144,7 @@ def contract_metrics(inputs: dict, settings: dict) -> dict:
     found = OCC.match(str(inputs.get("symbol") or "").upper().strip())
     if not found:
         return _blank("NO_CONTRACT", "no option symbol to price")
-    kind, strike = found.group(3), int(found.group(4)) / 1000
+    underlying, kind, strike = found.group(1), found.group(3), int(found.group(4)) / 1000
     expiry = datetime.strptime(found.group(2), "%y%m%d").date()
     spot, bid, ask, iv = (_number(inputs.get(key)) for key in ("spot", "bid", "ask", "iv"))
     as_of = _day(inputs.get("as_of"))
@@ -106,14 +162,13 @@ def contract_metrics(inputs: dict, settings: dict) -> dict:
         return _blank("NO_AS_OF_DATE", "no date for the saved quote")
     if rate is None:
         return _blank("NO_RATE", "no interest rate on the hand-off and none in the settings")
-    calendar_days = (expiry - as_of).days
-    if calendar_days <= 0:
+    if (expiry - as_of).days <= 0:
         return _blank("EXPIRED", f"the contract expired {expiry}")
 
-    per_year, days_per_year = settings["sessions_per_year"], settings["calendar_days_per_year"]
-    years = calendar_days / days_per_year
+    per_year = settings["sessions_per_year"]
+    years = years_left(expiry, as_of)
     sign = 1 if kind == "C" else -1
-    half_spread = max(ask - bid, 0.0) / 2
+    paid = entry_cost(ask)
 
     def sd_usd(sessions: float) -> float:
         return spot * iv * math.sqrt(sessions / per_year)
@@ -125,33 +180,36 @@ def contract_metrics(inputs: dict, settings: dict) -> dict:
         level = _number(level)
         return "" if level is None else f"{abs(level - spot) / sd_horizon:.2f}"
 
-    gamma, decay = _gamma_and_decay(spot, strike, years, rate, dividend, iv, kind, per_year)
+    one_session = years - years_left(expiry, exit_date(as_of, 1))
+    gamma, decay = _gamma_and_decay(spot, strike, years, one_session, rate, dividend, iv, kind)
     breakeven = math.sqrt(2 * decay / gamma) if gamma > 0 and decay > 0 else None
     atr = _number(inputs.get("atr14"))
 
     cells = []
     for sessions in settings["sessions_held"]:
-        left = max(years - sessions * settings["calendar_days_per_session"] / days_per_year, 0.0)
+        on = exit_date(as_of, sessions)
+        left = years_left(expiry, on)
         for sd in settings["sd_moves"]:
             moved = spot + sign * sd * sd_usd(sessions)
-            for iv_pts in settings["iv_changes_pts"]:
-                vol = max(iv + iv_pts / 100, 0.01)
-                value = bs_price(max(moved, 0.01), strike, left, rate, dividend, vol, kind)
-                cells.append({"sd": sd, "iv_pts": iv_pts, "sessions": sessions, "spot": round(moved, 4),
-                              "value": round(value, 4), "multiple": round(max(value - half_spread, 0.0) / ask, 2)})
-    cells.sort(key=lambda c: (c["sessions"], c["sd"], c["iv_pts"]))
+            for multiple in iv_multiples():
+                value = model_value(max(moved, 0.01), strike, left, rate, dividend, iv * multiple, kind, underlying)
+                cells.append({"sd": sd, "iv_multiple": multiple, "sessions": sessions, "exit_date": on.isoformat(), "spot": round(moved, 4),
+                              "value": round(value, 4), "multiple": round(exit_proceeds(value, bid, ask) / paid, 2)})
+    cells.sort(key=lambda c: (c["sessions"], c["sd"], c["iv_multiple"]))
 
-    def needed(multiple: float) -> str:
-        reached = [c for c in cells if c["multiple"] >= multiple]
+    def needed(target_multiple: float) -> str:
+        reached = [c for c in cells if c["multiple"] >= target_multiple]
         if not reached:
             return "not reached in the grid"
-        least = min(reached, key=lambda c: (c["sd"], c["iv_pts"], -c["sessions"]))
-        return f"+{least['sd']} SD, IV {least['iv_pts']:+d} pts, {least['sessions']} sessions = {least['multiple']:.1f}x"
+        least = min(reached, key=lambda c: (c["sd"], c["iv_multiple"], -c["sessions"]))
+        return f"+{least['sd']} SD, IV x{least['iv_multiple']:g}, {least['sessions']} sessions = {least['multiple']:.1f}x"
 
     named = {int(m): needed(m) for m in settings["multiples_named"]}
-    basis = (f"{VERSION}: Black-Scholes at the contract's saved IV {iv * 100:.1f}%, {calendar_days} days to {expiry}, rate {rate * 100:.2f}%, "
-             f"dividend yield {dividend * 100:.2f}%; move in the option's favour; bought at the ask {ask:g}, sold at the model price "
-             f"less half the spread ({half_spread:.3f}); a possibility grid with no probability attached")
+    basis = (f"{VERSION}: the shared valuation engine ({option_valuation.exercise_style(underlying).title()} option) at the contract's saved IV "
+             f"{iv * 100:.1f}%, {(expiry - as_of).days} days to {expiry}, rate {rate * 100:.2f}%, dividend yield {dividend * 100:.2f}%; move in the "
+             f"option's favour; exit on the actual exchange session; bought at the ask {ask:g} plus the opening fee, sold at the model value less "
+             f"half the spread and the closing fee; IV stressed x{iv_multiples()[0]:g} and x{iv_multiples()[2]:g}; a possibility grid with no "
+             "probability attached")
     return {
         "mm_state": "OK", "mm_basis": basis,
         "sd_1d_usd": f"{sd_usd(1):.2f}", "sd_10d_usd": f"{sd_horizon:.2f}",
@@ -186,7 +244,7 @@ def main(argv=None) -> int:
     for column in MM_COLUMNS:
         if column == "mm_grid_json" and out[column]:
             for c in json.loads(out[column]):
-                print(f"  {c['sessions']:>2} sessions  +{c['sd']} SD -> {c['spot']:<10g} IV {c['iv_pts']:+3d} pts  value {c['value']:<8g} {c['multiple']:.1f}x")
+                print(f"  {c['sessions']:>2} sessions to {c['exit_date']}  +{c['sd']} SD -> {c['spot']:<10g} IV x{c['iv_multiple']:<5g} value {c['value']:<8g} {c['multiple']:.1f}x")
         else:
             print(f"{column}: {out[column]}")
     return 0

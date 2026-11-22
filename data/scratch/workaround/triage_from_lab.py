@@ -312,7 +312,8 @@ def write_prefill(prefill: dict[int, list[dict]], out_folder: Path, session: str
         "- **Numbers for the board:** trig_kind, trig_v, stop_dir, stop_v, half_v, inval_v (the Lab's levels). trig_lo and trig_hi are "
         "for a zone and are left for the chat.",
         "- **What the Lab's contract needs for 2x, 5x and 10x (AVS-ENH E-02, E-03, E-08):** " + ", ".join(MATRIX_COLUMNS) + ". "
-        "Priced by Black-Scholes from the Lab's saved quote and saved IV, bought at the ask and sold less half the spread. It is a "
+        "Priced by the shared valuation engine from the Lab's saved quote and saved IV: bought at the ask plus the opening fee, sold at the "
+        "model value less half the spread and the closing fee, IV stressed 0.8x and 1.25x. It is a "
         "possibility grid: it says what move, IV change and time a multiple needs, not how likely that is. Re-run it on the live "
         "quote before a ticket. mm_state says why a row has no numbers.",
         "- **Entry and stop by the any-time rule (ACK 22 Nov 2026):** " + ", ".join(TRIGGER_RULE_COLUMNS) + ". An entry is the level "

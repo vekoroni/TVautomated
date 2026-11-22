@@ -20,6 +20,7 @@ Isolated: rows in memory and temporary files only.
 from __future__ import annotations
 
 import sys
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -33,8 +34,21 @@ SETTINGS = tp.load_settings()
 
 def saved(strike, days=40, iv=0.40, spot=100.0, kind="C", spread_pct=0.05, rate=0.04):
     """A contract as the run saves it: symbol, dte, delta, mid and spread as a fraction of mid. The mid is BS at `iv`."""
-    mid = mm.bs_price(spot, strike, days / 365, rate, 0.0, iv, kind)
+    mid = mm.model_value(spot, strike, days / 365, rate, 0.0, iv, kind)
     return {"symbol": f"ABC270101{kind}{int(strike * 1000):08d}", "dte": float(days), "delta": 0.3, "mid": round(mid, 4), "spread_pct": spread_pct}
+
+
+EXPIRY = date(2027, 1, 1)                      # the expiry in every symbol saved() writes
+
+
+def left_after(days: int, sessions: float) -> float:
+    """Years left at the real exchange session `sessions` after a quote taken `days` calendar days before expiry."""
+    return mm.years_left(EXPIRY, mm.exit_date(EXPIRY - timedelta(days=days), sessions))
+
+
+def sold(value: float, c: dict) -> float:
+    """What a sale brings on the shared engine: model value less half the spread and the closing fee."""
+    return mm.exit_proceeds(value, c["bid"], c["ask"])
 
 
 def name(**over):
@@ -52,7 +66,7 @@ def by_symbol(sheet):
 
 
 def test_iv_is_solved_from_the_saved_mid_and_labelled():
-    price = mm.bs_price(100, 110, 40 / 365, 0.04, 0.0, 0.37, "C")
+    price = mm.model_value(100, 110, 40 / 365, 0.04, 0.0, 0.37, "C")
     assert tp.implied_vol(price, 100, 110, 40 / 365, 0.04, 0.0, "C", SETTINGS) == pytest.approx(0.37, abs=0.002)
     assert tp.implied_vol(0.01, 100, 80, 40 / 365, 0.04, 0.0, "C", SETTINGS) is None        # under intrinsic value: no IV exists
     contract = by_symbol(tp.prepare_name(name(), SETTINGS))["ABC270101C00110000"]
@@ -68,9 +82,9 @@ def test_bid_and_ask_are_rebuilt_from_the_mid_and_the_spread():
 def test_each_contract_shows_what_it_pays_at_the_target_in_the_median_time():
     sheet = tp.prepare_name(name(), SETTINGS)
     c = by_symbol(sheet)["ABC270101C00110000"]
-    left = (40 - 10 * 1.4) / 365
-    value = mm.bs_price(112.0, 110.0, left, 0.04, 0.0, c["iv"], "C")
-    assert c["multiple_at_target"] == pytest.approx((value - (c["ask"] - c["bid"]) / 2) / c["ask"], abs=0.03)
+    value = mm.model_value(112.0, 110.0, left_after(40, 10), 0.04, 0.0, c["iv"], "C")
+    assert c["multiple_at_target"] == pytest.approx(sold(value, c) / mm.entry_cost(c["ask"]), abs=0.01)   # the card's own basis
+    assert c["cost"] == pytest.approx(mm.entry_cost(c["ask"]), abs=0.0001)                                # the ask plus the opening fee
     assert c["multiple_at_half_target"] < c["multiple_at_target"]
     assert "IV held" in sheet["basis"] and "10 sessions" in sheet["basis"] and "no probability" in sheet["basis"]
 
@@ -141,14 +155,13 @@ def test_the_sheet_is_written_as_one_page_and_one_table(tmp_path):
 # "If the stock does exactly what I expect, by the time I expect it, what could I realistically sell this option for?"
 def test_each_contract_shows_what_it_could_be_sold_for_if_the_stock_does_what_is_expected():
     c = by_symbol(tp.prepare_name(name(), SETTINGS))["ABC270101C00110000"]
-    left = (40 - 10 * 1.4) / 365
-    half_spread = (c["ask"] - c["bid"]) / 2
-    held = mm.bs_price(112.0, 110.0, left, 0.04, 0.0, c["iv"], "C") - half_spread
-    lower = mm.bs_price(112.0, 110.0, left, 0.04, 0.0, c["iv"] - 0.10, "C") - half_spread
-    assert c["sale_at_target"] == pytest.approx(held, abs=0.02)                    # sold at the bid side: model value less half the spread
-    assert c["sale_at_target_iv_down"] == pytest.approx(lower, abs=0.02) and c["sale_at_target_iv_down"] < c["sale_at_target"]
+    left = left_after(40, 10)
+    held = sold(mm.model_value(112.0, 110.0, left, 0.04, 0.0, c["iv"], "C"), c)
+    lower = sold(mm.model_value(112.0, 110.0, left, 0.04, 0.0, c["iv"] * 0.8, "C"), c)       # the governed lower-IV stress
+    assert c["sale_at_target"] == pytest.approx(held, abs=0.01)                    # model value less half the spread and the closing fee
+    assert c["sale_at_target_iv_down"] == pytest.approx(lower, abs=0.01) and c["sale_at_target_iv_down"] < c["sale_at_target"]
     assert c["sale_at_half_target"] < c["sale_at_target"]
-    assert c["multiple_at_target"] == pytest.approx(c["sale_at_target"] / c["ask"], abs=0.02)   # the multiple is the same sale over the cost
+    assert c["multiple_at_target"] == pytest.approx(c["sale_at_target"] / c["cost"], abs=0.02)  # the same sale over what was paid
 
 
 def test_a_sale_price_is_never_below_zero_and_is_blank_when_it_cannot_be_priced():
@@ -172,7 +185,7 @@ def test_the_page_answers_the_question_in_dollars_and_shows_iv_rank(tmp_path):
     md, table = tp.write_sheet(sheets, tmp_path, "2026-11-23", market={"vix_level": 35.89, "vix_structure_label": "BACKWARDATION"})
     text = md.read_text(encoding="utf-8")
     assert "IV rank 73.7" in text and "118 samples" in text and "SHORT_HISTORY" in text and "EXPENSIVE" in text
-    assert "Sell at target" in text and "Sell at target, IV -10 pts" in text and "Cost (ask)" in text
+    assert "Sell at target" in text and "Sell at target, IV x0.8" in text and "Cost (ask + fee)" in text
     assert "VIX 35.89" in text and "BACKWARDATION" in text
     assert "sale_at_target_iv_down" in table.read_text(encoding="utf-8").splitlines()[0]
 
@@ -238,3 +251,21 @@ def test_the_page_shows_the_what_if_block_for_every_name(tmp_path):
     text = md.read_text(encoding="utf-8")
     assert text.count("**What if**") == 2 and text.count("What if the move comes late") == 2
     assert "Open question" in text and "What if we do nothing" in text
+
+
+# ---------------------------------------------------------------- ACK 22 Nov 2026: one pricer, the Evening card's own
+def test_the_sheet_holds_no_pricing_formula_and_reproduces_a_published_card_case():
+    source = Path(tp.__file__).read_text(encoding="utf-8")
+    assert "bs_price" not in source and "calendar_days_per_session" not in source and "NormalDist" not in source
+    # ADM261218P00067500, run 20261121_222919, card case TARGET_IF_REACHED at checkpoint 9 sessions:
+    # spot 63.4428, IV 0.2994, rate 0.0391, dividend 0.030984657, quote 2.45 / 2.55 on 2026-11-20 (28 days to expiry).
+    adm = {"ticker": "ADM", "side": "PUT", "rank": 1, "spot": 66.95, "rate": 0.0391, "dividend_yield": 0.030984657, "target": 63.4428,
+           "half_target": None, "stop": 73.41, "trigger": None, "sessions_q50": 9.0, "atr14": None, "lab_side": "PUT",
+           "lab_contract": "ADM261218P00067500", "triage_contract": "", "other_side_contract": None, "forecast_vol": None, "atm_iv_30d": None,
+           "tested": [{"symbol": "ADM261218P00067500", "dte": 28.0, "delta": -0.5, "bid": 2.45, "ask": 2.55, "iv": 0.2994}]}
+    c = tp.prepare_name(adm, SETTINGS)["contracts"][0]
+    left = mm.years_left(date(2026, 12, 18), mm.exit_date(date(2026, 11, 20), 9))
+    value = mm.model_value(63.4428, 67.5, left, 0.0391, 0.030984657, 0.2994, "P", "ADM")
+    assert c["cost"] == pytest.approx(2.561, abs=0.0005)                                    # the card: entry 256.10 per contract
+    assert c["sale_at_target"] == pytest.approx(mm.exit_proceeds(value, 2.45, 2.55), abs=0.006)
+    assert c["iv_basis"] == "as saved by the run"

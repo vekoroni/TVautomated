@@ -9,8 +9,10 @@ page and one table into the hand-off folder. It writes to no board, ledger, card
                The run does not save their IV, so IV is solved from the saved mid and labelled so; bid and ask are
                rebuilt from the mid and the spread.
     Payoff     what each contract pays if price reaches the target in the Lab's median time (anticipated_sessions_q50),
-               IV held, bought at the ask and sold less half the spread; and what it needs for 2x, 5x and 10x
-               (multiple_matrix.py).
+               IV held; and what it needs for 2x, 5x and 10x (multiple_matrix.py). Every price and cost comes from the
+               one shared valuation engine, domain\\option_valuation.py (ACK 22 Nov 2026): American model value, time
+               left from the actual XNYS exit date to expiry over 365, entry at the ask plus the opening fee, exit at the
+               model value less half the spread and the closing fee, lower IV as the governed 0.8x.
     Labels     a wide spread, a tiny premium or an expiry before the median time is a flag, never a filter.
     Wording    entry and stop by the any-time rule (trigger_rules.py).
 
@@ -59,16 +61,16 @@ def _number(value) -> float | None:
 
 
 def implied_vol(price, spot, strike, years, rate, dividend, kind, settings: dict) -> float | None:
-    """The volatility at which Black-Scholes gives this price. None when no volatility does (price under intrinsic value)."""
+    """The volatility at which the shared engine gives this price. None when no volatility does (price under intrinsic value)."""
     low, high = settings["implied_vol_low"], settings["implied_vol_high"]
     if price is None or price <= 0 or years <= 0:
         return None
-    if price <= multiple_matrix.bs_price(spot, strike, years, rate, dividend, low, kind) or \
-            price >= multiple_matrix.bs_price(spot, strike, years, rate, dividend, high, kind):
+    if price <= multiple_matrix.model_value(spot, strike, years, rate, dividend, low, kind) or \
+            price >= multiple_matrix.model_value(spot, strike, years, rate, dividend, high, kind):
         return None
     for _ in range(60):
         middle = (low + high) / 2
-        if multiple_matrix.bs_price(spot, strike, years, rate, dividend, middle, kind) > price:
+        if multiple_matrix.model_value(spot, strike, years, rate, dividend, middle, kind) > price:
             high = middle
         else:
             low = middle
@@ -89,7 +91,7 @@ def _priced(contract: dict, name: dict, settings: dict, matrix_settings: dict) -
     found = OCC.match(symbol)
     out = {"symbol": symbol, "dte": _number(contract.get("dte")), "delta": _number(contract.get("delta")), "bid": None, "ask": None,
            "iv": None, "iv_basis": "", "flags": [], "roles": [], "multiple_at_half_target": None, "multiple_at_target": None,
-           "sale_at_half_target": None, "sale_at_target": None, "sale_at_target_iv_down": None, "pricing": None,
+           "sale_at_half_target": None, "sale_at_target": None, "sale_at_target_iv_down": None, "pricing": None, "cost": None,
            "mm_2x": "", "mm_5x": "", "mm_10x": ""}
     if symbol and symbol == str(name.get("lab_contract") or "").upper():
         out["roles"].append("LAB")
@@ -119,29 +121,37 @@ def _priced(contract: dict, name: dict, settings: dict, matrix_settings: dict) -
         out["flags"].append(f"SPREAD_OVER_{settings['label_spread_pct_max']:g}_PCT")
     if mid < settings["label_min_mid"]:
         out["flags"].append("PREMIUM_UNDER_MINIMUM")
-    held_days = name["sessions_q50"] * settings["calendar_days_per_session"]
-    if out["dte"] < held_days:
+    expiry = datetime.strptime(found.group(2), "%y%m%d").date()
+    as_of = expiry - timedelta(days=int(round(out["dte"])))                  # the saved quote's date, from its days to expiry
+    exit_on = multiple_matrix.exit_date(as_of, name["sessions_q50"])          # the actual XNYS session the hold ends on
+    if exit_on >= expiry:
         out["flags"].append("EXPIRES_BEFORE_MEDIAN_TIME")
     if iv is None or ask <= 0:
         out["flags"].append("IV_NOT_SOLVED")
         return out
     out["iv"] = iv
-    out["pricing"] = {"kind": kind, "strike": strike, "years": years, "half_spread": (ask - bid) / 2}     # for the what-ifs
-    left = max(years - held_days / settings["calendar_days_per_year"], 0.0)
-    half_spread = (ask - bid) / 2
+    underlying = found.group(1)
+    paid = multiple_matrix.entry_cost(ask)                                   # the ask plus the opening fee
+    out["cost"] = round(paid, 4)
+    out["pricing"] = {"kind": kind, "strike": strike, "expiry": expiry, "as_of": as_of, "bid": bid, "ask": ask, "paid": paid,
+                      "underlying": underlying}                                # for the what-ifs
+    left = multiple_matrix.years_left(expiry, exit_on)
     # "If the stock does exactly what I expect, by the time I expect it, what could I realistically sell this option for?"
-    # The model value at that level on that day, less half the spread (a sale at the bid side), with IV unchanged and
-    # with IV lower by the grid's IV-down step.
-    iv_down = max(iv + min(matrix_settings["iv_changes_pts"]) / 100, 0.01)
+    # The shared engine's model value at that level on that exchange session, less half the spread and the closing fee,
+    # with IV unchanged and with IV at the governed lower stress.
+    iv_down = iv * multiple_matrix.iv_multiples()[0]
+
+    def sale_at(level: float, vol: float) -> float:
+        return multiple_matrix.exit_proceeds(multiple_matrix.model_value(level, strike, left, rate, dividend, vol, kind, underlying), bid, ask)
+
     for suffix, level in (("target", name["target"]), ("half_target", name.get("half_target"))):
         if level is not None:
-            sale = max(multiple_matrix.bs_price(level, strike, left, rate, dividend, iv, kind) - half_spread, 0.0)
+            sale = sale_at(level, iv)
             out[f"sale_at_{suffix}"] = round(sale, 2)
-            out[f"multiple_at_{suffix}"] = round(sale / ask, 2)
-    out["sale_at_target_iv_down"] = round(max(multiple_matrix.bs_price(name["target"], strike, left, rate, dividend, iv_down, kind) - half_spread, 0.0), 2)
-    expiry = datetime.strptime(found.group(2), "%y%m%d").date()
+            out[f"multiple_at_{suffix}"] = round(sale / paid, 2)
+    out["sale_at_target_iv_down"] = round(sale_at(name["target"], iv_down), 2)
     needs = multiple_matrix.contract_metrics({"symbol": symbol, "spot": spot, "bid": bid, "ask": ask, "iv": iv, "rate": rate,
-                                              "as_of": expiry - timedelta(days=int(round(out["dte"]))), "dividend_yield": dividend}, matrix_settings)
+                                              "as_of": as_of, "dividend_yield": dividend}, matrix_settings)
     out.update({key: needs[key] for key in ("mm_2x", "mm_5x", "mm_10x")})
     return out
 
@@ -174,14 +184,15 @@ def what_ifs(sheet: dict, name: dict, settings: dict) -> list[dict]:
         return f"{value:.2f}"
 
     if contract:
-        p, cost, iv = contract["pricing"], contract["ask"], contract["iv"]
+        p, cost, iv = contract["pricing"], contract["pricing"]["paid"], contract["iv"]
         rate, dividend = name.get("rate") or 0.0, name.get("dividend_yield") or 0.0
         sessions, spot, side = name["sessions_q50"], name["spot"], sheet["side"]
         sign = 1 if side == "CALL" else -1
 
         def sale(level: float, after_sessions: float, vol: float = iv) -> float:
-            left = max(p["years"] - after_sessions * settings["calendar_days_per_session"] / settings["calendar_days_per_year"], 0.0)
-            return round(max(multiple_matrix.bs_price(level, p["strike"], left, rate, dividend, vol, p["kind"]) - p["half_spread"], 0.0), 2)
+            left = multiple_matrix.years_left(p["expiry"], multiple_matrix.exit_date(p["as_of"], after_sessions))
+            value = multiple_matrix.model_value(level, p["strike"], left, rate, dividend, vol, p["kind"], p["underlying"])
+            return round(multiple_matrix.exit_proceeds(value, p["bid"], p["ask"]), 2)
 
         def against_cost(value: float) -> str:
             return f"{money(value)} against a cost of {money(cost)} ({value / cost:.2f}x)"
@@ -191,7 +202,7 @@ def what_ifs(sheet: dict, name: dict, settings: dict) -> list[dict]:
         if contract["sale_at_half_target"] is not None:
             answers["half_move"] = (f"At the half target {name['half_target']:g} on time it sells for {against_cost(contract['sale_at_half_target'])}.",
                                     contract["sale_at_half_target"])
-        answers["iv_falls"] = (f"At the target on time with IV 10 points lower it sells for {against_cost(contract['sale_at_target_iv_down'])}.",
+        answers["iv_falls"] = (f"At the target on time with IV at 0.8 of today's it sells for {against_cost(contract['sale_at_target_iv_down'])}.",
                                contract["sale_at_target_iv_down"])
         if name.get("wall_level") is not None:
             wall = sale(name["wall_level"], sessions)
@@ -280,7 +291,7 @@ def _prepare_name(name: dict, settings: dict) -> dict:
         ranked = [c for c in priced if not c["roles"]]
     sheet["contracts"] = with_role + ranked
     sheet["basis"] = (f"{VERSION}: saved quotes from the Evening run, not live. Payoff = Black-Scholes value at the level after "
-                      f"{name['sessions_q50']:g} sessions ({name.get('sessions_basis') or 'the Lab median time'}), IV held, bought at the ask and sold less half the spread. "
+                      f"{name['sessions_q50']:g} sessions ({name.get('sessions_basis') or 'the Lab median time'}), IV held, on the shared valuation engine: bought at the ask plus the opening fee, sold at the model value less half the spread and the closing fee. "
                       "A possibility with no probability attached. Re-price on the live chain before a ticket.")
     return sheet
 
@@ -432,8 +443,9 @@ def write_sheet(sheets: list[dict], out_folder: Path, session: str, market: dict
              "reached the level in the Lab's median time with IV unchanged; it is a possibility, with no probability attached. The run saves the "
              "strike ladder for the Lab's side only. Re-price on the live chain before any ticket.", "",
              "**Sell at target** answers: if the stock does exactly what is expected, by the time expected, what could this option be sold for? "
-             "It is the model value at the target on that day, less half the spread, with IV unchanged; the next column is the same with IV 10 "
-             "points lower. Cost is the saved ask.", ""]
+             "It is the shared valuation engine's value at the target on that exchange session, less half the spread and the closing fee, with IV "
+             "unchanged; the next column is the same with IV at 0.8 of today's. Cost is the saved ask plus the opening fee. These are the "
+             "Evening card's own pricing rules, so the same case gives the same number.", ""]
     vix = _number((market or {}).get("vix_level"))
     if vix is not None:
         lines += [f"Market at the run: VIX {vix:.2f}" + (f", {market.get('vix_regime_label')}" if market.get("vix_regime_label") else "")
@@ -470,10 +482,10 @@ def write_sheet(sheets: list[dict], out_folder: Path, session: str, market: dict
         if sheet["ladder_state"] != "OK":
             lines.append(f"- Strike ladder: {sheet['ladder_state']}")
         if sheet["contracts"]:
-            lines += ["", "| Contract | Role | DTE | Delta | Cost (ask) | IV | Sell at half target | Sell at target | Sell at target, IV -10 pts | Multiple at target | Needs for 5x | Flags |",
+            lines += ["", "| Contract | Role | DTE | Delta | Cost (ask + fee) | IV | Sell at half target | Sell at target | Sell at target, IV x0.8 | Multiple at target | Needs for 5x | Flags |",
                       "|---|---|---|---|---|---|---|---|---|---|---|---|"]
         for c in sheet["contracts"]:
-            lines.append(f"| {c['symbol']} | {', '.join(c['roles']) or '-'} | {_show(c['dte'], 0)} | {_show(c['delta'])} | {_show(c['ask'])} | "
+            lines.append(f"| {c['symbol']} | {', '.join(c['roles']) or '-'} | {_show(c['dte'], 0)} | {_show(c['delta'])} | {_show(c.get('cost'))} | "
                          f"{_show(c['iv'], 3)} | {_show(c['sale_at_half_target'])} | {_show(c['sale_at_target'])} | {_show(c['sale_at_target_iv_down'])} | "
                          f"{_show(c['multiple_at_target'])}x | {c['mm_5x'] or '-'} | {', '.join(c['flags']) or '-'} |")
             table.append({"rank": sheet["rank"], "ticker": sheet["ticker"], "side": sheet["side"], "state": sheet["state"],

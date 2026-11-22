@@ -8,6 +8,5 @@
   "implied_vol_low": 0.01,
   "implied_vol_high": 5.0,
   "implied_vol_tolerance": 0.0005,
-  "calendar_days_per_session": 1.4,
   "calendar_days_per_year": 365
 }
