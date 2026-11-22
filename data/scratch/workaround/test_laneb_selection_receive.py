@@ -275,3 +275,20 @@ def test_the_selection_triage_is_checked_by_selection_id_not_by_lab_batch(tmp_pa
     assert any("twice" in f for f in triage(lambda d: d.__setitem__(1, dict(d[0])))["fails"])
     assert any("decision" in w for w in triage(lambda d: d[0].__setitem__("decision", "TRADE"))["warns"])
     assert any("side" in f for f in triage(lambda d: d[0].__setitem__("side", "PUT"))["fails"])   # the selected side is not changed silently
+
+
+def test_the_selection_prefill_carries_the_evening_assessment_frozen_with_the_pick(tmp_path):
+    folder = tmp_path / "handoff" / f"lab_{SESSION}"
+    write_handoff(folder, ("AAA", "CALL", "AAA270115C00100000", "k1"))
+    stale = entry("s1", "AAA", "PUT", run="20261119_234734", rev="0" * 32, row_key="old")
+    body = {"version": "evening_opportunity_assessment_v1", "run_id": "20261119_234734", "route": "HUMAN_REVIEW_LONGER_HORIZON",
+            "contract_symbol": stale["snapshot"]["card"]["fields"]["contract_symbol"], "contract_state": "UNSUITABLE", "reference_session": "2026-11-19",
+            "planned_trading_hold_sessions": 54.0, "scenarios": []}
+    stale["snapshot"]["card"]["fields"].update({"thesis_id": "AAA:PUT:2026-11-19:OLM2", "evening_assessment_version": "evening_opportunity_assessment_v1",
+                                                "evening_assessment_route": "HUMAN_REVIEW_LONGER_HORIZON", "evening_assessment_json": json.dumps(body)})
+    b = bundle(3, stale)
+    out = sr.build(json.dumps(b).encode(), b, folder, SESSION, "u", packs_folder=None, handoff_root=tmp_path / "handoff")
+    row = read(out["prefill_file"])[0]
+    assert row["selection_state"] == "STALE" and row["ea_state"] == "PUBLISHED"
+    assert row["evening_assessment_route"] == "HUMAN_REVIEW_LONGER_HORIZON" and row["ea_run_id"] == "20261119_234734"      # the frozen assessment, not today's
+    assert row["thesis_id"] == "AAA:PUT:2026-11-19:OLM2" and row["ea_reference_session"] == "2026-11-19"

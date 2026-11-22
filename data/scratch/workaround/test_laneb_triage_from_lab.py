@@ -251,3 +251,119 @@ def test_a_stop_line_is_blank_without_a_measured_atr_and_wording_is_blank_withou
     assert no_atr["stop_line"] == "" and no_atr["stop_wording"].startswith("price trades above 86.83")
     no_level = tfl._prefill_row(lab_row("CCC", 3, direction="UNRESOLVED", thesis_trigger_level="", invalidation_price=""), 3, {}, {}, {}, "rev-1")
     assert no_level["entry_wording"] == "" and no_level["stop_wording"] == "" and no_level["trigger_basis"] == ""
+
+
+# ---------------------------------------------------------------- the Evening assessment on the prefill (ACK 22 Nov 2026)
+# Contract: evening_opportunity_assessment_v1 (Codex). The assessment is information on the row. It never filters, drops
+# or re-orders a name, and a publication without it is "not published", never read as a status from lab_verdict.
+def assessment(**over):
+    def case(name, sessions, ret, state="CONDITIONAL_NOT_FORECAST", exit_date="2026-12-04"):
+        return {"scenario": name, "checkpoint_sessions": sessions, "state": state, "exit_date": exit_date, "net_return_fraction": ret,
+                "net_pnl_per_contract": None if ret is None else round(256.1 * ret, 2), "entry_cost_per_contract": 256.1, "iv": 0.2994, "spot": 63.44}
+    scenarios = []
+    for sessions, priced in ((3, True), (9, True), (20, False)):
+        for name, ret in (("TARGET_IF_REACHED", 0.65), ("HALF_MOVE_IF_REACHED", 0.113), ("STALL", -0.317), ("INVALIDATION_AT_CHECKPOINT", -0.985),
+                          ("TARGET_IV_DOWN", 0.591), ("TARGET_WIDE_EXIT", 0.611)):
+            scenarios.append(case(name, sessions, (ret if sessions == 9 else ret / 2) if priced else None, "CONDITIONAL_NOT_FORECAST" if priced else "BEYOND_EXPIRY"))
+    body = {"version": "evening_opportunity_assessment_v1", "run_id": "20261121_222919", "route": "EVENING_QUALIFIED", "contract_symbol": "AAA270115P00085000",
+            "contract_state": "SUITABLE_SAVED_REFERENCE", "contract_limitations": [], "planned_trading_hold_sessions": 9.0, "arrival_q50_sessions": 3.0,
+            "expiry_sessions": 19, "reference_session": "2026-11-20", "quote_timestamp_utc": "2026-11-20T21:00:00+00:00", "target": 76.12345,
+            "invalidation": 86.83, "execution_validation": "ENTRY_VALIDATION_PENDING", "authority": "RESEARCH_ONLY_NO_ENTRY_PERMISSION",
+            "iv_intelligence": {"iv_rank": 36.9, "iv_percentile": "0.231", "iv_vs_hv": "1.017", "iv_history_state": "SHORT_HISTORY"},
+            "scenarios": scenarios}
+    body.update(over)
+    return {"thesis_id": "AAA:PUT:2026-11-20:OLM2", "trade_lane_candidate_id": "AAA|1d|LOCAL|SOW|2026-11-16",
+            "evening_assessment_version": "evening_opportunity_assessment_v1", "evening_assessment_route": body["route"],
+            "evening_assessment_label": "Evening qualified - entry validation pending", "evening_assessment_reasons": "",
+            "evening_assessment_warnings": "HISTORICAL_REPAIR_FLAG_RETAINED", "evening_assessment_id": "abc123",
+            "evening_assessment_json": json.dumps(body), "monetisation_clock_state": "DESCRIPTIVE_CONTRACT_HISTORY",
+            "monetisation_20_state": "UNASSESSED_NO_OBSERVED_HIT_QUANTILE", "monetisation_20_n_q50": "", "monetisation_20_evidence_n": "3",
+            "monetisation_20_hit_n": "0", "monetisation_20_failure_n": "0", "monetisation_20_unassessed_n": "3"}
+
+
+def test_the_prefill_carries_the_evening_assessment_and_the_identities_behind_it():
+    row = tfl._prefill_row(lab_row("AAA", 1, **assessment()), 1, {}, {}, {}, "rev-1")
+    assert row["ea_state"] == "PUBLISHED" and row["evening_assessment_route"] == "EVENING_QUALIFIED"
+    assert row["thesis_id"] == "AAA:PUT:2026-11-20:OLM2" and row["trade_lane_candidate_id"].startswith("AAA|1d")
+    assert row["evening_assessment_version"] == "evening_opportunity_assessment_v1" and row["evening_assessment_id"] == "abc123"
+    assert (row["ea_run_id"], row["ea_reference_session"], row["ea_quote_timestamp_utc"]) == ("20261121_222919", "2026-11-20", "2026-11-20T21:00:00+00:00")
+    assert row["ea_contract_state"] == "SUITABLE_SAVED_REFERENCE" and row["ea_execution_validation"] == "ENTRY_VALIDATION_PENDING"
+    assert row["ea_planned_hold_sessions"] == "9" and row["ea_arrival_q50_sessions"] == "3" and row["ea_card_target_q50_level"] == "76.12345"
+    assert row["ea_iv_rank"] == "36.9" and row["ea_iv_history_state"] == "SHORT_HISTORY"
+    assert row["ea_authority"] == "RESEARCH_ONLY_NO_ENTRY_PERMISSION"
+
+
+def test_the_cards_own_costed_cases_are_read_not_recomputed():
+    row = tfl._prefill_row(lab_row("AAA", 1, **assessment()), 1, {}, {}, {}, "rev-1")
+    assert row["ea_case_sessions"] == "9" and row["ea_case_exit_date"] == "2026-12-04" and row["ea_entry_cost_per_contract"] == "256.1"
+    assert row["ea_target_return_pct"] == "65.0" and row["ea_half_move_return_pct"] == "11.3" and row["ea_stall_return_pct"] == "-31.7"
+    assert row["ea_invalidation_return_pct"] == "-98.5" and row["ea_target_iv_down_return_pct"] == "59.1" and row["ea_target_wide_exit_return_pct"] == "61.1"
+    assert row["ea_target_net_usd"] == "166.47"
+    assert "planned hold" in row["ea_case_basis"] and "conditional" in row["ea_case_basis"] and "not a forecast" in row["ea_case_basis"]
+
+
+def test_when_the_hold_is_not_priced_the_nearest_earlier_priced_checkpoint_is_used_and_said():
+    row = tfl._prefill_row(lab_row("AAA", 1, **assessment(planned_trading_hold_sessions=54.0)), 1, {}, {}, {}, "rev-1")
+    assert row["ea_case_sessions"] == "9" and "54" in row["ea_case_basis"] and "last priced checkpoint" in row["ea_case_basis"]
+
+
+def test_a_publication_without_the_assessment_is_not_published_and_nothing_is_inferred():
+    row = tfl._prefill_row(lab_row("AAA", 1), 1, {}, {}, {}, "rev-1")              # lab_verdict MANUAL_REVIEW, no assessment fields
+    assert row["ea_state"] == "NOT_PUBLISHED"
+    assert all(row[c] == "" for c in tfl.ASSESSMENT_COLUMNS if c != "ea_state")
+    broken = tfl._prefill_row(lab_row("AAA", 1, **dict(assessment(), evening_assessment_json="{not json")), 1, {}, {}, {}, "rev-1")
+    assert broken["ea_state"] == "UNREADABLE" and broken["evening_assessment_route"] == "EVENING_QUALIFIED" and broken["ea_case_sessions"] == ""
+
+
+def test_missing_profit_clock_evidence_stays_blank_and_is_never_zero_or_a_reason_to_drop():
+    row = tfl._prefill_row(lab_row("AAA", 1, **assessment()), 1, {}, {}, {}, "rev-1")
+    assert row["monetisation_20_n_q50"] == "" and row["monetisation_20_evidence_n"] == "3" and row["monetisation_20_hit_n"] == "0"
+    assert row["monetisation_20_state"] == "UNASSESSED_NO_OBSERVED_HIT_QUANTILE"
+    assert "not a probability" in row["ea_clock_note"]
+
+
+def test_a_route_is_a_label_it_never_moves_or_removes_a_row():
+    plain = tfl._prefill_row(lab_row("AAA", 1), 1, {}, {}, {}, "rev-1")
+    for route in ("HUMAN_REVIEW_LONGER_HORIZON", "CONTRACT_UNSUITABLE", "ASSESSMENT_INCOMPLETE", "THESIS_INVALIDATED", "OPPORTUNITY_CLOSED"):
+        row = tfl._prefill_row(lab_row("AAA", 1, **assessment(route=route)), 1, {}, {}, {}, "rev-1")
+        assert row["evening_assessment_route"] == route
+        assert [row[c] for c in tfl.TRIAGE_COLUMNS] == [plain[c] for c in tfl.TRIAGE_COLUMNS]       # the 84 triage columns are untouched
+
+
+def test_an_assessment_for_a_different_contract_is_flagged():
+    row = tfl._prefill_row(lab_row("AAA", 1, **assessment(contract_symbol="AAA270115P00090000")), 1, {}, {}, {}, "rev-1")
+    assert "EVENING_ASSESSMENT_CONTRACT_DIFFERS" in row["prefill_gaps"] and row["ea_contract_symbol"] == "AAA270115P00090000"
+
+
+def test_the_assessment_columns_are_extra_columns():
+    assert all(c in tfl.EXTRA_COLUMNS for c in tfl.ASSESSMENT_COLUMNS) and not set(tfl.ASSESSMENT_COLUMNS) & set(tfl.TRIAGE_COLUMNS)
+    assert len(tfl.TRIAGE_COLUMNS) == 84
+
+
+# ---------------------------------------------------------------- the Lane B triage assessment on the prefill (ACK 22 Nov 2026)
+def test_the_prefill_carries_lane_bs_triage_assessment_when_it_has_been_built():
+    ta_row = {"ledger_id": f"{SESSION}_AAA_PUT", "ta_state": "TRADEABLE_WITHIN_20", "ta_order": "7", "ta_contract": "AAA270115P00080000",
+              "ta_runway": "FULL", "ta_first_target_return_pct": "89.6", "ta_stall_return_pct": "-22.6", "ta_notes": ""}
+    row = tfl._prefill_row(lab_row("AAA", 1), 1, {}, {}, {}, "rev-1", assessment=ta_row)
+    assert (row["ta_state"], row["ta_order"], row["ta_contract"], row["ta_runway"]) == ("TRADEABLE_WITHIN_20", "7", "AAA270115P00080000", "FULL")
+    assert row["ta_first_target_return_pct"] == "89.6" and row["ta_stall_return_pct"] == "-22.6"
+    assert row["deep_mine_rank"] == "1" and row["trade_contract"] == "AAA270115P00085000"      # Lab order and the Lab's contract are untouched
+
+
+def test_without_the_assessment_the_prefill_says_it_was_not_built():
+    row = tfl._prefill_row(lab_row("AAA", 1), 1, {}, {}, {}, "rev-1")
+    assert row["ta_state"] == "NOT_BUILT" and all(row[c] == "" for c in tfl.TRIAGE_ASSESSMENT_COLUMNS if c != "ta_state")
+    listed = tfl._prefill_row(lab_row("AAA", 1), 1, {}, {}, {}, "rev-1", assessment={})        # built, but this name is not on it
+    assert listed["ta_state"] == "NOT_ASSESSED"
+
+
+def test_build_prefill_reads_the_assessment_file_beside_the_hand_off(world):
+    folder, root = world["folder"], world["root"]
+    with (folder / f"triage_assessment_{SESSION}.csv").open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=["ledger_id", "ta_state", "ta_order", "ta_contract"])
+        writer.writeheader()
+        writer.writerow({"ledger_id": f"{SESSION}_AAA_PUT", "ta_state": "TRADEABLE_WITHIN_20", "ta_order": "3", "ta_contract": "AAA270115P00080000"})
+    rows = tfl.build_prefill(folder, SESSION, batches=[1], packs_folder=None, handoff_root=root)[1]
+    by = {r["ticker"]: r for r in rows}
+    assert by["AAA"]["ta_state"] == "TRADEABLE_WITHIN_20" and by["AAA"]["ta_order"] == "3" and by["BBB"]["ta_state"] == "NOT_ASSESSED"
+    assert [r["ticker"] for r in rows] == ["AAA", "BBB", "CCC"]                                  # still the Lab's order

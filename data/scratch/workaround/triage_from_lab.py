@@ -72,6 +72,99 @@ EXTRA_COLUMNS = EXTRA_COLUMNS + MATRIX_COLUMNS
 TRIGGER_RULE_COLUMNS = ["trigger_basis", "stop_basis", "stop_buffer_atr", "stop_line", "entry_wording", "stop_wording"]
 EXTRA_COLUMNS = EXTRA_COLUMNS + TRIGGER_RULE_COLUMNS
 _TRIGGER_RULES: dict = {}
+# The Evening assessment (Codex, evening_opportunity_assessment_v1), carried as information on the row (ACK 22 Nov 2026).
+# It never filters, drops or re-orders a name. A publication without it is NOT_PUBLISHED; nothing is inferred from lab_verdict.
+# The costed cases are the card's own published figures, read here and not recomputed.
+ASSESSMENT_COPIED = ["thesis_id", "trade_lane_candidate_id", "evening_assessment_version", "evening_assessment_route", "evening_assessment_label",
+                     "evening_assessment_reasons", "evening_assessment_warnings", "evening_assessment_id"]
+CLOCK_COLUMNS = ["monetisation_clock_state", "monetisation_as_of_session"] + [
+    f"monetisation_{pct}_{field}" for pct in (20, 30) for field in ("state", "n_q50", "n_q80", "evidence_n", "hit_n", "failure_n", "censored_n", "unassessed_n")]
+ASSESSMENT_CASES = {"TARGET_IF_REACHED": "ea_target_return_pct", "HALF_MOVE_IF_REACHED": "ea_half_move_return_pct", "STALL": "ea_stall_return_pct",
+                    "INVALIDATION_AT_CHECKPOINT": "ea_invalidation_return_pct", "TARGET_IV_DOWN": "ea_target_iv_down_return_pct",
+                    "TARGET_WIDE_EXIT": "ea_target_wide_exit_return_pct"}
+ASSESSMENT_COLUMNS = (["ea_state"] + ASSESSMENT_COPIED
+                      + ["ea_run_id", "ea_reference_session", "ea_quote_timestamp_utc", "ea_contract_symbol", "ea_contract_state", "ea_contract_limitations",
+                         "ea_planned_hold_sessions", "ea_arrival_q50_sessions", "ea_expiry_sessions", "ea_card_target_q50_level", "ea_invalidation",
+                         "ea_execution_validation", "ea_authority", "ea_iv_rank", "ea_iv_percentile", "ea_iv_vs_hv", "ea_iv_history_state",
+                         "ea_case_sessions", "ea_case_exit_date", "ea_entry_cost_per_contract", "ea_target_net_usd"]
+                      + list(ASSESSMENT_CASES.values()) + ["ea_case_basis"] + CLOCK_COLUMNS + ["ea_clock_note"])
+EXTRA_COLUMNS = EXTRA_COLUMNS + ASSESSMENT_COLUMNS
+# Lane B's own triage assessment (triage_assessment.py, criteria in config\triage_assessment_v1.json, ACK 22 Nov 2026).
+# Read from triage_assessment_<session>.csv beside the hand-off. It is information and an order column: for the first
+# week the batches stay in the Lab's order (decision 7), and it never removes or re-orders a row here.
+TRIAGE_ASSESSMENT_COLUMNS = ["ta_state", "ta_order", "ta_notes", "ta_window", "ta_entry", "ta_liquid_contracts", "ta_other_side_liquid_contracts",
+                             "ta_contract", "ta_contract_is_labs", "ta_contract_tier", "ta_runway", "ta_cost_per_contract", "ta_over_cap",
+                             "ta_first_target_return_pct", "ta_first_target_net_usd", "ta_first_target_exit_date", "ta_full_target_return_pct",
+                             "ta_half_move_return_pct", "ta_late_return_pct", "ta_iv_down_return_pct", "ta_stall_return_pct", "ta_stop_return_pct",
+                             "ta_needs_2x", "ta_needs_5x", "ta_needs_10x", "ta_best_illiquid_contract", "ta_basis"]
+EXTRA_COLUMNS = EXTRA_COLUMNS + TRIAGE_ASSESSMENT_COLUMNS
+
+
+def _plain(value) -> str:
+    """A number without a trailing .0, a list joined, None as blank."""
+    if value is None:
+        return ""
+    if isinstance(value, (list, tuple)):
+        return "; ".join(str(v) for v in value)
+    if isinstance(value, float) and value == int(value):
+        return str(int(value))
+    return str(value)
+
+
+def assessment_fields(lab: dict) -> dict:
+    """The Evening assessment columns for one hand-off (or frozen) row. Blank, with ea_state NOT_PUBLISHED, when the
+    publication predates the assessment."""
+    out = {column: "" for column in ASSESSMENT_COLUMNS}
+    for column in ASSESSMENT_COPIED + CLOCK_COLUMNS:
+        out[column] = _plain(lab.get(column))
+    if not str(lab.get("evening_assessment_version") or "").strip():
+        blank = {column: "" for column in ASSESSMENT_COLUMNS}
+        blank["ea_state"] = "NOT_PUBLISHED"
+        return blank
+    out["ea_state"] = "PUBLISHED"
+    if any(out[column] for column in CLOCK_COLUMNS):
+        out["ea_clock_note"] = ("history of first observed +20% / +30% net profit on this exact contract family; counts are descriptive, not a probability "
+                                "or a forecast; blank means no evidence, never zero")
+    try:
+        body = json.loads(lab.get("evening_assessment_json") or "")
+        if not isinstance(body, dict):
+            raise ValueError("not an object")
+    except (TypeError, ValueError):
+        out["ea_state"] = "UNREADABLE"
+        return out
+    iv = body.get("iv_intelligence") if isinstance(body.get("iv_intelligence"), dict) else {}
+    out.update({"ea_run_id": _plain(body.get("run_id")), "ea_reference_session": _plain(body.get("reference_session")),
+                "ea_quote_timestamp_utc": _plain(body.get("quote_timestamp_utc")), "ea_contract_symbol": _plain(body.get("contract_symbol")),
+                "ea_contract_state": _plain(body.get("contract_state")), "ea_contract_limitations": _plain(body.get("contract_limitations")),
+                "ea_planned_hold_sessions": _plain(body.get("planned_trading_hold_sessions")),
+                "ea_arrival_q50_sessions": _plain(body.get("arrival_q50_sessions")), "ea_expiry_sessions": _plain(body.get("expiry_sessions")),
+                "ea_card_target_q50_level": _plain(body.get("target")), "ea_invalidation": _plain(body.get("invalidation")),
+                "ea_execution_validation": _plain(body.get("execution_validation")), "ea_authority": _plain(body.get("authority")),
+                "ea_iv_rank": _plain(iv.get("iv_rank")), "ea_iv_percentile": _plain(iv.get("iv_percentile")), "ea_iv_vs_hv": _plain(iv.get("iv_vs_hv")),
+                "ea_iv_history_state": _plain(iv.get("iv_history_state"))})
+    priced = [s for s in body.get("scenarios") or [] if isinstance(s, dict) and s.get("state") == "CONDITIONAL_NOT_FORECAST"
+              and s.get("net_return_fraction") is not None]
+    if not priced:
+        return out
+    hold = _number(body.get("planned_trading_hold_sessions"))
+    checkpoints = sorted({s["checkpoint_sessions"] for s in priced})
+    at_or_before = [c for c in checkpoints if hold is not None and c <= hold]
+    chosen = at_or_before[-1] if at_or_before else checkpoints[-1]
+    cases = {s["scenario"]: s for s in priced if s["checkpoint_sessions"] == chosen}
+    for name, column in ASSESSMENT_CASES.items():
+        if name in cases:
+            out[column] = f"{cases[name]['net_return_fraction'] * 100:.1f}"
+    first = cases.get("TARGET_IF_REACHED") or next(iter(cases.values()))
+    out["ea_case_sessions"], out["ea_case_exit_date"] = _plain(chosen), _plain(first.get("exit_date"))
+    out["ea_entry_cost_per_contract"] = _plain(first.get("entry_cost_per_contract"))
+    if cases.get("TARGET_IF_REACHED", {}).get("net_pnl_per_contract") is not None:
+        out["ea_target_net_usd"] = f"{cases['TARGET_IF_REACHED']['net_pnl_per_contract']:.2f}"
+    where = ("the planned hold" if hold is not None and chosen == hold else
+             f"the last priced checkpoint at or before the planned hold of {_plain(hold)} sessions" if at_or_before else
+             f"the last priced checkpoint (the planned hold of {_plain(hold)} sessions is not priced)")
+    out["ea_case_basis"] = (f"the card's own published cases at {_plain(chosen)} sessions, {where}; net return on what was paid, per contract, after the "
+                            "spread and fees; each is conditional on the stated level and date and is not a forecast or a probability")
+    return out
 _MATRIX_SETTINGS: dict = {}
 
 JUDGEMENT_COLUMNS = ["money_map_place", "trigger", "half_target", "level", "invalidation", "key_level", "entry_criterion", "kill",
@@ -165,7 +258,8 @@ def earlier_card(handoff_root: Path, ticker: str, session: str) -> dict:
             "prev_card_url": str(best[1].get("artifact_url") or ""), "prev_card_decision": str(best[1].get("decision") or "")}
 
 
-def _prefill_row(lab: dict, rank: int, macro: dict | None, levels: dict | None, card: dict, lab_revision: str) -> dict:
+def _prefill_row(lab: dict, rank: int, macro: dict | None, levels: dict | None, card: dict, lab_revision: str, *,
+                 assessment: dict | None = None) -> dict:
     row = {column: "" for column in TRIAGE_COLUMNS + EXTRA_COLUMNS}
     gaps: list[str] = []
     ticker = str(lab.get("ticker") or "").upper().strip()
@@ -233,6 +327,17 @@ def _prefill_row(lab: dict, rank: int, macro: dict | None, levels: dict | None, 
         row["stop_wording"] = trigger_rules.stop_wording(side, stop_level, _TRIGGER_RULES)
         line = trigger_rules.stop_line(side, stop_level, (levels or {}).get("atr14"), _TRIGGER_RULES)
         row["stop_line"] = "" if line is None else _fmt(line)        # blank without a measured ATR14: never a guessed buffer
+    # Lane B's triage assessment: None = the sheet was not built; {} = built, but this name is not on it
+    if assessment is None:
+        row["ta_state"] = "NOT_BUILT"
+    elif not assessment:
+        row["ta_state"] = "NOT_ASSESSED"
+    else:
+        row.update({column: str(assessment.get(column) or "") for column in TRIAGE_ASSESSMENT_COLUMNS})
+    evening = assessment_fields(lab)
+    row.update(evening)
+    if evening["ea_contract_symbol"] and contract and evening["ea_contract_symbol"].replace(" ", "") != contract.replace(" ", ""):
+        gaps.append("EVENING_ASSESSMENT_CONTRACT_DIFFERS")
     if not _MATRIX_SETTINGS:
         _MATRIX_SETTINGS.update(multiple_matrix.load_settings())
     quote_day = lab.get("contract_calendar_dte_reference_date") or lab.get("contract_trading_dte_reference_date")
@@ -261,6 +366,8 @@ def build_prefill(folder: Path, session: str, *, batches: list[int], packs_folde
         lab_revision = str(json.loads(receipt_path.read_text(encoding="utf-8-sig")).get("lab_revision") or "")
     macro_path = folder / f"triage_macro_context_{session}.csv"
     macro_by_id = {r.get("ledger_id"): r for r in _read_csv(macro_path)} if macro_path.is_file() else None
+    assessment_path = folder / f"triage_assessment_{session}.csv"
+    assessed = {r.get("ledger_id"): r for r in _read_csv(assessment_path)} if assessment_path.is_file() else None
     out: dict[int, list[dict]] = {}
     for batch in batches:
         members = sorted((r for r in lab_rows if str(r.get("lb_batch") or "").strip() == str(batch)),
@@ -276,7 +383,8 @@ def build_prefill(folder: Path, session: str, *, batches: list[int], packs_folde
                 except (OSError, zipfile.BadZipFile, KeyError, ValueError):
                     levels = None
             macro = None if macro_by_id is None else (macro_by_id.get(lab.get("lb_ledger_id")) or {})
-            rows.append(_prefill_row(lab, rank, macro, levels, earlier_card(handoff_root, ticker, session), lab_revision))
+            rows.append(_prefill_row(lab, rank, macro, levels, earlier_card(handoff_root, ticker, session), lab_revision,
+                                     assessment=None if assessed is None else (assessed.get(lab.get("lb_ledger_id")) or {})))
         out[batch] = rows
     return out
 
@@ -321,6 +429,17 @@ def write_prefill(prefill: dict[int, list[dict]], out_folder: Path, session: str
         "that holds); a limit placed before the trigger needs no acceptance. A stop acts intraday at the level plus 0.25 ATR14 "
         "(stop_line; blank when the pack has no ATR14). Do not write a 15:50 ET or close condition; a close-based stop needs "
         "stop_basis close and a written reason.",
+        "- **The Evening assessment (information only):** " + ", ".join(ASSESSMENT_COLUMNS[:9]) + " and the ea_ and monetisation_ columns. "
+        "The route is a label on the row: it never removes or re-orders a name, and it is not permission to enter. ea_state NOT_PUBLISHED means "
+        "this Lab publication predates the assessment; nothing is inferred from the verdict. The ea_*_return_pct columns are the card's own "
+        "costed cases, read as published: conditional on the stated level and date, not forecasts. ea_card_target_q50_level is the card's "
+        "target, which is the median level (this file's first_profit), not the far level in target. Blank profit-clock counts mean no "
+        "evidence, never zero.",
+        "- **Lane B's triage assessment (criteria: config\\triage_assessment_v1.json):** the ta_ columns. ta_state is Lane B's label for the "
+        "name, ta_contract is the contract Lane B would choose from the saved quotes (trade_contract is still the Lab's), and the "
+        "ta_*_return_pct columns are net returns on that contract from the shared valuation engine. ta_order is the assessment's order "
+        "across all assessed names; the rows here stay in the Lab's order. These are saved-quote possibilities, not probabilities, and a "
+        "label never removes a name. ta_state NOT_BUILT means the assessment has not been run for this session.",
         "- **Earlier card:** priority_card, prev_card_date, prev_card_side, prev_card_url, prev_card_decision.", "",
         "## Left blank for the chat: judgement", "",
         ", ".join(JUDGEMENT_COLUMNS) + ". Also deep_mine_rank (given here in the Lab order; re-order it and say why in rank_reason), "

@@ -216,6 +216,20 @@ def check_batch(tri: Path, H: pd.DataFrame, lab: bool, session: str, cap: float,
             (fails if (lab_built or not lab) else warns).append(f"{tag}: ledger_id differs from the hand-off: " + "; ".join(bad))
 
     # rank
+    # Lane B's triage assessment (ACK 22 Nov 2026): the batch starts from the code-built prefill. Warnings only.
+    if lab_built and "ta_state" not in T.columns:
+        warns.append(f"{tag}: no triage assessment columns (ta_state, ta_order): the batch did not start from the code-built prefill")
+    elif "ta_order" in T.columns and "deep_mine_rank" in T.columns:
+        both = T[T["ta_order"].str.strip().str.fullmatch(r"\d+") & T["deep_mine_rank"].str.match(r"^\s*\d+")]
+        if len(both) >= 2:
+            chat = list(both.assign(_r=both["deep_mine_rank"].str.extract(r"^\s*(\d+)")[0].astype(int)).sort_values("_r")["ticker"])
+            code = list(both.assign(_o=both["ta_order"].astype(int)).sort_values("_o")["ticker"])
+            moved = [t for t, c in zip(chat, code) if t != c]
+            notes.append(f"{tag}: {len(both)} rows carry the assessment order; the triage rank differs from it at {len(moved)} positions"
+                         + (" (each moved row says why in rank_reason)" if moved else ""))
+            silent = sorted(set(moved) & set(T.loc[T.get("rank_reason", "").astype(str).str.strip() == "", "ticker"])) if "rank_reason" in T.columns else []
+            if silent:
+                warns.append(f"{tag}: moved out of the assessment order with no rank_reason: " + ", ".join(silent))
     if "deep_mine_rank" in T.columns:
         nums = T["deep_mine_rank"].str.extract(r"^\s*(\d+)")[0]
         if nums.isna().any():

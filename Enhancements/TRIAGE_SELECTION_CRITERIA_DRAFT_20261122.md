@@ -1,5 +1,7 @@
 # Triage selection criteria: draft for ACK's approval
 
+**Superseded on 22 November 2026 by `TRIAGE_ASSESSMENT_CRITERIA_DRAFT_20261122.md`.** Kept for the record; do not approve this version.
+
 22 November 2026. Draft by Claude Code (Lane B). Nothing is built or changed. It becomes the rule only when ACK approves it.
 
 ## Why this is needed

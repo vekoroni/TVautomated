@@ -202,6 +202,9 @@ function Get-Context {
         macro_context_current = $(if ($mcBuilt -and $boardBuilt) { $mcBuilt -eq $boardBuilt } else { $null })   # False = board rebuilt since: avs_day.ps1 board
         deep_dive_prompts   = $(if (Test-Path $prompts) { $prompts } else { $null })   # null = B3 has not saved it yet
         # ACK's manual selection from the Lab basket (selection_receive.py): newest receipt, prefill and completed triage, or null
+        triage_assessment   = $(if (Test-Path (Join-Path $split "triage_assessment_$session.md")) { Join-Path $split "triage_assessment_$session.md" } else { $null })   # Lane B's assessment of every ready and waiting name
+        triage_criteria     = 'config\triage_assessment_v1.json'                  # the fixed triage criteria (ACK 22 Nov 2026)
+        triage_prefills     = @(Get-ChildItem $split -Filter "triage_prefill_b*_$session.csv" -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object { $_.Name })
         manual_selection_receipt = $(($x = Get-ChildItem (Join-Path $split 'selection') -Filter 'selection_receipt_v*.json' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1); if ($x) { $x.FullName } else { $null })
         manual_selection_prefill = $(($x = Get-ChildItem (Join-Path $split 'selection') -Filter "selection_v*_triage_prefill_$session*.csv" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1); if ($x) { $x.FullName } else { $null })
         manual_selection_triage  = $(($x = Get-ChildItem (Join-Path $split 'selection') -Filter "selection_v*_triage_$session.csv" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1); if ($x) { $x.FullName } else { $null })
@@ -282,6 +285,9 @@ switch ($Step) {
             'Strategy layer and hand-off comparison read the old hand-off layout: not run on the Lab hand-off (see audit\laneb_fixB\99_report.md)'
             "== Board macro context for the hand-off names"
             Invoke-MacroContext (Get-Context)
+            # Lane B triage assessment (ACK 22 Nov 2026): every ready and waiting Lane-A name, by code, from saved files
+            & $Py "$W\triage_assessment.py"
+            if ($LASTEXITCODE -ne 0) { "Triage assessment not built (exit $LASTEXITCODE): the prefill will say ta_state NOT_BUILT" }
             "== Trade guard: open forecasts on tonight's price store"
             Invoke-Guard
             $null = Write-Context
@@ -385,6 +391,11 @@ switch ($Step) {
         # Board macro context (T3): built once per board build; later batches reuse it while it is current
         if ($c.macro_context_current) { "Board macro context current (board build $($c.macro_context_built)): $($c.macro_context)" }
         else { Invoke-MacroContext $c }
+        # Triage prefill for this batch, now that its packs exist (ATR, levels); it carries the assessment columns
+        if ($UseLab -and -not $Tickers) {
+            & $Py "$W\triage_from_lab.py" --batches $Batch
+            if ($LASTEXITCODE -ne 0) { "Triage prefill for batch $Batch not built (exit $LASTEXITCODE)" }
+        }
         $c = Write-Context
         "Packs ready for batches: $(if ($c.packs_ready_batches.Count) { $c.packs_ready_batches -join ', ' } else { 'none' })"
     }

@@ -276,6 +276,8 @@ def build(raw: bytes, bundle: dict, folder: Path, session: str, url: str, *, pac
 
     macro_path = folder / f"triage_macro_context_{session}.csv"
     macro_by_id = {r.get("ledger_id"): r for r in triage_from_lab._read_csv(macro_path)} if macro_path.is_file() else None
+    assessment_path = folder / f"triage_assessment_{session}.csv"
+    assessed = {r.get("ledger_id"): r for r in triage_from_lab._read_csv(assessment_path)} if assessment_path.is_file() else None
     rows = []
     for pick in picks:
         lab = dict(pick["row"])
@@ -290,7 +292,10 @@ def build(raw: bytes, bundle: dict, folder: Path, session: str, url: str, *, pac
                 levels = None
         macro = None if macro_by_id is None else (macro_by_id.get(lab.get("lb_ledger_id")) or {})
         row = triage_from_lab._prefill_row(lab, pick["seq"], macro, levels,
-                                           triage_from_lab.earlier_card(handoff_root, pick["ticker"], session), revision)
+                                           triage_from_lab.earlier_card(handoff_root, pick["ticker"], session), revision,
+                                           # Lane B's assessment is for today's hand-off row, so only a CURRENT pick takes it
+                                           assessment=None if assessed is None else
+                                           ((assessed.get(lab.get("lb_ledger_id")) or {}) if pick["state"] == "CURRENT" else {}))
         row.update({"selection_seq": pick["seq"], "selection_id": pick["selection_id"], "selection_state": pick["state"],
                     "selection_reason": pick["reason"], "selection_row_basis": pick["row_basis"], "selection_note": pick["note"],
                     "selection_saved_at": pick["saved_at"], "selection_source_run": pick["source_run"],
