@@ -2,6 +2,8 @@
 
 Everything below reads today_context.json, so it picks up the session, run, Lab revision and hand-off folder by itself.
 
+**How we work (ACK, 22 Nov 2026): an options data-mining intelligence think tank, built on the pipeline.** Every function asks "what if" and answers it with a number from our own data (run files, Lab hand-off, price store, live chain), with its source and time. Lead with the option: contract, cost, IV and IV rank, and what it could be sold for. A what-if that cannot be answered stays on the page as an open question; it is never dropped. Required on every triage row that is carded, every deep dive and every review: what if the move comes late (twice the expected time); what if it is only half as big; what if IV falls after entry; what if price stops at the next wall or the 52-week level; what if the other side is right; what if the macro read flips; what if a different strike or expiry were used; what if the move is far bigger than expected (2 and 3 SD, and what 5x and 10x need); what if nothing happens; what if we do nothing. The trade preparation sheet (trade_prep_<session>.md in the hand-off folder, built by trade_prep.py) answers the priced ones from saved quotes: re-answer them on the live chain.
+
 ## 1. Night before: macro, then the evening pipeline (PowerShell)
 ```powershell
 & "C:\Users\ACKVerissimo\AVSHUNTER-Intelligence\data\scratch\workaround\Run-MacroThenEvening.ps1"

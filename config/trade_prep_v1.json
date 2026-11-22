@@ -1,0 +1,13 @@
+{
+  "version": "trade_prep_v1",
+  "approved": "ACK 22 Nov 2026: a trade preparation view for the best names on the triage list; strike comparison from the data the Evening run already saves.",
+  "pick_count": 10,
+  "contracts_shown_per_name": 5,
+  "label_spread_pct_max": 20.0,
+  "label_min_mid": 0.05,
+  "implied_vol_low": 0.01,
+  "implied_vol_high": 5.0,
+  "implied_vol_tolerance": 0.0005,
+  "calendar_days_per_session": 1.4,
+  "calendar_days_per_year": 365
+}
