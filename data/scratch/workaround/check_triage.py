@@ -260,7 +260,7 @@ def check_batch(tri: Path, H: pd.DataFrame, lab: bool, session: str, cap: float,
         else:
             und, yy, mm, dd, cp, strike = m.groups()
             symbol = und + yy + mm + dd + cp + strike
-            if und != t:
+            if und != re.sub(r"[^A-Z0-9]", "", str(t).upper()):          # option symbols drop the dot or slash: BF.B trades as BFB
                 fails.append(f"{t}: contract underlying {und} is not the ticker")
             exp = date(2000 + int(yy), int(mm), int(dd))
             if exp <= sess:

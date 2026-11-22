@@ -130,3 +130,14 @@ def test_batch_one_prefers_the_unsuffixed_prompts_file_when_both_exist(tmp_path)
     plain.write_text("x", encoding="utf-8")
     assert check_triage.prompts_file(tmp_path, SESSION, 1) == plain
     assert check_triage.prompts_file(tmp_path, SESSION, 2).name == f"deep_dive_prompts_{SESSION}_b2.md"
+
+
+def test_a_ticker_with_a_dot_is_matched_to_its_option_symbol_without_the_dot(tmp_path, capsys):
+    # 22 Nov 2026: BF.B with contract BFB261218C00030000 was a FAIL ("underlying BFB is not the ticker"). Option symbols never carry the dot.
+    _, out = run(tmp_path, capsys, [legacy_row(1, "BF.B", "CALL", "BFB261218C00030000", "1.20/1.40 OI 1607", "31", "32")])
+    assert "is not the ticker" not in out
+
+
+def test_a_contract_on_another_underlying_is_still_a_fail(tmp_path, capsys):
+    _, out = run(tmp_path, capsys, [legacy_row(1, "AAA", "CALL", "CCC270115C00045000", "3.80/4.00 OI 817", "103.674", "107.9199")])
+    assert "AAA: contract underlying CCC is not the ticker" in out.split("## WARN")[0]
