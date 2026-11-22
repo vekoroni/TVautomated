@@ -19,6 +19,9 @@ Steps
     checktriage  check the scheduled triage's output (no credits): PASS / WARN / FAIL. Start the deep dives only on PASS or WARN
     preclose  collect the day's card decisions into order tickets, then run the pre-close trigger scan (about 20:10 UK)
     guard     rerun hold-matched odds (target vs stop to each forecast's exit date) for every open row of mining\ticker_forecast_log.csv
+    selection receive ACK's manual selection basket from the Intelligence Lab (the Lab app must be running): archives the basket,
+              writes the selection's own triage prefill and manifest into <hand-off>\selection, and prints the packs command.
+              Research intent only; the Lab batches are untouched (ACK 22 Nov 2026, selection_receive.py)
               on the canonical price store: mining\guard_rerun_<last store bar>.csv (the evening and eod steps run it automatically)
     eod       end of day (after 21:00 UK): re-collect decisions, score today's ledger, S6 profit-capture replay, list cards with no recorded order
               (option closes are written by the post-close monitor to monitor\option_closes.csv)
@@ -29,7 +32,7 @@ Options
 Every step ends by rewriting today_context.json, which the chat prompts read instead of placeholders.
 #>
 param(
-    [Parameter(Position = 0)][ValidateSet('status', 'evening', 'preopen', 'strategy', 'packs', 'board', 'checktriage', 'preclose', 'eod', 'guard')][string]$Step = 'status',
+    [Parameter(Position = 0)][ValidateSet('status', 'evening', 'preopen', 'strategy', 'packs', 'board', 'checktriage', 'preclose', 'eod', 'guard', 'selection')][string]$Step = 'status',
     [double]$Cap = 0,
     [int]$Batch = 1,
     [string[]]$Tickers,
@@ -198,6 +201,10 @@ function Get-Context {
         macro_context_note  = $mcNote                                             # MATCH / OLDER_BUILD / NEWER_BUILD against the session
         macro_context_current = $(if ($mcBuilt -and $boardBuilt) { $mcBuilt -eq $boardBuilt } else { $null })   # False = board rebuilt since: avs_day.ps1 board
         deep_dive_prompts   = $(if (Test-Path $prompts) { $prompts } else { $null })   # null = B3 has not saved it yet
+        # ACK's manual selection from the Lab basket (selection_receive.py): newest receipt, prefill and completed triage, or null
+        manual_selection_receipt = $(($x = Get-ChildItem (Join-Path $split 'selection') -Filter 'selection_receipt_v*.json' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1); if ($x) { $x.FullName } else { $null })
+        manual_selection_prefill = $(($x = Get-ChildItem (Join-Path $split 'selection') -Filter "selection_v*_triage_prefill_$session*.csv" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1); if ($x) { $x.FullName } else { $null })
+        manual_selection_triage  = $(($x = Get-ChildItem (Join-Path $split 'selection') -Filter "selection_v*_triage_$session.csv" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1); if ($x) { $x.FullName } else { $null })
         strategy_layer      = $(if (Test-Path $strat) { $strat } else { $null })       # null = avs_day.ps1 strategy has not run
         cards               = $(if (Test-Path $cards) { $cards } else { $null })
         order_tickets       = $(if (Test-Path $tickets) { $tickets } else { $null })
@@ -380,6 +387,14 @@ switch ($Step) {
         else { Invoke-MacroContext $c }
         $c = Write-Context
         "Packs ready for batches: $(if ($c.packs_ready_batches.Count) { $c.packs_ready_batches -join ', ' } else { 'none' })"
+    }
+
+    'selection' {
+        # ACK 22 Nov 2026: names picked by hand in the Lab basket, received for packs and triage. Read-only on the Lab.
+        & $Py "$W\selection_receive.py"
+        if ($LASTEXITCODE -ne 0) { "Selection not received (exit $LASTEXITCODE): read the line above. A failed read is not an empty basket." }
+        $c = Write-Context
+        "Selection prefill: $($c.manual_selection_prefill)"
     }
 
     'guard' {
