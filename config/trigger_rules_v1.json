@@ -1,0 +1,32 @@
+{
+  "version": "trigger_rules_v1",
+  "approved": "ACK 22 Nov 2026. Replaces the 15:50 ET / daily-close trigger rule (close-only entry dropped 18 Oct 2026, daily-close trigger declared flawed 20 Oct 2026).",
+  "entry": {
+    "default_trigger_basis": "intraday_acceptance",
+    "trigger_bases": ["pre_trigger_limit", "intraday_acceptance", "close"],
+    "acceptance_bar_minutes": 5,
+    "acceptance_consecutive_closes": 2,
+    "acceptance_held_retest": true,
+    "retest_hold_closes": 1,
+    "pre_trigger_limit_needs_acceptance": false
+  },
+  "stop": {
+    "default_stop_basis": "intraday",
+    "stop_bases": ["intraday", "close"],
+    "buffer_atr": 0.25,
+    "atr_basis": "ATR(14, daily)",
+    "close_basis_needs_reason": true
+  },
+  "wording": {
+    "entry_intraday_acceptance": "price {relation} {level} (any time, accepted: {closes}x{minutes}m closes or held retest)",
+    "entry_pre_trigger_limit": "limit in the zone {low} to {high}, before the trigger {level} (any time, no acceptance needed)",
+    "entry_close": "close {relation} {level} (close basis: {reason})",
+    "stop_intraday": "price trades {relation} {level} (intraday, buffer {buffer} ATR)",
+    "stop_close": "close {relation} {level} (close basis: {reason})"
+  },
+  "legacy": {
+    "at1550_flag": "LEGACY CLOSE RULE: re-check",
+    "day_range_label": "day range, not intraday bars",
+    "intraday_bars_label": "intraday bars"
+  }
+}

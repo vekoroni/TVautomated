@@ -1,0 +1,27 @@
+# AVSHUNTER standard daily prompts (copy and paste; no dates to edit)
+
+Everything below reads today_context.json, so it picks up the session, run, Lab revision and hand-off folder by itself.
+
+## 1. Night before: macro, then the evening pipeline (PowerShell)
+```powershell
+& "C:\Users\ACKVerissimo\AVSHUNTER-Intelligence\data\scratch\workaround\Run-MacroThenEvening.ps1"
+```
+
+## 2. Morning: hand-off and packs for batches 1-4 (PowerShell)
+```powershell
+& "C:\Users\ACKVerissimo\AVSHUNTER-Intelligence\data\scratch\workaround\avs_day.ps1" evening
+foreach ($b in 1..4) { & "C:\Users\ACKVerissimo\AVSHUNTER-Intelligence\data\scratch\workaround\avs_day.ps1" packs -Batch $b }
+```
+
+## 3. Triage, one chat per batch (change only the batch number, 1 to 4)
+```
+TRIAGE batch 1. Read C:\Users\ACKVerissimo\AVSHUNTER-Intelligence\data\scratch\workaround\today_context.json and use its session, run_id, handoff_lab_revision and split_handoff folder. Read the latest macro (data\macro\macro_intelligence_latest.json and the macro board), the batch packs for that session, and the newest merged_triage_*.csv in the previous session's hand-off folder (mark each name carried, changed or new). Full ranked list, puts and calls both sides, relaxed 52-week rule, no Bigdata.com. Use exactly the columns in data\scratch\workaround\templates\triage_columns_v1.csv, fill pays_at_half_target and ret_at_half_target_at_ask for every row (pays = return at the ask above zero), and start money_tag with one word (WITH, MIXED or AGAINST) for the side chosen. Every deep-dive prompt section must ask for the narrative lifecycle stage (1 emergence to 7 breakdown, the story against price) and the market players' behaviour, and let both drive the reason to buy or sell. Write batch<N>_triage_<session>.csv and deep_dive_prompts_<session>_b<N>.md to the session's hand-off folder. Decision column left empty.
+```
+
+## 4. Merge into the triage board (one chat, after all four batches land)
+```
+MERGE TRIAGE. Read C:\Users\ACKVerissimo\AVSHUNTER-Intelligence\data\scratch\workaround\today_context.json for the session and hand-off folder. Merge that session's batch1-4 triage files into the Merged Triage board (https://claude.ai/artifact/UwvrEHpcNr3HokvuSaUAsW) and the newest merged_triage_*.csv: one row per ticker, latest triage wins, a short history line of earlier sessions, keep every name live (no greying): carried names not re-triaged keep their levels, are marked CARRIED for screenshot re-validation and are ranked with the new ones; drop a name only when its thesis is invalid (price traded through its stop line intraday, or closed past it where the card sets stop_basis close); there is no age limit. Align sector stance, side fit and execution class of every row, carried ones included, to the newest data\macro\macro_intelligence_latest.json. After 10:00 ET, re-quote the option spreads of every fix-contract row live. Add the live tape check at the top (indices, VIX, every sector, open positions from Tastytrade, names firing or killed against their trigger and stop lines, at any time in the session: an entry needs acceptance (2 consecutive 5-minute closes beyond the level, or a held retest), a stop acts intraday at the level plus 0.25 ATR14). Put the copy-and-paste deep-dive prompt and a Copy button under each ticker name, ending with the narrative lifecycle and market-players line. Write merged_triage_rolling_<session>.csv to the hand-off folder and republish the board at the same link.
+```
+
+## 5. Deep dive
+Use the Copy button under the ticker on the board.

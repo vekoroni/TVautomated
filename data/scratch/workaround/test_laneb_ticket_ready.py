@@ -35,9 +35,9 @@ TODAY = date(2026, 11, 20)
 
 def card(ticker, **over):
     base = {"ledger_id": f"2026-11-20_{ticker}_CALL", "ticker": ticker, "card_side": "CALL", "decision": "WATCH",
-            "final_action": "TRADE_ON_TRIGGER", "contract": f"{ticker}261218C00025000", "entry_type": "15:50 ET close in the zone",
-            "close_zone_low": 23.8, "close_zone_high": 24.4, "limit": 2.24, "max_pay": 2.3, "size": 1, "stop": 23.29,
-            "time_stop": "2026-11-24 15:50 ET",
+            "final_action": "TRADE_ON_TRIGGER", "contract": f"{ticker}261218C00025000", "entry_type": "price in the zone (any time, accepted: 2x5m closes or held retest)",
+            "entry_zone_low": 23.8, "entry_zone_high": 24.4, "trigger_basis": "intraday_acceptance", "limit": 2.24, "max_pay": 2.3, "size": 1, "stop": 23.29,
+            "time_stop": "2026-11-24",
             "one_contract_exit": {"target_stock": 25.85, "target_option_price": 2.8, "stop": 23.29, "time_stop": "2026-11-24"},
             "order_placed": "", "fill": None, "artifact_url": ""}
     base.update(over)
@@ -198,7 +198,7 @@ def test_a_fired_switch_the_card_names_is_fired(tmp_path):
 
 
 def test_a_kill_switch_that_cannot_be_matched_asks_for_review_when_any_switch_has_fired(tmp_path):
-    free = card("FREE", macro_dependency={"kill_switch": "HYG below 76.39 at 15:50 ET"})
+    free = card("FREE", macro_dependency={"kill_switch": "HYG trades below 76.39"})
     root = handoff(tmp_path, {"lab_2026-11-20": [free]})
 
     ticket = ticket_ready.build_tickets(root, TODAY, macro_state=FRESH)[0]
@@ -331,11 +331,11 @@ def two_sided(ticker="GRB", **over):
     base = card(ticker, card_side="PUT primary + CALL counter", contract=f"{ticker}270115P00003000", limit="live mid", max_pay=0.19,
                 one_contract_exit={"target_stock": 2.75, "target_option_price": 0.33},
                 branches=[
-                    {"side": "CALL", "trigger": "15:50 ET price 2.75-2.85", "targets": [3.06], "contract": f"{ticker}270115C00003000",
-                     "max_pay": 0.16, "stop": "15:50 ET price < 2.70",
+                    {"side": "CALL", "trigger": "price 2.75-2.85 (any time, accepted)", "targets": [3.06], "contract": f"{ticker}270115C00003000",
+                     "max_pay": 0.16, "stop": "price trades below 2.70 (intraday, buffer 0.25 ATR)",
                      "gtc": [["2026-11-20", 0.25], ["2026-11-25", 0.24], ["2026-11-30", 0.23]]},
-                    {"side": "PUT", "trigger": "session high >=3.07, then 15:50 ET price 3.00-3.20", "targets": [2.86],
-                     "contract": f"{ticker}270115P00003000", "max_pay": 0.19, "stop": "15:50 ET price > 3.26",
+                    {"side": "PUT", "trigger": "session high >=3.07, then price 3.00-3.20 accepted", "targets": [2.86],
+                     "contract": f"{ticker}270115P00003000", "max_pay": 0.19, "stop": "price trades above 3.26 (intraday, buffer 0.25 ATR)",
                      "gtc": [["entry", 0.33], ["2026-11-30", 0.32]]}])
     base.update(over)
     return base
@@ -353,7 +353,7 @@ def test_every_branch_on_the_card_is_its_own_ticket(tmp_path):
     call, put = tickets[("GRB", "CALL")], tickets[("GRB", "PUT")]
     assert call["entry_order"] == "BUY TO OPEN 1 GRB270115C00003000 LIMIT live mid DAY (never above 0.16)"
     assert put["entry_order"] == "BUY TO OPEN 1 GRB270115P00003000 LIMIT live mid DAY (never above 0.19)"
-    assert call["criteria"] == "15:50 ET price 2.75-2.85" and call["stop"] == "15:50 ET price < 2.70"
+    assert call["criteria"] == "price 2.75-2.85 (any time, accepted)" and call["stop"] == "price trades below 2.70 (intraday, buffer 0.25 ATR)"
     assert call["leg"] == "BRANCH" and put["leg"] == "PRIMARY"
 
 
@@ -454,3 +454,41 @@ def test_a_row_written_from_the_card_record_is_collected_as_it_is(tmp_path):
     rows = collect_board_rows.collect([folder], "2026-11-20")["rows"]
 
     assert len(rows) == 1 and rows[0]["doc_id"] == "2026-11-20_GRAB_CALL" and rows[0]["data"] == {"t": "GRAB", "side": "CALL"}
+
+
+# ---------------------------------------------------------------- the any-time trigger rule on tickets and collected rows (22 Nov 2026)
+def test_a_ticket_states_the_entry_zone_and_the_trigger_and_stop_basis(tmp_path):
+    root = handoff(tmp_path, {"lab_2026-11-20": [card("NEW"), card("WICK", stop_basis="close", stop_basis_reason="wick-prone name")]})
+    by = {t["ticker"]: t for t in ticket_ready.build_tickets(root, date(2026, 11, 20), None)}
+    assert by["NEW"]["trigger_basis"] == "intraday_acceptance" and by["NEW"]["stop_basis"] == "intraday"
+    assert by["NEW"]["close_zone"] == "23.8-24.4" and "LEGACY_CLOSE_RULE_RECHECK" not in by["NEW"]["flags"]
+    assert by["WICK"]["stop_basis"] == "close: wick-prone name"
+    md = ticket_ready.write_list(ticket_ready.build_tickets(root, date(2026, 11, 20), None), tmp_path, "2026-11-20", None, date(2026, 11, 20))[0].read_text(encoding="utf-8")
+    assert "Entry zone: 23.8-24.4" in md and "Close zone" not in md and "Trigger basis: intraday_acceptance" in md
+
+
+def test_a_card_written_under_the_fifteen_fifty_rule_is_flagged_for_a_recheck_and_still_ticketed(tmp_path):
+    old = card("OLD", entry_type="15:50 ET close in the zone", time_stop="2026-11-24 15:50 ET", close_zone_low=23.8, close_zone_high=24.4)
+    for key in ("entry_zone_low", "entry_zone_high", "trigger_basis"):
+        old.pop(key)
+    root = handoff(tmp_path, {"lab_2026-11-20": [old]})
+    ticket = ticket_ready.build_tickets(root, date(2026, 11, 20), None)[0]
+    assert "LEGACY_CLOSE_RULE_RECHECK" in ticket["flags"] and ticket["trigger_basis"] == "close (legacy)"
+    assert ticket["close_zone"] == "23.8-24.4" and ticket["state"] == "WAITING"                    # the old zone name is still read
+
+
+def test_an_old_board_row_with_at1550_is_collected_unchanged_and_flagged(tmp_path):
+    folder = tmp_path / "lab_2026-11-20"
+    folder.mkdir()
+    old = {"t": "GRAB", "side": "CALL", "at1550": True, "stop": {"dir": "below", "v": 2.7}}
+    new = {"t": "SE", "side": "PUT", "trigger_basis": "intraday_acceptance", "stop_basis": "intraday", "stop": {"dir": "above", "v": 95.0, "basis": "intraday"}}
+    (folder / "board_row_2026-11-20_GRAB_CALL.json").write_text(json.dumps({"doc_id": "2026-11-20_GRAB_CALL", "data": old}), encoding="utf-8")
+    (folder / "board_row_2026-11-20_SE_PUT.json").write_text(json.dumps({"doc_id": "2026-11-20_SE_PUT", "data": new}), encoding="utf-8")
+
+    result = collect_board_rows.collect([folder], "2026-11-20")
+
+    by_id = {r["doc_id"]: r for r in result["rows"]}
+    assert by_id["2026-11-20_GRAB_CALL"]["legacy_flag"] == "LEGACY CLOSE RULE: re-check"
+    assert by_id["2026-11-20_GRAB_CALL"]["data"] == old                                            # read, never rewritten
+    assert "legacy_flag" not in by_id["2026-11-20_SE_PUT"]
+    assert result["legacy_close_rule_rows"] == ["2026-11-20_GRAB_CALL"]

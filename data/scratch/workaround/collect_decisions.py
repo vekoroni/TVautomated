@@ -157,8 +157,10 @@ def load_cards(folder: Path) -> dict:
             "decision_reason": j.get("decision_reason") or "",
             "limit": "" if j.get("limit") is None else str(j.get("limit")),
             "max_pay": "" if j.get("max_pay") is None else str(j.get("max_pay")),
-            "close_zone": (f"{j.get('close_zone_low')}-{j.get('close_zone_high')}"
-                           if j.get("close_zone_low") is not None and j.get("close_zone_high") is not None else ""),
+            # the entry zone: entry_zone_* (22 Nov 2026) or close_zone_* on an earlier card; the column name is kept
+            "close_zone": (lambda lo, hi: f"{lo}-{hi}" if lo is not None and hi is not None else "")(
+                j.get("entry_zone_low") if j.get("entry_zone_low") is not None else j.get("close_zone_low"),
+                j.get("entry_zone_high") if j.get("entry_zone_high") is not None else j.get("close_zone_high")),
             "window_end": j.get("window_end") or "",
             "macro_dependency": json.dumps(j["macro_dependency"]) if isinstance(j.get("macro_dependency"), (dict, list)) else s(j.get("macro_dependency")),
             "one_contract_exit": json.dumps(j["one_contract_exit"]) if isinstance(j.get("one_contract_exit"), dict) else s(j.get("one_contract_exit")),
@@ -272,7 +274,7 @@ def main(argv=None):
                f"- Contract: `{r['contract'] or 'NOT STATED ON THE CARD'}`" + (f" (alternative {r['contract_alternative']})" if r["contract_alternative"] else ""),
                f"- Entry: {r['entry_type'] or 'NOT STATED'}",
                f"- Limit: {r['limit'] or 'mid (see card)'} | Max pay / line: {r['max_pay'] or 'see card'}"
-               + (f" | Close zone: {r['close_zone']}" if r["close_zone"] else "") + (f" | Window to: {r['window_end']}" if r["window_end"] else ""),
+               + (f" | Entry zone: {r['close_zone']}" if r["close_zone"] else "") + (f" | Window to: {r['window_end']}" if r["window_end"] else ""),
                f"- Size: {r['size'] or 'see card'} | Stop: {r['stop'] or 'see card'} | Time stop: {r['time_stop'] or 'see card'}",
                f"- One-contract exit (resting good-till sell within 5 minutes of the fill): {r['one_contract_exit'] or 'see card'}",
                f"- Macro dependency: {r['macro_dependency'] or 'NOT RECORDED (infer from the card; check macro_state.json)'} - no order if the monitor flags MACRO BROKEN",

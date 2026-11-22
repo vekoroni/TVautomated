@@ -26,6 +26,8 @@ import re
 from datetime import datetime
 from pathlib import Path
 
+import trigger_rules
+
 VERSION = "collect_board_rows_v1"
 WORK = Path("data") / "scratch" / "workaround"
 META_KEYS = {"doc_id", "collection", "board", "note", "status", "rows", "data", "row"}
@@ -113,9 +115,13 @@ def collect(folders, session: str) -> dict:
                 if doc_id in rows:
                     duplicates.append({"doc_id": doc_id, "kept": path.name, "replaced": rows[doc_id]["source_file"]})
                 rows[doc_id] = {"doc_id": doc_id, "collection": collection, "data": data, "source_file": path.name}
+                basis = trigger_rules.read_row_basis(data)
+                if basis["legacy"]:                      # written under the 15:50 ET close rule: flagged, never rewritten
+                    rows[doc_id]["legacy_flag"] = basis["flag"]
     ordered = [rows[k] for k in sorted(rows)]
     return {"version": VERSION, "session": session, "files_read": files_read, "row_count": len(ordered),
-            "rows": ordered, "rejected": rejected, "duplicates": duplicates}
+            "rows": ordered, "rejected": rejected, "duplicates": duplicates,
+            "legacy_close_rule_rows": [row["doc_id"] for row in ordered if row.get("legacy_flag")]}
 
 
 def write(result: dict, folder: Path, session: str) -> Path:

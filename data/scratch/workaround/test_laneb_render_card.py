@@ -61,13 +61,13 @@ def test_two_cards_differ_only_in_what_their_records_say():
 def test_the_thesis_sentence_is_assembled_from_its_parts():
     html = rc.render(record())
     assert ("Because credit is tightening, SE-Asia internet is offered, and GRAB failed at 3.07, so this option should "
-            "gain 70% at 2.75 by 2026-12-04, unless a 15:50 ET price above 3.26.") in html
+            "gain 70% at 2.75 by 2026-12-04, unless price trades above 3.26.") in html
 
 
 def test_every_branch_is_a_ticket_with_its_own_contract_and_max_pay():
     trade = panel(rc.render(record()), "card")
     assert "GRAB270115C00003000" in trade and "GRAB270115P00003000" in trade
-    assert "0.16" in trade and "0.19" in trade and "15:50 ET price 2.75-2.85" in trade
+    assert "0.16" in trade and "0.19" in trade and "price 2.75-2.85" in trade
     assert trade.index("CALL") < trade.index("session high")                    # branches in the record's order
 
 
@@ -129,3 +129,12 @@ def test_an_older_decision_file_renders_without_being_changed(tmp_path):
     path = rc.render_file(source, tmp_path / "out")
 
     assert "Not on the record" in path.read_text(encoding="utf-8") and source.read_bytes() == before
+
+
+def test_the_card_says_entry_zone_and_states_the_trigger_and_stop_basis():
+    html = rc.render(record())
+    assert "Entry zone" in html and "Close zone" not in html
+    assert "Trigger basis" in html and "intraday_acceptance" in html
+    assert "Stop basis" in html and "intraday (buffer 0.25 ATR14)" in html
+    close = rc.render(record(stop_basis="close", stop_basis_reason="wick-prone name"))
+    assert "close: wick-prone name" in close

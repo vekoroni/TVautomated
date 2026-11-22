@@ -339,8 +339,8 @@ def merge_and_grade(z: list[dict], f: pd.DataFrame) -> list[dict]:
         else: strength = "SUSPECTED" if "node" in " ".join(d["kinds"]) else "UNKNOWN"
         if through: strength = "UNKNOWN"
         side = d["side"]
-        confirm = (f"tests keep closing back above {hi:.2f}; a close above the next seller zone" if side == "buyers"
-                   else f"tests keep closing back below {lo:.2f}; a close below the next buyer zone")
+        confirm = (f"tests keep closing back above {hi:.2f}; acceptance above the next seller zone (2x5m closes or a held retest)" if side == "buyers"
+                   else f"tests keep closing back below {lo:.2f}; acceptance below the next buyer zone (2x5m closes or a held retest)")
         destroy = (f"acceptance below {lo:.2f} (closes below, value building there)" if side == "buyers"
                    else f"acceptance above {hi:.2f} (closes above, value building there)")
         graded.append({"side": side, "zone": [r2(lo), r2(hi)], "hypothesis": "responsive buyers" if side == "buyers" else "responsive sellers",
@@ -582,9 +582,11 @@ def branches(ch: dict) -> dict:
     ups = sorted([z["zone"] for z in d.get("zones", []) if z["side"] == "sellers" and z["zone"][0] > (up or price)], key=lambda z: z[0])[:3]
     dns = sorted([z["zone"] for z in d.get("zones", []) if z["side"] == "buyers" and z["zone"][1] < (dn or price)], key=lambda z: -z[1])[:3]
     return {
-        "basis": "daily close (the 15:50 ET confirmation check); a retest confirmation needs cross-ticker evidence (12 Oct rule)",
-        "up": {"trigger": f"close above {up}", "level": up, "path_targets": [z[0] for z in ups], "means": "sellers lose control of the swing; shorts above the last breakdown are trapped", "contract": "call (card prices it)"},
-        "down": {"trigger": f"close below {dn}", "level": dn, "path_targets": [z[1] for z in dns], "means": "responsive buyers have failed; value can migrate lower", "contract": "put (card prices it)"},
+        # ACK 22 Nov 2026: the 15:50 ET / daily-close confirmation is gone; wording as in config\trigger_rules_v1.json
+        "basis": "any time in the session: the level crossed and accepted (2 consecutive 5-minute closes beyond it, or a retest from the other side that holds)",
+        "trigger_basis": "intraday_acceptance",
+        "up": {"trigger": f"price at or above {up} (any time, accepted: 2x5m closes or held retest)", "level": up, "path_targets": [z[0] for z in ups], "means": "sellers lose control of the swing; shorts above the last breakdown are trapped", "contract": "call (card prices it)"},
+        "down": {"trigger": f"price at or below {dn} (any time, accepted: 2x5m closes or held retest)", "level": dn, "path_targets": [z[1] for z in dns], "means": "responsive buyers have failed; value can migrate lower", "contract": "put (card prices it)"},
         "balance": {"between": [dn, up], "action": "no option entry; balance bleeds time value", "width_atr": r2((up - dn) / d["atr"]) if up and dn and d.get("atr") else None},
     }
 

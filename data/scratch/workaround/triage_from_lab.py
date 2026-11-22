@@ -40,6 +40,7 @@ from datetime import datetime
 from pathlib import Path
 
 import multiple_matrix
+import trigger_rules
 
 VERSION = "triage_from_lab_v1"
 WORK = Path("data") / "scratch" / "workaround"
@@ -66,6 +67,11 @@ EXTRA_COLUMNS = ["trig_kind", "trig_v", "trig_lo", "trig_hi", "stop_dir", "stop_
 # AVS-ENH-2026-11-21 E-02, E-03, E-08: what the Lab's contract needs for 2x, 5x and 10x. Advisory columns only.
 MATRIX_COLUMNS = multiple_matrix.MM_COLUMNS + ["mm_other_side"]
 EXTRA_COLUMNS = EXTRA_COLUMNS + MATRIX_COLUMNS
+# The any-time trigger rule (ACK 22 Nov 2026, config\trigger_rules_v1.json): the entry and the stop worded from the Lab's
+# levels, so a triage row no longer starts from "15:50 ET price ...".
+TRIGGER_RULE_COLUMNS = ["trigger_basis", "stop_basis", "stop_buffer_atr", "stop_line", "entry_wording", "stop_wording"]
+EXTRA_COLUMNS = EXTRA_COLUMNS + TRIGGER_RULE_COLUMNS
+_TRIGGER_RULES: dict = {}
 _MATRIX_SETTINGS: dict = {}
 
 JUDGEMENT_COLUMNS = ["money_map_place", "trigger", "half_target", "level", "invalidation", "key_level", "entry_criterion", "kill",
@@ -215,6 +221,18 @@ def _prefill_row(lab: dict, rank: int, macro: dict | None, levels: dict | None, 
         short = [column for column in PACK_COLUMNS if not levels.get(column)]
         if short:
             gaps.append("PACK_SHORT_HISTORY:" + "+".join(short))
+    if not _TRIGGER_RULES:
+        _TRIGGER_RULES.update(trigger_rules.load_rules())
+    trigger_level, stop_level = _number(row["trig_v"]), _number(row["stop_v"])
+    if side and trigger_level is not None:
+        row["trigger_basis"] = _TRIGGER_RULES["entry"]["default_trigger_basis"]
+        row["entry_wording"] = trigger_rules.entry_wording(side, trigger_level, _TRIGGER_RULES)
+    if side and stop_level is not None:
+        row["stop_basis"] = _TRIGGER_RULES["stop"]["default_stop_basis"]
+        row["stop_buffer_atr"] = f"{_TRIGGER_RULES['stop']['buffer_atr']:g}"
+        row["stop_wording"] = trigger_rules.stop_wording(side, stop_level, _TRIGGER_RULES)
+        line = trigger_rules.stop_line(side, stop_level, (levels or {}).get("atr14"), _TRIGGER_RULES)
+        row["stop_line"] = "" if line is None else _fmt(line)        # blank without a measured ATR14: never a guessed buffer
     if not _MATRIX_SETTINGS:
         _MATRIX_SETTINGS.update(multiple_matrix.load_settings())
     quote_day = lab.get("contract_calendar_dte_reference_date") or lab.get("contract_trading_dte_reference_date")
@@ -297,6 +315,11 @@ def write_prefill(prefill: dict[int, list[dict]], out_folder: Path, session: str
         "Priced by Black-Scholes from the Lab's saved quote and saved IV, bought at the ask and sold less half the spread. It is a "
         "possibility grid: it says what move, IV change and time a multiple needs, not how likely that is. Re-run it on the live "
         "quote before a ticket. mm_state says why a row has no numbers.",
+        "- **Entry and stop by the any-time rule (ACK 22 Nov 2026):** " + ", ".join(TRIGGER_RULE_COLUMNS) + ". An entry is the level "
+        "crossed at any time in the session and accepted (2 consecutive 5-minute closes beyond it, or a retest from the other side "
+        "that holds); a limit placed before the trigger needs no acceptance. A stop acts intraday at the level plus 0.25 ATR14 "
+        "(stop_line; blank when the pack has no ATR14). Do not write a 15:50 ET or close condition; a close-based stop needs "
+        "stop_basis close and a written reason.",
         "- **Earlier card:** priority_card, prev_card_date, prev_card_side, prev_card_url, prev_card_decision.", "",
         "## Left blank for the chat: judgement", "",
         ", ".join(JUDGEMENT_COLUMNS) + ". Also deep_mine_rank (given here in the Lab order; re-order it and say why in rank_reason), "

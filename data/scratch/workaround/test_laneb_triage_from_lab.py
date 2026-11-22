@@ -234,3 +234,20 @@ def test_a_row_the_matrix_cannot_price_says_why_and_shows_no_number():
 def test_the_matrix_columns_are_extra_columns_and_the_first_84_are_untouched():
     assert len(tfl.TRIAGE_COLUMNS) == 84 and not set(tfl.MATRIX_COLUMNS) & set(tfl.TRIAGE_COLUMNS)
     assert all(column in tfl.EXTRA_COLUMNS for column in tfl.MATRIX_COLUMNS)
+
+
+# ---------------------------------------------------------------- the any-time trigger rule on the prefill (22 Nov 2026)
+def test_the_prefill_words_the_entry_and_the_stop_by_the_any_time_rule():
+    row = tfl._prefill_row(lab_row("AAA", 1), 1, {}, {"atr14": "1.96"}, {}, "rev-1")              # a PUT: trigger 84.38, invalidation 86.83
+    assert row["trigger_basis"] == "intraday_acceptance" and row["stop_basis"] == "intraday"
+    assert row["entry_wording"] == "price at or below 84.38 (any time, accepted: 2x5m closes or held retest)"
+    assert row["stop_wording"] == "price trades above 86.83 (intraday, buffer 0.25 ATR)"
+    assert row["stop_buffer_atr"] == "0.25" and float(row["stop_line"]) == pytest.approx(86.83 + 0.25 * 1.96, abs=0.005)
+    assert "15:50" not in row["entry_wording"] + row["stop_wording"]
+
+
+def test_a_stop_line_is_blank_without_a_measured_atr_and_wording_is_blank_without_a_level():
+    no_atr = tfl._prefill_row(lab_row("AAA", 1), 1, {}, {}, {}, "rev-1")
+    assert no_atr["stop_line"] == "" and no_atr["stop_wording"].startswith("price trades above 86.83")
+    no_level = tfl._prefill_row(lab_row("CCC", 3, direction="UNRESOLVED", thesis_trigger_level="", invalidation_price=""), 3, {}, {}, {}, "rev-1")
+    assert no_level["entry_wording"] == "" and no_level["stop_wording"] == "" and no_level["trigger_basis"] == ""

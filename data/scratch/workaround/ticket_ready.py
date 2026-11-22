@@ -32,6 +32,8 @@ import re
 from datetime import date, datetime
 from pathlib import Path
 
+import trigger_rules
+
 VERSION = "ticket_ready_v1"
 WORK = Path("data") / "scratch" / "workaround"
 OCC = re.compile(r"\b([A-Z]{1,6})\s*(\d{6}[CP]\d{8})\b")
@@ -265,15 +267,27 @@ def _ticket(card: dict, folder: Path, macro_state: dict | None, today: date) -> 
     macro_kill, macro_reason = _macro_kill(card, macro_state, today)
     if macro_kill == "FIRED":
         flags.append("MACRO_KILL_FIRED")
-    zone = (f"{card.get('close_zone_low')}-{card.get('close_zone_high')}"
-            if card.get("close_zone_low") is not None and card.get("close_zone_high") is not None else "")
+    # the entry zone: entry_zone_* (22 Nov 2026), or close_zone_* on a card written before the any-time rule
+    low = card.get("entry_zone_low") if card.get("entry_zone_low") is not None else card.get("close_zone_low")
+    high = card.get("entry_zone_high") if card.get("entry_zone_high") is not None else card.get("close_zone_high")
+    zone = f"{low}-{high}" if low is not None and high is not None else ""
+    rules = trigger_rules.load_rules()
+    written = " ".join(str(card.get(key) or "") for key in ("entry_type", "stop", "trigger"))
+    legacy = not card.get("trigger_basis") and ("15:50" in written or card.get("at1550") is True)
+    if legacy:                                           # written under the 15:50 ET close rule: re-card it, do not rewrite it
+        flags.append("LEGACY_CLOSE_RULE_RECHECK")
+    trigger_basis = "close (legacy)" if legacy else str(card.get("trigger_basis") or rules["entry"]["default_trigger_basis"])
+    stop_basis = str(card.get("stop_basis") or rules["stop"]["default_stop_basis"])
+    if stop_basis == "close":
+        stop_basis = f"close: {str(card.get('stop_basis_reason') or '').strip() or 'REASON NOT GIVEN'}"
     return {
         "ticker": ticker, "side": str(card.get("card_side") or card.get("handoff_side") or ""),
         "decision": str(card.get("decision") or "").upper(), "final_action": str(card.get("final_action") or "").upper(),
         "state": state, "flags": flags, "contract": contract, "size": size,
         "leg": str(card.get("_leg") or "PRIMARY"), "alternatives": ", ".join(card.get("_alternatives") or []),
         "entry_order": entry_order, "exit_order": exit_order,
-        "criteria": str(card.get("entry_type") or "NOT STATED ON THE CARD"), "close_zone": zone,
+        "criteria": str(card.get("entry_type") or "NOT STATED ON THE CARD"), "close_zone": zone,     # column name kept for existing readers
+        "trigger_basis": trigger_basis, "stop_basis": stop_basis,
         "stop": "" if card.get("stop") is None else str(card.get("stop")),
         "time_stop": "" if card.get("time_stop") is None else str(card.get("time_stop")),
         "macro_kill": macro_kill, "macro_kill_reason": macro_reason,
@@ -353,8 +367,9 @@ def write_list(tickets: list[dict], folder: Path, session: str, macro_state: dic
                f"- **Macro kill: {t['macro_kill']}** - {t['macro_kill_reason']}",
                f"- Entry: `{t['entry_order']}`" + (f" (also on the card: {t['alternatives']})" if t.get("alternatives") else ""),
                f"- Exit, placed with the entry or within 5 minutes of the fill: `{t['exit_order']}`",
-               f"- Criteria: {t['criteria']}" + (f" | Close zone: {t['close_zone']}" if t["close_zone"] else ""),
-               f"- Stop: {t['stop'] or 'see card'} | Time stop: {t['time_stop'] or 'see card'} | Card from: {t['source_folder']}"]
+               f"- Criteria: {t['criteria']}" + (f" | Entry zone: {t['close_zone']}" if t["close_zone"] else "")
+               + f" | Trigger basis: {t.get('trigger_basis', '')}",
+               f"- Stop: {t['stop'] or 'see card'} ({t.get('stop_basis', '')}) | Time stop: {t['time_stop'] or 'see card'} | Card from: {t['source_folder']}"]
         if t["state"] == "FILLED":
             md += [f"- Fill recorded: {t['fill']} | Resting exit recorded: {t['resting_exit'] or 'NONE'}"]
         md += ["- [ ] order placed (time, limit) ________   - [ ] resting exit placed (price, order id) ________   - reason if not placed: ________", ""]
@@ -365,7 +380,7 @@ def write_list(tickets: list[dict], folder: Path, session: str, macro_state: dic
     md_path.write_text("\n".join(md), encoding="utf-8")
     csv_path = folder / f"ticket_ready_{session}.csv"
     columns = ["ticker", "side", "leg", "state", "flags", "macro_kill", "macro_kill_reason", "contract", "alternatives", "size", "entry_order", "exit_order",
-               "criteria", "close_zone", "stop", "time_stop", "decision", "final_action", "order_placed", "fill", "resting_exit",
+               "criteria", "close_zone", "trigger_basis", "stop", "stop_basis", "time_stop", "decision", "final_action", "order_placed", "fill", "resting_exit",
                "source_folder", "decision_file", "artifact_url"]
     with csv_path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=columns, extrasaction="ignore")

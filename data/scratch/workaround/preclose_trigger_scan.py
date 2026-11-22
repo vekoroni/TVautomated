@@ -1,18 +1,23 @@
 #!/usr/bin/env python3
-"""Pre-close trigger scan (v2, 14 Oct 2026) - which theses are about to confirm on TODAY's close.
+"""Trigger scan (v3, 22 Nov 2026) - which theses are at or beyond their trigger now, at any time in the session.
+
+v3 (ACK 22 Nov 2026): the 15:50 ET / daily-close rule is gone (close-only entry dropped 18 Oct, daily-close trigger
+declared flawed 20 Oct). An entry is the trigger level crossed at any time AND accepted: 2 consecutive 5-minute closes
+beyond it, or a retest from the other side that holds (trigger_rules.py, config\trigger_rules_v1.json). This scan reads
+one live quote per name, so it can say a name is beyond its trigger; it cannot see the 5-minute bars, so it never says
+"accepted". The script name and the avs_day.ps1 step keep the word preclose so no schedule changes; run it at any time.
 
 v2 (14 Oct fix inbox F-001, N3, T2): also scans every name carded today (cards_<session>.csv from collect_decisions.py,
 else the split triage list), not only the ledger focus names (NAT was carded on 13 Oct but missing from the scan);
 joins the card decision, side and contract, flags a card whose side differs from the ledger thesis (use the card
 levels), writes each quote age in minutes and marks quotes older than 15 minutes STALE.
 
-The standing rule is: a waiting thesis is entered only after a close beyond its trigger. Deciding the next morning
-loses a session (FRO, 12 Oct: trigger confirmed Thursday, mined Monday, missed). This scan runs at the same cut-off as
-the pre-close macro report (15:10 ET) and lists, from the ledger and live stock quotes:
+Deciding the next morning loses a session (FRO, 12 Oct: trigger confirmed Thursday, mined Monday, missed). The scan
+lists, from the ledger and live stock quotes:
 
-    CLOSING_BEYOND      price is beyond the trigger now (by up to 1 ATR): enter near the close if still beyond at ~15:50 ET
-    CLOSING_BEYOND_EXTENDED  beyond by more than 1 ATR: the chase caution applies (smaller size or wait for a retest)
-    WITHIN_0.25ATR      not yet beyond, but a quarter of a day's range away: watch into the close
+    BEYOND_TRIGGER      price is beyond the trigger now (by up to 1 ATR): enter once it is accepted (2x5m closes or a held retest)
+    BEYOND_TRIGGER_EXTENDED  beyond by more than 1 ATR: the chase caution applies (smaller size or wait for a retest)
+    WITHIN_0.25ATR      not yet beyond, but a quarter of a day's range away: a pre-trigger limit is the before-the-herd entry
     MOVE_GONE           already past the half target: do not chase
     INVALIDATED         beyond the invalidation: record PASS
     READY_IN_RANGE      already-confirmed theses still between entry and half target (context)
@@ -43,10 +48,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-VERSION = "preclose_trigger_scan_v2"
+VERSION = "preclose_trigger_scan_v3"
 STALE_MIN = 15
 WORK = Path("data") / "scratch" / "workaround"
-ORDER = {"CLOSING_BEYOND": 0, "CLOSING_BEYOND_EXTENDED": 1, "WITHIN_0.25ATR": 2, "MOVE_GONE": 3, "INVALIDATED": 4,
+ORDER = {"BEYOND_TRIGGER": 0, "BEYOND_TRIGGER_EXTENDED": 1, "WITHIN_0.25ATR": 2, "MOVE_GONE": 3, "INVALIDATED": 4,
          "READY_IN_RANGE": 5, "NOT_NOW": 6, "NO_QUOTE": 7}
 
 
@@ -119,9 +124,9 @@ def classify(r) -> str:
         return "READY_IN_RANGE"
     beyond = (p - r.trigger) * s
     if beyond > atr:
-        return "CLOSING_BEYOND_EXTENDED"   # more than 1 ATR past the trigger: the chase caution applies
+        return "BEYOND_TRIGGER_EXTENDED"   # more than 1 ATR past the trigger: the chase caution applies
     if beyond > 0:
-        return "CLOSING_BEYOND"
+        return "BEYOND_TRIGGER"
     if -beyond <= 0.25 * atr:
         return "WITHIN_0.25ATR"
     return "NOT_NOW"
@@ -207,21 +212,22 @@ def main():
             "move_since_ref_pct", "q50_sessions", "q80_sessions", "money", "earnings_date", "size_note"]
     cols = [c for c in cols if c in L.columns]
     L[cols].to_csv(out / f"preclose_{stamp}.csv", index=False)
-    lines = [f"# Pre-close trigger scan {stamp}", "", f"Ledger `{lp.name}` - {len(L)} theses. Prices are live quotes at the "
-             "time shown; a thesis counts only if it is still beyond its trigger at the close. Check the pre-close macro "
-             "report's vetoes before entering.", ""]
+    lines = [f"# Trigger scan {stamp}", "", f"Ledger `{lp.name}` - {len(L)} theses. Prices are live quotes at the "
+             "time shown. Beyond the trigger is not yet an entry: it needs acceptance (2 consecutive 5-minute closes beyond the "
+             "level, or a retest from the other side that holds), at any time in the session. One quote cannot show that; check "
+             "the bars. Check the macro report's vetoes before entering.", ""]
     st = L[L["quote_flag"] == "STALE"]
     if len(st):
         lines += [f"**{len(st)} quotes older than {STALE_MIN} minutes** (do not decide on them): {', '.join(st.ticker.head(20))}", ""]
     cd = L[L["carded"]]
     if len(cd):
-        lines += [f"## Carded today ({len(cd)}): the card's own close zone decides; this is the ledger thesis view", ""]
+        lines += [f"## Carded today ({len(cd)}): the card's own entry zone and trigger basis decide; this is the ledger thesis view", ""]
         for r in cd.itertuples():
             note = " - CARD SIDE DIFFERS from the ledger thesis: use the card's levels" if r.card_side_differs else ""
             lines.append(f"- {r.ticker} {r.side} [{r.scan}] {r.price} ({r.quote_flag}) vs trigger {r.trigger} ({r.beyond_trigger_atr:+} ATR); "
                          f"card {getattr(r, 'card_decision', '')} {getattr(r, 'card_side', '')} {getattr(r, 'card_contract', '')}{note}")
         lines.append("")
-    for k in ["CLOSING_BEYOND", "CLOSING_BEYOND_EXTENDED", "WITHIN_0.25ATR", "MOVE_GONE", "INVALIDATED"]:
+    for k in ["BEYOND_TRIGGER", "BEYOND_TRIGGER_EXTENDED", "WITHIN_0.25ATR", "MOVE_GONE", "INVALIDATED"]:
         g = L[L["scan"] == k]
         lines += [f"## {k} ({len(g)})", ""]
         for r in g.itertuples():
