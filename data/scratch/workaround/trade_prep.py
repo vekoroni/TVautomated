@@ -356,7 +356,8 @@ def build(folder: Path, session: str, count: int, runs_dir: Path, settings: dict
     batch_rows: dict[tuple[str, str], dict] = {}
     folders = {folder.name} | {str(row.get("handoff_folder") or "").strip() for row in picked}
     for folder_name in sorted(f for f in folders if f):
-        for path in sorted((folder.parent / folder_name).glob("batch*_triage_*.csv")):
+        triage_folder = folder.parent / folder_name  # batch = a Lab batch, queue = a triage-queue batch (ACK 25 Nov 2026)
+        for path in sorted(triage_folder.glob("batch*_triage_*.csv")) + sorted(triage_folder.glob("queue*_triage_*.csv")):
             for row in _read_csv(path):
                 batch_rows[(str(row.get("ticker", "")).upper(), str(row.get("side", "")).upper())] = row
     grid_sessions = max(multiple_matrix.load_settings()["sessions_held"])

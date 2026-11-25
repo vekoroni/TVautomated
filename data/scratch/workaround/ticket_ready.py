@@ -221,7 +221,28 @@ def _macro_kill(card: dict, macro_state: dict | None, today: date) -> tuple[str,
     return "CLEAR", f"no kill switch fired at the triage. Card: {kill[:120]}"
 
 
-def _ticket(card: dict, folder: Path, macro_state: dict | None, today: date) -> dict:
+def _board_macro(ticker: str, card: dict, macro_live: dict | None) -> dict:
+    """The board's newest reading for this leg, from the live macro file (ACK 25 Nov 2026): a label beside the
+    chat-written macro state. NOT_BUILT and NOT_IN_LIVE_FILE are said plainly; missing is never neutral."""
+    blank = {"board_money_tag": "NOT_BUILT", "board_kill_line": "", "board_built_at_utc": "", "card_session_money_tag": "",
+             "board_changed_this_build": ""}
+    if macro_live is None:
+        return blank
+    found = CODE.search(_contract(card))
+    side = ("CALL" if found.group(0)[6] == "C" else "PUT") if found else ""
+    if not side:
+        word = re.search(r"\b(CALL|PUT)\b", str(card.get("card_side") or card.get("handoff_side") or "").upper())
+        side = word.group(1) if word else ""
+    row = macro_live.get((ticker, side))
+    if row is None:
+        return dict(blank, board_money_tag="NOT_IN_LIVE_FILE")
+    return {"board_money_tag": str(row.get("money_tag") or ""), "board_kill_line": str(row.get("macro_kill_switch") or ""),
+            "board_built_at_utc": str(row.get("board_built_at_utc") or ""),
+            "card_session_money_tag": str(row.get("card_session_money_tag") or ""),
+            "board_changed_this_build": str(row.get("changed_since_previous_build") or "")}
+
+
+def _ticket(card: dict, folder: Path, macro_state: dict | None, today: date, macro_live: dict | None = None) -> dict:
     ticker = str(card.get("ticker") or "").upper()
     contract = _contract(card)
     size = parse_size(card.get("size"))
@@ -267,6 +288,9 @@ def _ticket(card: dict, folder: Path, macro_state: dict | None, today: date) -> 
     macro_kill, macro_reason = _macro_kill(card, macro_state, today)
     if macro_kill == "FIRED":
         flags.append("MACRO_KILL_FIRED")
+    board = _board_macro(ticker, card, macro_live)
+    if board["card_session_money_tag"] and board["card_session_money_tag"] != board["board_money_tag"]:
+        flags.append("MACRO_CHANGED_SINCE_CARD")             # a label: it never reorders the tickets (rule 6c)
     # the entry zone: entry_zone_* (22 Nov 2026), or close_zone_* on a card written before the any-time rule
     low = card.get("entry_zone_low") if card.get("entry_zone_low") is not None else card.get("close_zone_low")
     high = card.get("entry_zone_high") if card.get("entry_zone_high") is not None else card.get("close_zone_high")
@@ -290,7 +314,7 @@ def _ticket(card: dict, folder: Path, macro_state: dict | None, today: date) -> 
         "trigger_basis": trigger_basis, "stop_basis": stop_basis,
         "stop": "" if card.get("stop") is None else str(card.get("stop")),
         "time_stop": "" if card.get("time_stop") is None else str(card.get("time_stop")),
-        "macro_kill": macro_kill, "macro_kill_reason": macro_reason,
+        "macro_kill": macro_kill, "macro_kill_reason": macro_reason, **board,
         "fill": json.dumps(fill) if fill else "", "order_placed": str(card.get("order_placed") or ""),
         "resting_exit": json.dumps(card.get("resting_exit")) if isinstance(card.get("resting_exit"), dict) else "",
         "source_folder": folder.name, "decision_file": str(folder / "decisions" / f"{ticker}.json"),
@@ -304,7 +328,7 @@ def _handoff_folders(handoff_root: Path) -> list[Path]:
     return sorted(folders, key=lambda f: ((FOLDER_DATE.search(f.name) or [None, ""])[1] if FOLDER_DATE.search(f.name) else "", f.name))
 
 
-def build_tickets(handoff_root: Path, today: date, macro_state: dict | None) -> list[dict]:
+def build_tickets(handoff_root: Path, today: date, macro_state: dict | None, macro_live: dict | None = None) -> list[dict]:
     """One ticket per live card across every hand-off folder; what needs action is first."""
     newest: dict[str, tuple[dict, Path]] = {}
     unreadable: list[dict] = []
@@ -326,8 +350,13 @@ def build_tickets(handoff_root: Path, today: date, macro_state: dict | None) -> 
         decision = str(card.get("decision") or "").upper()
         if not decision.startswith(LIVE_DECISIONS) or str(card.get("final_action") or "").upper().startswith(CLOSED_ACTIONS):
             continue
+        try:                                                   # AVS-ARCH-LB-001 section 8: does the card carry the launcher's blocks? A label only
+            import card_blocks
+            blocks = card_blocks.check(card, folder.name)
+        except Exception as error:                             # noqa: BLE001 - the ticket stands without the label
+            blocks = {"card_blocks_state": "NOT_CHECKED", "card_blocks_missing": f"{type(error).__name__}: {error}"[:120]}
         for leg in _legs(card, today):
-            tickets.append(_ticket(leg, folder, macro_state, today))
+            tickets.append({**_ticket(leg, folder, macro_state, today, macro_live), **blocks})
 
     def rank(ticket: dict):
         if "FILLED_NO_RESTING_EXIT" in ticket["flags"]:
@@ -341,7 +370,21 @@ def build_tickets(handoff_root: Path, today: date, macro_state: dict | None) -> 
     return sorted(tickets, key=rank) + sorted(unreadable, key=lambda t: t["ticker"])
 
 
-def write_list(tickets: list[dict], folder: Path, session: str, macro_state: dict | None, today: date) -> tuple[Path, Path]:
+def _board_line(t: dict) -> str:
+    """The board's newest reading for the ticket, with its build time (ACK 25 Nov 2026). Intelligence, not a gate."""
+    tag = t.get("board_money_tag") or "NOT_BUILT"
+    if tag == "NOT_BUILT":
+        return "- **Board macro: NOT_BUILT** - the live macro file is not built: run avs_day.ps1 board"
+    if tag == "NOT_IN_LIVE_FILE":
+        return "- **Board macro: NOT_IN_LIVE_FILE** - this leg has no row in the live macro file: run avs_day.ps1 board"
+    then = t.get("card_session_money_tag")
+    return (f"- **Board macro (build {t.get('board_built_at_utc')}): {tag}** - {t.get('board_kill_line') or 'no kill line'}. "
+            + (f"At the card's session: {then}." if then else "At the card's session: not recorded.")
+            + (" Changed in this build." if t.get("board_changed_this_build") == "YES" else ""))
+
+
+def write_list(tickets: list[dict], folder: Path, session: str, macro_state: dict | None, today: date, *,
+               sector_line: str | None = None) -> tuple[Path, Path]:
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     age, why = macro_state_age(macro_state, today)
@@ -354,6 +397,8 @@ def write_list(tickets: list[dict], folder: Path, session: str, macro_state: dic
           "Check each ticket's criteria at 15:40 ET; a ticket here is live, not yet criteria-met.", "",
           f"**Macro state: {age}** ({why})." + ("" if age == "CURRENT" else " Every macro kill below is NOT_ASSESSED until the triage rewrites it."), "",
           f"{len(tickets)} live card(s): " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())) + f". Needing action: {len(action)}.", ""]
+    if sector_line:                                              # AVS-ARCH-LB-001 L15 (ACK 25 Nov 2026): which close the board macro lines describe
+        md += [f"**Board macro below: {sector_line}**", ""]
     if action:
         md += ["## Needs action first", ""] + [f"- **{t['ticker']}**: {', '.join(t['flags'])}" for t in action] + [""]
     past = [t for t in tickets if t["state"] in ("PAST_TIME_STOP", "OLD_CARD_NO_TIME_STOP")]
@@ -365,7 +410,10 @@ def write_list(tickets: list[dict], folder: Path, session: str, macro_state: dic
         md += [f"### {t['ticker']} {t['side']} ({'primary' if t.get('leg') == 'PRIMARY' else 'branch'}) - {t['state']}" + (f" - {', '.join(t['flags'])}" if t["flags"] else "")
                + (f" ([card]({t['artifact_url']}))" if t["artifact_url"] else ""),
                f"- **Macro kill: {t['macro_kill']}** - {t['macro_kill_reason']}",
-               f"- Entry: `{t['entry_order']}`" + (f" (also on the card: {t['alternatives']})" if t.get("alternatives") else ""),
+               _board_line(t)]
+        if t.get("card_blocks_state") in ("INCOMPLETE", "NOT_CHECKED"):   # which launcher block the card left out (a label, not a flag)
+            md += [f"- Card blocks: {t['card_blocks_state']} - missing {t.get('card_blocks_missing') or 'not said'}"]
+        md += [f"- Entry: `{t['entry_order']}`" + (f" (also on the card: {t['alternatives']})" if t.get("alternatives") else ""),
                f"- Exit, placed with the entry or within 5 minutes of the fill: `{t['exit_order']}`",
                f"- Criteria: {t['criteria']}" + (f" | Entry zone: {t['close_zone']}" if t["close_zone"] else "")
                + f" | Trigger basis: {t.get('trigger_basis', '')}",
@@ -379,9 +427,13 @@ def write_list(tickets: list[dict], folder: Path, session: str, macro_state: dic
     md_path = folder / f"ticket_ready_{session}.md"
     md_path.write_text("\n".join(md), encoding="utf-8")
     csv_path = folder / f"ticket_ready_{session}.csv"
-    columns = ["ticker", "side", "leg", "state", "flags", "macro_kill", "macro_kill_reason", "contract", "alternatives", "size", "entry_order", "exit_order",
+    builds = sorted({t.get("board_built_at_utc") for t in tickets if t.get("board_built_at_utc")})
+    (folder / f"ticket_ready_{session}.json").write_text(json.dumps(   # which board build the tickets carry (macro_live.status reads it)
+        {"version": VERSION, "session": session, "board_built_at_utc": builds[-1] if builds else None, "tickets": len(tickets)}), encoding="utf-8")
+    columns = ["ticker", "side", "leg", "state", "flags", "macro_kill", "macro_kill_reason", "board_money_tag", "board_kill_line",
+               "board_built_at_utc", "card_session_money_tag", "board_changed_this_build", "contract", "alternatives", "size", "entry_order", "exit_order",
                "criteria", "close_zone", "trigger_basis", "stop", "stop_basis", "time_stop", "decision", "final_action", "order_placed", "fill", "resting_exit",
-               "source_folder", "decision_file", "artifact_url"]
+               "source_folder", "decision_file", "artifact_url", "card_blocks_state", "card_blocks_missing"]
     with csv_path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=columns, extrasaction="ignore")
         writer.writeheader()
@@ -415,7 +467,8 @@ def refresh_context(context_path: Path, base: Path | None = None) -> list[str] |
         first_line = (check.read_text(encoding="utf-8-sig").splitlines() or [""])[0]
         verdict = first_line.split(": ")[-1].strip() or None
     fresh = {
-        "split_triage_files": sorted(p.name for p in folder.glob("batch*_triage_*.csv")) if folder.is_dir() else [],
+        "split_triage_files": (sorted(p.name for p in folder.glob("batch*_triage_*.csv"))
+                               + sorted(p.name for p in folder.glob("queue*_triage_*.csv"))) if folder.is_dir() else [],  # batch = a Lab batch, queue = a triage-queue batch (ACK 25 Nov 2026)
         "deep_dive_prompts": prompts,
         "cards": path_or_none(f"cards_{session}.csv"),
         "order_tickets": path_or_none(f"order_tickets_{session}.md"),
@@ -458,9 +511,26 @@ def main(argv=None) -> int:
     session = args.today or context.get("session") or date.today().isoformat()
     today = date.fromisoformat(session)
     macro_state = _load_macro_state(WORK / "macro_state.json")
-    tickets = build_tickets(Path(args.handoff_root), today, macro_state)
+    live = None
+    try:                                                         # the board's newest reading for every leg (ACK 25 Nov 2026)
+        import macro_live
+        live, live_meta = macro_live.load(WORK)
+        if live is None:
+            print("WARNING: live macro file not built (macro_live.csv): tickets say NOT_BUILT; run avs_day.ps1 board")
+        else:
+            print(f"live macro file: board build {live_meta['board']['built_at_utc']}")
+    except Exception as error:                                   # the ticket list stands without the board line
+        print(f"WARNING: live macro file not read: {type(error).__name__}: {error}")
+    tickets = build_tickets(Path(args.handoff_root), today, macro_state, live)
     out_folder = Path(args.out_folder) if args.out_folder else Path(context.get("handoff") or Path(args.handoff_root) / f"lab_{session}")
-    md_path, _ = write_list(tickets, out_folder, session, macro_state, today)
+    sector_line = None
+    try:                                                         # AVS-ARCH-LB-001 L15: which close the board's sector numbers describe
+        sector_line = (live_meta.get("sector_numbers") or macro_live.sector_numbers(live_meta.get("board")))["line"] if live is not None else None
+    except Exception:                                            # noqa: BLE001 - the list stands without the line
+        sector_line = None
+    md_path, _ = write_list(tickets, out_folder, session, macro_state, today, sector_line=sector_line)
+    if sector_line and "NOT today's session" in sector_line:
+        print(f"WARNING: {sector_line}")
     print(f"{VERSION}: {len(tickets)} live card(s) -> {md_path}")
     age, why = macro_state_age(macro_state, today)
     if age != "CURRENT":
@@ -474,8 +544,23 @@ def main(argv=None) -> int:
         result = collect_board_rows.collect(folders, session)
         board_path = collect_board_rows.write(result, out_folder, session)
         print(f"board rows: {result['row_count']} row(s) from {result['files_read']} file(s), {len(result['rejected'])} rejected -> {board_path.name}")
+        # AVS-ARCH-LB-001 L11 (ACK 25 Nov 2026): rows saved in any other lab_* folder too, each with its folder and time
+        swept = collect_board_rows.sweep(Path(args.handoff_root), session)
+        sweep_path = collect_board_rows.write_sweep(swept, out_folder, session)
+        print(f"board rows, every lab_* folder: {swept['row_count']} row(s) ("
+              + ", ".join(f"{k} {v}" for k, v in sorted(swept["by_folder"].items())) + f") -> {sweep_path.name}")
     except Exception as error:                                   # the board file is a convenience; the ticket list stands without it
         print(f"WARNING: board rows not collected: {type(error).__name__}: {error}")
+    try:                                                         # AVS-ARCH-LB-001 L4: names a deep dive ended INVALID, for the merge
+        import triage_exits
+        exits = triage_exits.build(Path(args.handoff_root), bars=triage_exits.store_bars(),
+                                   merged_folder=Path(args.handoff_root) / f"lab_{session}", session=session)
+        exits_path = triage_exits.write(exits, out_folder, session)
+        print(f"triage exits (deep dive INVALID, or target reached before entry): {len(exits)} name(s)"
+              + (" (" + ", ".join(f"{e['ticker']} {e['card_side']} {e['exit_rule']}".replace("  ", " ") for e in exits) + ")" if exits else "")
+              + f" -> {exits_path.name}")
+    except Exception as error:                                   # the merge reads the decision files itself when this file is missing
+        print(f"WARNING: triage exits not written: {type(error).__name__}: {error}")
     if not args.no_context and not args.out_folder:
         changed = refresh_context(context_path)
         print("today_context.json: " + ("not found" if changed is None else ("refreshed " + (", ".join(changed) or "(no change)"))))

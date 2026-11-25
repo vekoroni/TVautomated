@@ -141,3 +141,127 @@ def test_a_ticker_with_a_dot_is_matched_to_its_option_symbol_without_the_dot(tmp
 def test_a_contract_on_another_underlying_is_still_a_fail(tmp_path, capsys):
     _, out = run(tmp_path, capsys, [legacy_row(1, "AAA", "CALL", "CCC270115C00045000", "3.80/4.00 OI 817", "103.674", "107.9199")])
     assert "AAA: contract underlying CCC is not the ticker" in out.split("## WARN")[0]
+
+
+import pandas as pd  # noqa: E402
+
+ct = check_triage
+
+
+# ---------------------------------------------------------------- the Lab's research watchlist on a triage file (ACK 25 Nov 2026, design W4)
+# Advisory only: the watchlist is the Lab's label. A triage that changes or drops it gets a WARN, never a FAIL.
+
+def _watchlist_handoff():
+    auth = "RESEARCH_PREPARATION_ONLY_NO_ENTRY_PERMISSION"
+    return pd.DataFrame([
+        {"ticker": "AAA", "convexity_research_candidate": "True", "convexity_watchlist_group": "waiting", "convexity_comparison_state": "COMPLETE",
+         "convexity_restrictions_json": "[]", "convexity_handoff_authority": auth, "convexity_screen_status": "MEMBER",
+         "convexity_screening_reasons_json": '["RESEARCH_SCREEN_PASSED"]'},
+        {"ticker": "BBB", "convexity_research_candidate": "False", "convexity_watchlist_group": "", "convexity_comparison_state": "UNVERIFIED_BASELINE",
+         "convexity_restrictions_json": "[]", "convexity_handoff_authority": auth, "convexity_screen_status": "EXCLUDED_UNVERIFIED_COMPARISON",
+         "convexity_screening_reasons_json": '["SAVED_BASELINE_NOT_REPRODUCED"]'},
+        {"ticker": "CCC", "convexity_research_candidate": "True", "convexity_watchlist_group": "review_only", "convexity_comparison_state": "COMPLETE",
+         "convexity_restrictions_json": "[]", "convexity_handoff_authority": auth, "convexity_screen_status": "MEMBER",
+         "convexity_screening_reasons_json": '["RESEARCH_SCREEN_PASSED"]'}])
+
+
+def test_a_triage_that_keeps_the_labs_watchlist_label_gets_a_count_and_no_warning():
+    T = pd.DataFrame([{"ticker": "AAA", "watchlist_state": "MEMBER", "watchlist_group": "waiting", "watchlist_screen_status": "MEMBER"},
+                      {"ticker": "BBB", "watchlist_state": "NOT_MEMBER", "watchlist_group": "", "watchlist_screen_status": "EXCLUDED_UNVERIFIED_COMPARISON"}])
+    warns, notes = [], []
+    ct.check_watchlist(T, _watchlist_handoff(), "batch 1", warns, notes)
+    assert warns == []
+    assert any("1 of 2 rows are Lab watchlist members" in n and "1 payoff unconfirmed" in n for n in notes)
+
+
+def test_a_triage_that_changes_a_members_watchlist_label_is_warned_with_the_labs_value():
+    T = pd.DataFrame([{"ticker": "AAA", "watchlist_state": "MEMBER", "watchlist_group": "entry_ready", "watchlist_screen_status": "MEMBER"},
+                      {"ticker": "BBB", "watchlist_state": "MEMBER", "watchlist_group": "waiting", "watchlist_screen_status": "MEMBER"}])
+    warns, notes = [], []
+    ct.check_watchlist(T, _watchlist_handoff(), "batch 1", warns, notes)
+    assert any(w.startswith("AAA watchlist:") and "watchlist_group entry_ready vs Lab waiting" in w for w in warns)
+    assert any(w.startswith("BBB watchlist:") and "watchlist_state MEMBER vs Lab NOT_MEMBER" in w for w in warns)
+
+
+def test_a_triage_without_the_watchlist_columns_is_told_which_members_it_holds():
+    T = pd.DataFrame([{"ticker": "AAA"}, {"ticker": "BBB"}])
+    warns, notes = [], []
+    ct.check_watchlist(T, _watchlist_handoff(), "batch 1", warns, notes)
+    assert any("has no watchlist_ columns" in w and "AAA" in w for w in warns)
+
+
+def test_a_hand_off_without_the_watchlist_is_noted_and_nothing_is_checked():
+    T = pd.DataFrame([{"ticker": "AAA", "watchlist_state": "MEMBER"}])
+    warns, notes = [], []
+    ct.check_watchlist(T, pd.DataFrame([{"ticker": "AAA"}]), "batch 1", warns, notes)
+    assert warns == [] and any("NOT_PUBLISHED" in n for n in notes)
+
+
+# ---------------------------------------------------------------- triage files of the triage queue (ACK 25 Nov 2026)
+# Enhancements\LANEB_TRIAGE_QUEUE_DESIGN_20261125.md Q4. A queue batch is checked against the queue, not against a Lab batch.
+
+QS = "2026-11-25"
+
+
+def _queue_folder(tmp_path):
+    folder = tmp_path / f"lab_{QS}"
+    folder.mkdir()
+    write(folder / f"triage_queue_{QS}.csv", ["queue_order", "queue_section", "queue_batch", "queue_triage", "ticker", "ledger_id"],
+          [{"queue_order": "1", "queue_section": "TRADEABLE", "queue_batch": "1", "queue_triage": "FULL", "ticker": "AAA", "ledger_id": f"{QS}_AAA_CALL"},
+           {"queue_order": "2", "queue_section": "WAITING", "queue_batch": "2", "queue_triage": "TRIGGER_WATCH", "ticker": "WWW", "ledger_id": f"{QS}_WWW_PUT"},
+           {"queue_order": "3", "queue_section": "WAITING", "queue_batch": "2", "queue_triage": "TRIGGER_WATCH", "ticker": "VVV", "ledger_id": f"{QS}_VVV_PUT"},
+           {"queue_order": "", "queue_section": "NOT_QUEUED", "queue_batch": "", "queue_triage": "", "ticker": "ZZZ", "ledger_id": f"{QS}_ZZZ_CALL"}])
+    H = pd.DataFrame([{"ticker": t, "lb_batch": b, "lb_ledger_id": f"{QS}_{t}_{side}"}
+                      for t, b, side in (("AAA", "40", "CALL"), ("WWW", "7", "PUT"), ("VVV", "9", "PUT"), ("ZZZ", "1", "CALL"))])
+    return folder, H
+
+
+WATCH_COLS = ["deep_mine_rank", "ticker", "ledger_id", "side", "trigger", "level", "entry_criterion", "kill", "trade_contract",
+              "decision", "decision_reason", "contract_taken", "entry_type", "entry_premium"]
+
+
+def _watch_row(rank, ticker, **over):
+    row = {c: "" for c in WATCH_COLS}
+    row.update({"deep_mine_rank": str(rank), "ticker": ticker, "ledger_id": f"{QS}_{ticker}_PUT", "side": "PUT", "trigger": "below 84.38",
+                "level": "84.38", "entry_criterion": "two 5-minute closes below 84.38", "kill": "back above 86.83", "trade_contract": f"{ticker}270115P00085000"})
+    row.update(over)
+    return row
+
+
+def test_the_queue_says_which_names_a_queue_batch_holds_whatever_their_lab_batch(tmp_path):
+    folder, H = _queue_folder(tmp_path)
+    queue = ct.read_queue(folder, QS)
+    assert queue[1]["triage"] == "FULL" and queue[1]["ledger_ids"] == [f"{QS}_AAA_CALL"]
+    assert queue[2]["triage"] == "TRIGGER_WATCH" and queue[2]["ledger_ids"] == [f"{QS}_WWW_PUT", f"{QS}_VVV_PUT"]
+    Hq = ct.handoff_for_queue(H, queue)
+    assert dict(zip(Hq["ticker"], Hq["lb_batch"])) == {"AAA": "1", "WWW": "2", "VVV": "2", "ZZZ": ""}     # a name that is not queued is in no queue batch
+    assert dict(zip(H["ticker"], H["lb_batch"]))["AAA"] == "40"                                              # the hand-off itself is not changed
+
+
+def test_a_trigger_watch_file_is_not_asked_for_a_live_quote(tmp_path):
+    folder, H = _queue_folder(tmp_path)
+    tri = folder / f"queue2_triage_{QS}.csv"
+    write(tri, WATCH_COLS, [_watch_row(1, "WWW"), _watch_row(2, "VVV")])
+    fails, warns, notes = [], [], []
+    ct.check_watch_batch(tri, ct.handoff_for_queue(H, ct.read_queue(folder, QS)), 2, fails, warns, notes)
+    assert fails == [] and not any("live quote" in w for w in warns)
+    assert any("queue 2" in n and "trigger watch" in n and "2 names" in n for n in notes)
+
+
+def test_a_trigger_watch_row_without_its_entry_criterion_or_kill_is_named(tmp_path):
+    folder, H = _queue_folder(tmp_path)
+    tri = folder / f"queue2_triage_{QS}.csv"
+    write(tri, WATCH_COLS, [_watch_row(1, "WWW", entry_criterion="", kill=""), _watch_row(2, "VVV")])
+    fails, warns, notes = [], [], []
+    ct.check_watch_batch(tri, ct.handoff_for_queue(H, ct.read_queue(folder, QS)), 2, fails, warns, notes)
+    assert any(w.startswith("WWW:") and "entry_criterion" in w and "kill" in w for w in warns) and fails == []
+
+
+def test_a_queue_name_missing_from_its_triage_file_is_a_fail_and_a_stranger_is_named(tmp_path):
+    folder, H = _queue_folder(tmp_path)
+    tri = folder / f"queue2_triage_{QS}.csv"
+    write(tri, WATCH_COLS, [_watch_row(1, "WWW"), _watch_row(2, "QQQ")])
+    fails, warns, notes = [], [], []
+    ct.check_watch_batch(tri, ct.handoff_for_queue(H, ct.read_queue(folder, QS)), 2, fails, warns, notes)
+    assert any("queue 2" in f and "missing from the triage" in f and "VVV" in f for f in fails)
+    assert any("QQQ" in f and "hand-off does not carry" in f for f in fails)

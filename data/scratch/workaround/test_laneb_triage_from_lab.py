@@ -120,7 +120,7 @@ def test_the_layout_is_the_triage_layout_with_the_new_columns_after_it(world):
     out = tfl.build_prefill(world["folder"], SESSION, batches=[1], packs_folder=world["packs"], handoff_root=world["root"])
     columns = list(out[1][0])
     assert columns[:len(tfl.TRIAGE_COLUMNS)] == tfl.TRIAGE_COLUMNS and len(tfl.TRIAGE_COLUMNS) == 84
-    assert columns[len(tfl.TRIAGE_COLUMNS):] == tfl.EXTRA_COLUMNS
+    assert columns[len(tfl.TRIAGE_COLUMNS):] == tfl.EXTRA_COLUMNS + tfl.TAIL_COLUMNS   # 25 Nov 2026 (L3): the trigger-age columns come last
 
 
 def test_trigger_stop_and_targets_exist_as_numbers(world):
@@ -407,3 +407,242 @@ def test_the_script_finds_its_folders_from_its_own_location_not_from_where_it_is
     assert tfl.WORK.is_absolute() and tfl.WORK.name == "workaround" and tfl.PACKS_ROOT.is_absolute()
     assert tfl.in_repo(r"data\scratch\workaround\handoff\lab_2026-11-23") == tfl.REPO / "data" / "scratch" / "workaround" / "handoff" / "lab_2026-11-23"
     assert tfl.in_repo(tmp_path) == tmp_path
+
+
+# ---------------------------------------------------------------- the Lab's research watchlist on the prefill (ACK 25 Nov 2026)
+# Enhancements\LANEB_WATCHLIST_FLAGS_DESIGN_20261125.md, W1. The Lab owns the watchlist; Lane B shows it as a label.
+
+AUTHORITY = "RESEARCH_PREPARATION_ONLY_NO_ENTRY_PERMISSION"
+
+
+def watchlist(member=True, group="waiting", comparison="PARTIAL_DELAY_BEYOND_EXPIRY",
+              restrictions='["QUOTE_NOT_EXECUTABLE", "RESEARCH_SPREAD_LIMIT"]'):
+    if not member:
+        return {"convexity_research_candidate": "False", "convexity_watchlist_group": "", "convexity_comparison_state": "",
+                "convexity_restrictions_json": "", "convexity_handoff_authority": AUTHORITY}
+    return {"convexity_research_candidate": "True", "convexity_watchlist_group": group, "convexity_comparison_state": comparison,
+            "convexity_restrictions_json": restrictions, "convexity_handoff_authority": AUTHORITY}
+
+
+def test_a_name_on_the_labs_research_watchlist_shows_as_a_member_with_the_labs_group_and_restrictions():
+    row = tfl._prefill_row(lab_row("AAA", 1, **watchlist()), 1, {}, {}, {}, "rev-1")
+    assert row["watchlist_state"] == "MEMBER" and row["watchlist_group"] == "waiting"
+    assert row["watchlist_comparison"] == "PARTIAL_DELAY_BEYOND_EXPIRY"
+    assert row["watchlist_restrictions"] == "QUOTE_NOT_EXECUTABLE; RESEARCH_SPREAD_LIMIT"          # the Lab's codes, word for word
+    assert row["watchlist_authority"] == AUTHORITY
+    assert "not entry permission" in row["watchlist_note"] and "not gates" in row["watchlist_note"]
+
+
+def test_a_member_with_no_restriction_says_none_recorded_and_is_still_not_cleared_to_enter():
+    row = tfl._prefill_row(lab_row("AAA", 1, **watchlist(group="review_only", comparison="COMPLETE", restrictions="[]")), 1, {}, {}, {}, "rev-1")
+    assert row["watchlist_state"] == "MEMBER" and row["watchlist_restrictions"] == "NONE_RECORDED"
+    assert "not entry permission" in row["watchlist_note"]
+
+
+def test_a_name_not_on_the_watchlist_is_not_a_member_and_that_is_not_a_negative_finding():
+    row = tfl._prefill_row(lab_row("AAA", 1, **watchlist(member=False)), 1, {}, {}, {}, "rev-1")
+    assert row["watchlist_state"] == "NOT_MEMBER" and row["watchlist_group"] == "" and row["watchlist_restrictions"] == ""
+    assert row["watchlist_authority"] == AUTHORITY
+    assert "not a negative finding" in row["watchlist_note"]
+
+
+def test_a_publication_without_the_watchlist_is_not_published_never_not_a_member():
+    row = tfl._prefill_row(lab_row("AAA", 1), 1, {}, {}, {}, "rev-1")                  # an older hand-off: no watchlist fields at all
+    assert row["watchlist_state"] == "NOT_PUBLISHED"
+    assert all(row[c] == "" for c in tfl.WATCHLIST_COLUMNS if c != "watchlist_state")
+
+
+def test_restrictions_that_cannot_be_read_are_shown_as_unreadable_never_as_none():
+    row = tfl._prefill_row(lab_row("AAA", 1, **watchlist(restrictions="[not json")), 1, {}, {}, {}, "rev-1")
+    assert row["watchlist_state"] == "MEMBER" and row["watchlist_restrictions"] == "UNREADABLE"
+    blank = tfl._prefill_row(lab_row("AAA", 1, **watchlist(restrictions="")), 1, {}, {}, {}, "rev-1")
+    assert blank["watchlist_restrictions"] == "UNREADABLE"                              # a member's list was not published: not "none"
+
+
+def test_the_watchlist_is_a_label_it_changes_no_triage_column_and_no_other_extra_column():
+    plain = tfl._prefill_row(lab_row("AAA", 1), 1, {}, {}, {}, "rev-1")
+    member = tfl._prefill_row(lab_row("AAA", 1, **watchlist(group="review_only")), 1, {}, {}, {}, "rev-1")
+    others = [c for c in tfl.TRIAGE_COLUMNS + tfl.EXTRA_COLUMNS if c not in tfl.WATCHLIST_COLUMNS]
+    assert [member[c] for c in others] == [plain[c] for c in others]
+    assert all(c in tfl.EXTRA_COLUMNS for c in tfl.WATCHLIST_COLUMNS) and not set(tfl.WATCHLIST_COLUMNS) & set(tfl.TRIAGE_COLUMNS)
+    assert len(tfl.TRIAGE_COLUMNS) == 84
+
+
+def test_the_prefill_note_says_what_the_watchlist_columns_are(world):
+    out = tfl.build_prefill(world["folder"], SESSION, batches=[1], packs_folder=world["packs"], handoff_root=world["root"])
+    paths = tfl.write_prefill(out, world["folder"], SESSION)
+    note = paths[-1].read_text(encoding="utf-8")
+    assert "watchlist_state" in note and "not entry permission" in note and "never moves" in note
+
+
+# ---------------------------------------------------------------- the Lab's screening status and reasons (Codex D4, 25 Nov 2026)
+# From Lab revision c6028c10 every row says why it is on or off the watchlist. Lane B copies the status and the reasons.
+
+def screened(status, reasons, comparison, restrictions="[]"):
+    return {"convexity_research_candidate": "False", "convexity_watchlist_group": "", "convexity_comparison_state": comparison,
+            "convexity_restrictions_json": restrictions, "convexity_handoff_authority": AUTHORITY,
+            "convexity_screen_status": status, "convexity_screening_reasons_json": json.dumps(reasons)}
+
+
+UNCONFIRMED = screened("EXCLUDED_UNVERIFIED_COMPARISON", ["SAVED_BASELINE_NOT_REPRODUCED"], "UNVERIFIED_BASELINE",
+                       '["QUOTE_NOT_EXECUTABLE"]')
+BELOW = screened("BELOW_PAYOFF_THRESHOLD", ["BELOW_RESEARCH_PAYOFF_THRESHOLD"], "NOT_TESTED_BELOW_THRESHOLD")
+
+
+def member_row(group):
+    return dict(watchlist(group=group), convexity_screen_status="MEMBER", convexity_screening_reasons_json='["RESEARCH_SCREEN_PASSED"]')
+
+
+def test_a_name_off_the_watchlist_carries_the_labs_own_status_and_reason():
+    row = tfl._prefill_row(lab_row("AAA", 1, **BELOW), 1, {}, {}, {}, "rev-1")
+    assert row["watchlist_state"] == "NOT_MEMBER" and row["watchlist_screen_status"] == "BELOW_PAYOFF_THRESHOLD"
+    assert row["watchlist_reasons"] == "BELOW_RESEARCH_PAYOFF_THRESHOLD" and row["watchlist_comparison"] == "NOT_TESTED_BELOW_THRESHOLD"
+    assert "BELOW_PAYOFF_THRESHOLD" in row["watchlist_note"] and "not entry permission" in row["watchlist_note"]
+
+
+def test_a_name_whose_payoff_the_lab_could_not_reproduce_is_marked_unverified_and_never_as_a_verified_comparison():
+    row = tfl._prefill_row(lab_row("AAA", 1, **UNCONFIRMED), 1, {}, {}, {}, "rev-1")
+    assert row["watchlist_state"] == "NOT_MEMBER" and row["watchlist_screen_status"] == "EXCLUDED_UNVERIFIED_COMPARISON"
+    assert row["watchlist_reasons"] == "SAVED_BASELINE_NOT_REPRODUCED" and row["watchlist_comparison"] == "UNVERIFIED_BASELINE"
+    assert row["watchlist_restrictions"] == "QUOTE_NOT_EXECUTABLE"
+    assert "could not reproduce" in row["watchlist_note"] and "never a verified payoff comparison" in row["watchlist_note"]
+
+
+def test_a_member_on_a_publication_with_the_status_shows_the_labs_status_and_reason():
+    row = tfl._prefill_row(lab_row("AAA", 1, **member_row("waiting")), 1, {}, {}, {}, "rev-1")
+    assert row["watchlist_state"] == "MEMBER" and row["watchlist_screen_status"] == "MEMBER" and row["watchlist_reasons"] == "RESEARCH_SCREEN_PASSED"
+
+
+def test_a_publication_before_the_reasons_says_reason_not_published_and_infers_nothing():
+    for fields in (watchlist(), watchlist(member=False)):                              # the first watchlist publication: no status column
+        row = tfl._prefill_row(lab_row("AAA", 1, **fields), 1, {}, {}, {}, "rev-1")
+        assert row["watchlist_screen_status"] == "REASON_NOT_PUBLISHED" and row["watchlist_reasons"] == "REASON_NOT_PUBLISHED"
+    assert "does not say why" in tfl._prefill_row(lab_row("AAA", 1, **watchlist(member=False)), 1, {}, {}, {}, "rev-1")["watchlist_note"]
+
+
+def test_reasons_that_cannot_be_read_are_unreadable_never_a_guessed_reason():
+    row = tfl._prefill_row(lab_row("AAA", 1, **dict(BELOW, convexity_screening_reasons_json="[oops")), 1, {}, {}, {}, "rev-1")
+    assert row["watchlist_reasons"] == "UNREADABLE" and row["watchlist_screen_status"] == "BELOW_PAYOFF_THRESHOLD"
+
+
+# ---------------------------------------------------------------- the watchlist sheet (design W2; ACK 25 Nov 2026: the unverified names as their own group)
+
+def watchlist_world(tmp_path):
+    root = tmp_path / "handoff"
+    folder = root / f"lab_{SESSION}"
+    folder.mkdir(parents=True)
+    rows = [lab_row("UNV1", 1, **UNCONFIRMED), lab_row("WAIT1", 2, **member_row("waiting")), lab_row("LOW1", 3, **BELOW),
+            lab_row("REV2", 40, lb_batch="2", **member_row("review_only")), lab_row("REV1", 35, lb_batch="2", **member_row("review_only")),
+            lab_row("WAIT2", 700, lb_batch="24", **member_row("waiting")), lab_row("UNV2", 900, lb_batch="31", **UNCONFIRMED)]
+    with (folder / "handoff.csv").open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=HANDOFF_COLS + tfl.WATCHLIST_SOURCE)
+        writer.writeheader()
+        writer.writerows(rows)
+    (folder / "receipt.json").write_text(json.dumps({"session": SESSION, "lab_revision": "rev-1", "run_id": "R1"}), encoding="utf-8")
+    return {"root": root, "folder": folder}
+
+
+def test_the_watchlist_sheet_holds_every_member_then_the_unverified_names_in_the_labs_order(tmp_path):
+    w = watchlist_world(tmp_path)
+    rows = tfl.build_watchlist(w["folder"], SESSION, packs_folder=None, handoff_root=w["root"])
+    assert [r["ticker"] for r in rows] == ["REV1", "REV2", "WAIT1", "WAIT2", "UNV1", "UNV2"]      # LOW1 is neither: not on the sheet
+    assert [r["watchlist_sheet_group"] for r in rows] == ["review_only", "review_only", "waiting", "waiting",
+                                                          "payoff_unconfirmed", "payoff_unconfirmed"]
+    assert [r["deep_mine_rank"] for r in rows] == ["1", "2", "3", "4", "5", "6"]
+    assert [r["batch"] for r in rows] == ["2", "2", "1", "24", "1", "31"]               # each name keeps its Lab batch: a second view, not a move
+
+
+def test_the_unverified_group_is_never_counted_as_members_and_the_sheet_says_so(tmp_path):
+    w = watchlist_world(tmp_path)
+    rows = tfl.build_watchlist(w["folder"], SESSION, packs_folder=None, handoff_root=w["root"])
+    assert sum(r["watchlist_state"] == "MEMBER" for r in rows) == 4
+    assert all(r["watchlist_state"] == "NOT_MEMBER" for r in rows if r["watchlist_sheet_group"] == "payoff_unconfirmed")
+    paths = tfl.write_watchlist(rows, w["folder"] / "watchlist", SESSION)
+    note = next(p for p in paths if p.suffix == ".md").read_text(encoding="utf-8")
+    assert "Members: 4" in note and "Payoff unconfirmed: 2" in note
+    assert "not entry permission" in note and "never a verified payoff comparison" in note
+    tickers = next(p for p in paths if p.suffix == ".txt").read_text(encoding="utf-8")
+    assert "REV1 REV2 WAIT1 WAIT2" in tickers and "UNV1 UNV2" in tickers                # two lists: packs for the unverified names are a separate choice
+    sheet = list(csv.DictReader((w["folder"] / "watchlist" / f"watchlist_prefill_{SESSION}.csv").open(encoding="utf-8")))
+    assert [r["ticker"] for r in sheet] == [r["ticker"] for r in rows]
+    assert list(sheet[0])[:84] == tfl.TRIAGE_COLUMNS
+
+
+def test_a_hand_off_without_the_watchlist_gives_no_sheet_and_says_not_published(world):
+    with pytest.raises(tfl.WatchlistNotPublished):
+        tfl.build_watchlist(world["folder"], SESSION, packs_folder=world["packs"], handoff_root=world["root"])
+
+
+def test_a_publication_with_members_but_no_reasons_lists_the_members_and_says_the_unverified_group_is_unknown(tmp_path):
+    w = watchlist_world(tmp_path)
+    path = w["folder"] / "handoff.csv"
+    rows = list(csv.DictReader(path.open(encoding="utf-8")))
+    for r in rows:
+        r["convexity_screen_status"] = r["convexity_screening_reasons_json"] = ""
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+    sheet = tfl.build_watchlist(w["folder"], SESSION, packs_folder=None, handoff_root=w["root"])
+    assert [r["ticker"] for r in sheet] == ["REV1", "REV2", "WAIT1", "WAIT2"]
+    note = next(p for p in tfl.write_watchlist(sheet, w["folder"] / "watchlist", SESSION) if p.suffix == ".md").read_text(encoding="utf-8")
+    assert "Payoff unconfirmed: NOT_PUBLISHED" in note
+
+
+# ---------------------------------------------------------------- prefills for the triage queue (ACK 25 Nov 2026)
+# Enhancements\LANEB_TRIAGE_QUEUE_DESIGN_20261125.md Q4. A queue batch is prefilled by the same row builder as a Lab batch.
+
+def queue_world(world):
+    """The hand-off of `world` with a triage queue beside it: DDD (Lab batch 2) is tradeable, AAA waits, BBB is not queued."""
+    rows = [{"queue_order": "1", "queue_section": "TRADEABLE", "queue_batch": "1", "queue_triage": "FULL", "queue_reason": "full triage",
+             "ticker": "DDD", "ledger_id": f"{SESSION}_DDD_PUT", "ta_order": "1"},
+            {"queue_order": "2", "queue_section": "WAITING", "queue_batch": "2", "queue_triage": "TRIGGER_WATCH",
+             "queue_reason": "trigger watch: the trigger has not fired, so no live contract quote is asked for", "ticker": "AAA",
+             "ledger_id": f"{SESSION}_AAA_PUT", "ta_order": "2"},
+            {"queue_order": "", "queue_section": "NOT_QUEUED", "queue_batch": "", "queue_triage": "", "queue_reason": "no liquid contract",
+             "ticker": "BBB", "ledger_id": f"{SESSION}_BBB_CALL", "ta_order": "3"}]
+    with (world["folder"] / f"triage_queue_{SESSION}.csv").open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+    return world
+
+
+def test_a_queue_batch_is_prefilled_from_the_queue_whatever_lab_batch_the_name_is_in(world):
+    w = queue_world(world)
+    out = tfl.build_queue_prefill(w["folder"], SESSION, batches=[1, 2], packs_folder=w["packs"], handoff_root=w["root"])
+    assert [r["ticker"] for r in out[1]] == ["DDD"] and [r["ticker"] for r in out[2]] == ["AAA"]
+    ddd = out[1][0]
+    assert ddd["batch"] == "2" and ddd["queue_batch"] == "1" and ddd["queue_section"] == "TRADEABLE" and ddd["queue_triage"] == "FULL"
+    assert ddd["deep_mine_rank"] == "1" and ddd["ledger_id"] == f"{SESSION}_DDD_PUT" and ddd["lab_rank"] == "34"     # the Lab's values, untouched
+
+
+def test_a_queue_prefill_has_the_batch_prefill_columns_then_the_queue_columns(world):
+    w = queue_world(world)
+    out = tfl.build_queue_prefill(w["folder"], SESSION, batches=[1], packs_folder=w["packs"], handoff_root=w["root"])
+    paths = tfl.write_queue_prefill(out, w["folder"], SESSION)
+    sheet = list(csv.DictReader(paths[0].open(encoding="utf-8")))
+    assert paths[0].name == f"triage_prefill_q1_{SESSION}.csv"
+    assert list(sheet[0]) == tfl.TRIAGE_COLUMNS + tfl.EXTRA_COLUMNS + tfl.QUEUE_COLUMNS + tfl.TAIL_COLUMNS   # 25 Nov 2026 (L3): trigger age last
+    plain = tfl.build_prefill(w["folder"], SESSION, batches=[2], packs_folder=w["packs"], handoff_root=w["root"])[2][0]
+    same = [c for c in tfl.TRIAGE_COLUMNS + tfl.EXTRA_COLUMNS if c != "deep_mine_rank"]
+    assert [sheet[0][c] for c in same] == [plain[c] for c in same]                         # the same row a Lab batch prefill gives
+
+
+def test_a_trigger_watch_row_says_no_live_quote_is_asked_for(world):
+    w = queue_world(world)
+    row = tfl.build_queue_prefill(w["folder"], SESSION, batches=[2], packs_folder=w["packs"], handoff_root=w["root"])[2][0]
+    assert row["queue_triage"] == "TRIGGER_WATCH" and "no live contract quote" in row["queue_reason"]
+    note = tfl.write_queue_prefill({2: [row]}, w["folder"], SESSION)[-1].read_text(encoding="utf-8")
+    assert "TRIGGER_WATCH" in note and "live-quote columns stay blank" in note and "not permission to enter" in note
+
+
+def test_a_name_that_is_not_queued_is_in_no_queue_prefill(world):
+    w = queue_world(world)
+    out = tfl.build_queue_prefill(w["folder"], SESSION, batches=[1, 2, 3], packs_folder=w["packs"], handoff_root=w["root"])
+    assert "BBB" not in [r["ticker"] for rows in out.values() for r in rows] and out[3] == []
+
+
+def test_without_a_queue_file_the_queue_prefill_stops_and_says_what_to_run(world):
+    with pytest.raises(FileNotFoundError, match="triage_assessment"):
+        tfl.build_queue_prefill(world["folder"], SESSION, batches=[1], packs_folder=world["packs"], handoff_root=world["root"])

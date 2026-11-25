@@ -318,3 +318,48 @@ def test_a_focus_name_that_is_not_on_the_hand_off_is_recorded_not_invented(tmp_p
     assert [r["ticker"] for r in rows if r["lb_focus"]] == ["BBB"] and len(rows) == 4
     assert receipt["counts"]["focus_rows"] == 1 and receipt["focus_not_on_handoff"] == ["ZZZ"]
     assert "Focus list" in (folder / "handoff.md").read_text(encoding="utf-8")
+
+
+# ---------------------------------------------------------------- the Lab's research watchlist in the hand-off summary (ACK 25 Nov 2026, design W3)
+
+WL_FIELDS = FIELDS + ["convexity_research_candidate", "convexity_watchlist_group", "convexity_comparison_state",
+                      "convexity_restrictions_json", "convexity_handoff_authority", "convexity_screen_status",
+                      "convexity_screening_reasons_json"]
+WL_AUTH = "RESEARCH_PREPARATION_ONLY_NO_ENTRY_PERMISSION"
+
+
+def wl(status, group=None, restrictions="[]"):
+    return {"convexity_research_candidate": status == "MEMBER", "convexity_watchlist_group": group, "convexity_restrictions_json": restrictions,
+            "convexity_handoff_authority": WL_AUTH, "convexity_screen_status": status, "convexity_screening_reasons_json": '["X"]'}
+
+
+def test_the_hand_off_summary_counts_the_watchlist_by_group_and_lists_the_members_with_their_batch(tmp_path):
+    rows = [row("AAA", "MANUAL_REVIEW", 1, **wl("MEMBER", "waiting", '["QUOTE_NOT_EXECUTABLE"]')),
+            row("GOO", "GO_LIMIT", 50, sector_etf="XLI", **wl("EXCLUDED_UNVERIFIED_COMPARISON")),
+            row("BBB", "MANUAL_REVIEW", 3, **wl("MEMBER", "review_only")), row("CCC", "MANUAL_REVIEW", 4, **wl("BELOW_PAYOFF_THRESHOLD"))]
+    _, folder, out = build(tmp_path, publish(tmp_path, rows=rows, fields=WL_FIELDS))
+    receipt = json.loads((folder / "receipt.json").read_text(encoding="utf-8"))
+    assert receipt["watchlist"] == {"state": "PUBLISHED", "members": 2, "members_by_group": {"review_only": 1, "waiting": 1},
+                                    "payoff_unconfirmed": 1,
+                                    "by_screen_status": {"BELOW_PAYOFF_THRESHOLD": 1, "EXCLUDED_UNVERIFIED_COMPARISON": 1, "MEMBER": 2}}
+    md = (folder / "handoff.md").read_text(encoding="utf-8")
+    assert "## Lab research watchlist" in md and "not entry permission" in md
+    assert "| AAA | waiting | 1 | QUOTE_NOT_EXECUTABLE |" in md and "| BBB | review_only | 1 |" in md
+    assert "GOO" not in md.split("## Lab research watchlist")[1].split("## ")[0].replace("Payoff unconfirmed", "")   # the unverified name is counted, not listed as a member
+    assert [r["ticker"] for r in out] == ["GOO", "AAA", "BBB", "CCC"]                    # the order is still GO_LIMIT, then the Lab rank
+
+
+def test_a_publication_without_the_watchlist_says_not_published_in_the_summary(tmp_path):
+    _, folder, _ = build(tmp_path, publish(tmp_path))
+    receipt = json.loads((folder / "receipt.json").read_text(encoding="utf-8"))
+    assert receipt["watchlist"] == {"state": "NOT_PUBLISHED"}
+    assert "Lab research watchlist: NOT_PUBLISHED" in (folder / "handoff.md").read_text(encoding="utf-8")
+
+
+def test_a_publication_with_members_but_no_reasons_counts_the_members_and_says_the_reasons_are_not_published(tmp_path):
+    fields = [f for f in WL_FIELDS if f not in ("convexity_screen_status", "convexity_screening_reasons_json")]
+    rows = [row("AAA", "MANUAL_REVIEW", 1, **wl("MEMBER", "waiting")), row("BBB", "MANUAL_REVIEW", 3, **wl("BELOW_PAYOFF_THRESHOLD"))]
+    _, folder, _ = build(tmp_path, publish(tmp_path, rows=rows, fields=fields))
+    receipt = json.loads((folder / "receipt.json").read_text(encoding="utf-8"))
+    assert receipt["watchlist"]["state"] == "REASONS_NOT_PUBLISHED" and receipt["watchlist"]["members"] == 1
+    assert receipt["watchlist"]["payoff_unconfirmed"] == "NOT_PUBLISHED"

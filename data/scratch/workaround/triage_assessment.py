@@ -46,7 +46,7 @@ CONFIG = REPO / "config" / "triage_assessment_v1.json"
 OCC = multiple_matrix.OCC
 TA_COLUMNS = ["ta_order", "ticker", "side", "group", "ta_state", "ta_notes", "thesis_id", "ledger_id", "lab_rank", "readiness", "spot", "trigger",
               "first_target", "full_target", "target_basis", "stop", "median_sessions", "hold_sessions", "ta_window", "ta_entry", "money_tag", "earnings_in_hold",
-              "codex_route", "codex_reasons", "ta_inventory", "ta_usable_quotes", "ta_liquid_contracts", "ta_other_side_liquid_contracts",
+              "codex_route", "codex_reasons", "ta_inventory", "ta_inventory_scope", "ta_usable_quotes", "ta_liquid_contracts", "ta_other_side_liquid_contracts",
               "ta_contract", "ta_contract_is_labs", "ta_contract_tier", "ta_runway", "ta_expiry", "ta_bid", "ta_ask", "ta_iv",
               "ta_cost_per_contract", "ta_over_cap", "ta_first_target_net_usd", "ta_first_target_return_pct", "ta_first_target_exit_date",
               "ta_full_target_return_pct", "ta_full_target_exit_date", "ta_full_target_basis", "ta_half_move_return_pct", "ta_late_return_pct", "ta_iv_down_return_pct",
@@ -102,6 +102,35 @@ def _quote(raw: dict | None, side_letter: str, as_of: date, exit_full: date | No
             "zero_iv": (iv is not None and iv <= 0) or iv_state == "UNAVAILABLE", "conflict": quote_state == "INVALID_OR_IDENTITY_CONFLICT"}
 
 
+# What the quote inventory covers for one name (ACK 25 Nov 2026). A label only: it never changes the state, the contract or the
+# order. Missing is never neutral: a name the inventory did not observe is not a name with no liquid contract.
+INVENTORY_SCOPE_NOTES = {
+    "SOURCE_RECORD_MISSING": "the quote inventory has no source record for this name: alternatives were not observed, which is not the same as none existing",
+    "SIDE_NOT_RECORDED": "the quote inventory did not record the thesis side for this name: alternatives were not observed, which is not the same as none existing",
+    "NOT_IN_INVENTORY": "this name is not in the quote inventory file: alternatives were not observed, which is not the same as none existing",
+    "SIDE_TRUNCATED": "the thesis side of the quote inventory is truncated: not every contract was recorded",
+}
+
+
+def inventory_scope(name: dict, side: str) -> tuple[str, str]:
+    """(scope label, note) for the thesis side: AS_RECORDED, SIDE_TRUNCATED, SOURCE_RECORD_MISSING, SIDE_NOT_RECORDED,
+    NOT_IN_INVENTORY or NOT_PUBLISHED. An inventory without scope states (the earlier raw file) is AS_RECORDED."""
+    if str(name.get("inventory_state") or "") != "PUBLISHED":
+        return "NOT_PUBLISHED", ""
+    contracts = name.get("contracts") or {}
+    scope = contracts.get("scope")
+    if scope is None:
+        label = "AS_RECORDED" if (contracts.get("CALL") or contracts.get("PUT")) else "NOT_IN_INVENTORY"
+    elif str(scope.get("record") or "").startswith("MISSING_SOURCE_RECORD"):
+        label = "SOURCE_RECORD_MISSING"
+    else:
+        mine = scope.get(side) or {}
+        state = str(mine.get("state") or "")
+        label = ("SIDE_NOT_RECORDED" if state.startswith("NOT_RECORDED") or state.startswith("NOT_PRESENT") else
+                 "SIDE_TRUNCATED" if mine.get("truncated") else "AS_RECORDED")
+    return label, INVENTORY_SCOPE_NOTES.get(label, "")
+
+
 def assess_name(name: dict, criteria: dict) -> dict:
     """The assessment row for one name. `name` holds the joined inputs (see build()). Every value is text for a CSV row."""
     row = {column: "" for column in TA_COLUMNS}
@@ -111,7 +140,9 @@ def assess_name(name: dict, criteria: dict) -> dict:
     for key in ("lab_rank", "spot", "trigger", "first_target", "full_target", "stop", "median_sessions", "hold_sessions"):
         row[key] = "" if name.get(key) is None else f"{name[key]:g}"
     row["ta_inventory"] = str(name.get("inventory_state") or "")
-    notes: list[str] = []
+    row["ta_inventory_scope"], scope_note = inventory_scope(name, side)
+    row["lab_batch"] = str(name.get("lab_batch") or "")          # where the Lab put the name; carried for the triage queue, not a sheet column
+    notes: list[str] = [scope_note] if scope_note else []
     spot, first, full, stop = (name.get(key) for key in ("spot", "first_target", "full_target", "stop"))
     median, hold, as_of = name.get("median_sessions"), name.get("hold_sessions"), name.get("as_of")
     window = int(criteria["window_sessions"])
@@ -271,6 +302,10 @@ def read_inventory(path: Path, tickers: set[str]) -> tuple[dict[str, dict], str]
             if ticker in tickers:
                 both = record.get("available_contracts_both_sides") or {}
                 found[ticker] = {side: (both.get(side) or {}).get("contracts") or [] for side in ("CALL", "PUT")}
+                # what the inventory says it does and does not cover (Codex evening_quote_inventory_delivery_contract_v1): kept, not dropped
+                found[ticker]["scope"] = {"record": str(record.get("inventory_state") or "RECORDED"),
+                                          **{side: {"state": str((both.get(side) or {}).get("state") or ""),
+                                                    "truncated": bool((both.get(side) or {}).get("truncated"))} for side in ("CALL", "PUT")}}
     return found, schema
 
 
@@ -317,6 +352,7 @@ def build(folder: Path, session: str, criteria: dict, *, runs_dir: Path, invento
         readiness = str(lab.get("thesis__readiness") or "")
         as_of = multiple_matrix._day(lab.get("contract_calendar_dte_reference_date") or lab.get("contract_trading_dte_reference_date"))
         rows.append(assess_name({
+            "lab_batch": lab.get("lb_batch") or "",
             "ticker": ticker, "side": str(lab.get("direction") or "").upper(), "group": criteria["groups"].get(readiness, "CLOSED"),
             "readiness": readiness, "event_state": lab.get("thesis_event_state"), "thesis_id": lab.get("thesis_id") or "",
             "ledger_id": lab.get("lb_ledger_id") or "", "lab_rank": _number(lab.get("lab_rank")), "spot": _number(lab.get("signal_price")),
@@ -376,6 +412,122 @@ def write(rows: list[dict], out_folder: Path, session: str, facts: dict) -> tupl
     return table, page
 
 
+# ---------------------------------------------------------------- the triage queue (ACK 25 Nov 2026)
+# Enhancements\LANEB_TRIAGE_QUEUE_DESIGN_20261125.md. The chat triage is filled from this assessment's order instead of the first
+# 120 names by Lab rank. The queue is ta_order cut into sections: it adds no order, changes no Lab value and removes no name.
+
+QUEUE_COLUMNS = ["queue_order", "queue_section", "queue_batch", "queue_triage", "queue_reason", "ticker", "side", "ledger_id", "ta_order",
+                 "ta_state", "ta_notes", "ta_contract", "ta_first_target_return_pct", "ta_entry", "money_tag", "lab_rank", "lab_batch",
+                 "ta_inventory", "ta_inventory_scope"]
+NOT_ESTABLISHED = {
+    "SOURCE_RECORD_MISSING": "the quote inventory has no source record for this name, so alternatives were not observed",
+    "SIDE_NOT_RECORDED": "the quote inventory did not record the thesis side, so alternatives were not observed",
+    "NOT_IN_INVENTORY": "this name is not in the quote inventory file, so alternatives were not observed",
+    "SIDE_TRUNCATED": "the thesis side of the quote inventory is truncated, so not every contract was checked",
+}
+NOT_QUEUED_REASONS = {
+    "NO_LIQUID_CONTRACT": "no liquid contract on the thesis side in the saved quotes",
+    "ASSESSMENT_INCOMPLETE": "the assessment is incomplete (a needed level or quote is missing)",
+    "THESIS_CLOSED": "the thesis is closed",
+}
+
+
+def build_queue(rows: list[dict], criteria: dict) -> list[dict]:
+    """Every assessed name, in the assessment's order, with its place in the chat triage queue (or NOT_QUEUED and why)."""
+    settings = criteria["queue"]
+    section_of = {state: section for section, states in settings["sections"].items() for state in states}
+    ceiling, size = int(settings["max_names"]), int(settings["batch_size"])
+    ordered = sorted(rows, key=lambda r: _number(r.get("ta_order")) or math.inf)
+    tradeable = sum(1 for r in ordered if section_of.get(r["ta_state"]) == "TRADEABLE")
+    out, taken, batch_of, last_batch = [], {s: 0 for s in settings["sections"]}, {}, 0
+    for row in ordered:
+        item = {column: str(row.get(column) or "") for column in QUEUE_COLUMNS}
+        section = section_of.get(row["ta_state"])
+        no_inventory = str(row.get("ta_inventory") or "") == "NOT_PUBLISHED"
+        if section is None:
+            reason = NOT_QUEUED_REASONS.get(row["ta_state"], f"state {row['ta_state']} is not a queue section")
+            if row["ta_state"] == "NO_LIQUID_CONTRACT" and no_inventory:
+                reason = ("the Lab's saved contract is not liquid; the quote inventory is NOT_PUBLISHED for this run, so alternatives were not "
+                          "checked (no liquid contract is not established)")
+            elif row["ta_state"] == "NO_LIQUID_CONTRACT" and str(row.get("ta_inventory_scope") or "") in NOT_ESTABLISHED:
+                reason = (f"no liquid contract among the quotes that were recorded; {NOT_ESTABLISHED[str(row['ta_inventory_scope'])]} "
+                          "(no liquid contract is not established)")
+            item.update({"queue_section": "NOT_QUEUED", "queue_reason": reason})
+        elif section != "TRADEABLE" and tradeable + sum(v for s, v in taken.items() if s != "TRADEABLE") >= ceiling:
+            item.update({"queue_section": "NOT_QUEUED",
+                         "queue_reason": f"over the queue ceiling of {ceiling} names (every tradeable name is queued first); state {row['ta_state']}"})
+        else:
+            taken[section] += 1
+            item.update({"queue_section": section, "queue_triage": settings.get("triage", {}).get(section, "FULL"),
+                         "_slot": (list(settings["sections"]).index(section), (taken[section] - 1) // size)})
+            item["queue_reason"] = ("trigger watch: the trigger has not fired, so no live contract quote is asked for; write the entry criterion, "
+                                    "the level, what cancels it and the contract to price when it fires"
+                                    if item["queue_triage"] == "TRIGGER_WATCH" else "full triage")
+        out.append(item)
+    position = 0
+    for item in out:
+        slot = item.pop("_slot", None)
+        if slot is None:
+            continue
+        if slot not in batch_of:
+            last_batch += 1
+            batch_of[slot] = last_batch
+        position += 1
+        item["queue_order"], item["queue_batch"] = str(position), str(batch_of[slot])
+    return out
+
+
+def write_queue(queue: list[dict], out_folder: Path, session: str, facts: dict, criteria: dict) -> tuple[Path, Path]:
+    out_folder = Path(out_folder)
+    out_folder.mkdir(parents=True, exist_ok=True)
+    table = out_folder / f"triage_queue_{session}.csv"
+    with table.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=QUEUE_COLUMNS, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(queue)
+    sections = list(criteria["queue"]["sections"]) + ["NOT_QUEUED"]
+    counts = {s: sum(1 for r in queue if r["queue_section"] == s) for s in sections}
+    batches: dict[str, list[dict]] = {}
+    for row in queue:
+        if row["queue_batch"]:
+            batches.setdefault(row["queue_batch"], []).append(row)
+    reasons: dict[str, int] = {}
+    for row in queue:
+        if row["queue_section"] == "NOT_QUEUED":
+            key = row["ta_state"] if "ceiling" not in row["queue_reason"] else "over the ceiling"
+            reasons[key] = reasons.get(key, 0) + 1
+    inventory = str(facts.get("inventory_state") or "")
+    lines = [f"# Triage queue, session {session}", "",
+             f"{VERSION}, written {datetime.now().strftime('%Y-%m-%d %H:%M')} local. Run {facts.get('run_id')}, Lab revision {str(facts.get('lab_revision'))[:8]}. "
+             f"{len(queue)} assessed names.", "",
+             "**What this is.** The chat triage list, filled from the triage assessment's own order (state, net return at the first target, entry "
+             "closeness, board money, Lab rank). The queue adds no order and no score. No name is removed: a name that is not queued stays in the "
+             "table with its reason and can still be triaged from the Lab basket or with the any-ticker prompt. It changes no Lab verdict, rank, side or "
+             "contract and is not permission to enter. Quotes are saved, not live.", "",
+             "## Sections", "", ", ".join(f"{s} {counts[s]}" for s in sections), "",
+             f"- **TRADEABLE:** every name the assessment finds tradeable, whatever its Lab rank. Full triage.",
+             f"- **WAITING:** names waiting for a trigger, in the assessment's order, until the queue holds {criteria['queue']['max_names']} names. "
+             "Trigger watch: the entry criterion, the level, what cancels it and the contract to price when it fires. No live contract quote.",
+             "- **NOT_QUEUED:** " + (", ".join(f"{k} {v}" for k, v in sorted(reasons.items())) or "none") + ".", ""]
+    if inventory != "PUBLISHED":
+        lines += ["**Quote inventory NOT_PUBLISHED for this run (inventory NOT_PUBLISHED).** Only the Lab's saved contract was assessed. A name "
+                  "listed as having no liquid contract means the Lab's saved contract is not liquid: alternatives were not checked. Expect fewer "
+                  "tradeable names than a run with the inventory.", ""]
+    no_liquid = [r for r in queue if r["ta_state"] == "NO_LIQUID_CONTRACT" and r["queue_section"] == "NOT_QUEUED"]
+    open_cases = [r for r in no_liquid if "not established" in r["queue_reason"] and r.get("ta_inventory_scope") in NOT_ESTABLISHED]
+    if open_cases:
+        lines += [f"**No liquid contract is not established for {len(open_cases)} of the {len(no_liquid)} names listed with none.** The quote inventory "
+                  "did not observe all their alternatives (no source record, a side not recorded, or a truncated side). They are not queued, and "
+                  "are worth a look by hand: " + " ".join(r["ticker"] for r in open_cases) + ".", ""]
+    lines += ["## Batches", "", "| Queue batch | Section | Triage | Names | Tickers |", "|---|---|---|---|---|"]
+    for number, members in sorted(batches.items(), key=lambda kv: int(kv[0])):
+        lines.append(f"| {number} | {members[0]['queue_section']} | {members[0]['queue_triage']} | {len(members)} | {' '.join(m['ticker'] for m in members)} |")
+    lines += ["", "Packs and the prefill for a queue batch: `avs_day.ps1 packs -Queue N`. The Lab batches stay available: `avs_day.ps1 packs -Batch N`.", ""]
+    page = out_folder / f"triage_queue_{session}.md"
+    page.write_text("\n".join(lines), encoding="utf-8")
+    return table, page
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--session", help="session date YYYY-MM-DD (default: today_context.json)")
@@ -395,6 +547,13 @@ def main(argv=None) -> int:
     for row in rows:
         counts[row["ta_state"]] = counts.get(row["ta_state"], 0) + 1
     print(f"{VERSION}: {len(rows)} names {counts}; inventory {facts['inventory_state']} -> {page}")
+    criteria = load_criteria()
+    queue = build_queue(rows, criteria)
+    _, queue_page = write_queue(queue, Path(args.out_folder) if args.out_folder else folder, session, facts, criteria)
+    sections: dict[str, int] = {}
+    for item in queue:
+        sections[item["queue_section"]] = sections.get(item["queue_section"], 0) + 1
+    print(f"{VERSION}: triage queue {sections}; {len({i['queue_batch'] for i in queue if i['queue_batch']})} batches -> {queue_page}")
     return 0
 
 

@@ -386,6 +386,46 @@ def archive_previous(folder: Path, old_revision: str, same_revision: bool = Fals
     return target
 
 
+WATCHLIST_UNVERIFIED = "EXCLUDED_UNVERIFIED_COMPARISON"
+
+
+def watchlist_summary(rows: list[dict], published: set) -> dict:
+    """Counts of the Lab's research watchlist on the hand-off rows (ACK 25 Nov 2026, design W3). The Lab owns the watchlist:
+    this counts the copied convexity_ fields and re-screens nothing. A publication without them is NOT_PUBLISHED."""
+    if "convexity_research_candidate" not in published:
+        return {"state": "NOT_PUBLISHED"}
+    members = [r for r in rows if r.get("convexity_research_candidate") == "True"]
+    reasons = "convexity_screen_status" in published
+    out = {"state": "PUBLISHED" if reasons else "REASONS_NOT_PUBLISHED", "members": len(members),
+           "members_by_group": dict(sorted(Counter(r.get("convexity_watchlist_group") or "(blank)" for r in members).items())),
+           "payoff_unconfirmed": sum(1 for r in rows if r.get("convexity_screen_status") == WATCHLIST_UNVERIFIED) if reasons else "NOT_PUBLISHED"}
+    if reasons:
+        out["by_screen_status"] = dict(sorted(Counter(r.get("convexity_screen_status") or "(blank)" for r in rows).items()))
+    return out
+
+
+def watchlist_markdown(summary: dict, rows: list[dict]) -> list[str]:
+    if summary["state"] == "NOT_PUBLISHED":
+        return ["Lab research watchlist: NOT_PUBLISHED (this Lab publication predates it; no name is read as not a member).", ""]
+    md = ["## Lab research watchlist", "",
+          "The Lab's payoff-shape screen on saved quotes, copied as published. Research preparation only, not entry permission. "
+          "A label: it changes no order, batch, verdict or contract. Restrictions are the Lab's research warnings, not gates.", "",
+          f"- Members: {summary['members']} (" + ", ".join(f"{k} {v}" for k, v in summary["members_by_group"].items()) + ")",
+          f"- Payoff unconfirmed (the Lab could not reproduce its saved payoff figure; not members): {summary['payoff_unconfirmed']}"]
+    if "by_screen_status" in summary:
+        md.append("- Every row by the Lab's screening status: " + ", ".join(f"{k} {v}" for k, v in summary["by_screen_status"].items()))
+    md += ["", "| Member | Group | Batch | Restrictions |", "|---|---|---|---|"]
+    for r in rows:
+        if r.get("convexity_research_candidate") == "True":
+            try:
+                codes = "; ".join(str(c) for c in json.loads(r.get("convexity_restrictions_json") or "")) or "NONE_RECORDED"
+            except ValueError:
+                codes = "UNREADABLE"
+            md.append(f"| {r['ticker']} | {r.get('convexity_watchlist_group', '')} | {r['lb_batch']} | {codes} |")
+    md += ["", "The watchlist sheet for all members and the unconfirmed names: `avs_day.ps1 watchlist`.", ""]
+    return md
+
+
 def write_markdown(folder: Path, receipt: dict, rows: list[dict], settings: dict) -> None:
     c = receipt["counts"]
     md = [f"# Lab hand-off, session {receipt['session']}", "",
@@ -418,6 +458,7 @@ def write_markdown(folder: Path, receipt: dict, rows: list[dict], settings: dict
                   f"{r.get('trade_lane_setup', '').replace('|', ' / ')} | {r.get('anticipated_level', '')} | {r.get('anticipated_level_q50', '')} | "
                   f"{r.get('contract_symbol', '')} | {r.get('contract_ask', '')} | {r['lb_window_flag']} | {r['lb_saved_gate']} | "
                   f"{r['lb_stock_tier']} | {r['lb_group']} {r['lb_group_role']} |")
+    md += ["", *watchlist_markdown(receipt.get("watchlist") or {"state": "NOT_PUBLISHED"}, rows)]
     md += ["", "## Packs", "", "One command file per batch in `pack_commands\\`. Or: `avs_day.ps1 packs -Batch N`.", ""]
     if receipt["lab_fields_missing"]:
         md += ["## Lab fields this build wanted and the manifest does not publish", "", ", ".join(receipt["lab_fields_missing"]), ""]
@@ -571,7 +612,7 @@ def main(argv=None) -> int:
                        "excluded_by_verdict": dict(sorted(excluded.items())), "excluded_by_window_filter": dropped_window,
                        "batches": len(batches), "focus_rows": sum(1 for o in out_rows if o["lb_focus"])},
             "focus_not_on_handoff": focus_not_on_handoff,
-            "flags": flags, "legacy_compare": compare_state,
+            "flags": flags, "watchlist": watchlist_summary(out_rows, published), "legacy_compare": compare_state,
             "legacy_compare_counts": dict(Counter(r["differs"] for r in compare)) if compare else {},
             "revision_history": history,
         }

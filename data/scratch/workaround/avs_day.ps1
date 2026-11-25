@@ -13,6 +13,10 @@ Steps
               re-apply the premium cap if it changed, refresh the comparison
     strategy  score every hand-off thesis on S1-S6 (strategy_layer.py): strategy_layer_<session>.csv/.md in the hand-off folder
               (the evening step runs it automatically; run it again after a cap change or a re-pick)
+    watchlist the Lab's research watchlist as one sheet: <hand-off>\watchlist\watchlist_prefill_<session>.csv (every member in the Lab's groups, then the
+              names whose payoff the Lab could not reproduce). Research preparation only; no name moves; packs on request
+    packs -Queue N   packs and the triage prefill for batch N of the triage queue (triage_queue_<session>.csv: the code assessment's order,
+              tradeable names first, then the names waiting for a trigger; ACK 25 Nov 2026). The Lab batches still work with -Batch N
     packs     build ticker packs: batch 1 of today's hand-off (-Batch 2 for batch 2, or -Tickers IGV NAT ...). One folder per session
               (data\scratch\ticker_packs\<session>); each pack opens with the Lab card; refused if the Lab publication is not COMPLETE
     board     rebuild the macro board (e.g. after CPI) and refresh today_context: re-tag money before more deep dives
@@ -32,9 +36,10 @@ Options
 Every step ends by rewriting today_context.json, which the chat prompts read instead of placeholders.
 #>
 param(
-    [Parameter(Position = 0)][ValidateSet('status', 'evening', 'preopen', 'strategy', 'packs', 'board', 'checktriage', 'preclose', 'eod', 'guard', 'selection')][string]$Step = 'status',
+    [Parameter(Position = 0)][ValidateSet('status', 'evening', 'preopen', 'strategy', 'packs', 'board', 'checktriage', 'preclose', 'eod', 'guard', 'selection', 'watchlist')][string]$Step = 'status',
     [double]$Cap = 0,
     [int]$Batch = 1,
+    [int]$Queue = 0,
     [string[]]$Tickers,
     [switch]$LegacyHandoff,
     [switch]$LabHandoff,
@@ -74,6 +79,40 @@ function Invoke-MacroContext($c) {
     if (-not (Test-Path (Join-Path $c.handoff 'handoff.csv'))) { "No hand-off for $($c.session) yet: macro context not built"; return }
     & $Py -m macro_board.triage_context --handoff $c.handoff
     if ($LASTEXITCODE -ne 0) { "Macro context not written (exit $LASTEXITCODE): read the NOT WRITTEN line above; until it is, the triage has no board context for its macro columns" }
+}
+
+function Invoke-MacroLive($c) {
+    # ACK 25 Nov 2026: "the in-flight and new tickers should always point to the latest macro". After a board build:
+    # the live macro file for every name in play, the prefills' macro columns re-stamped (no pack rebuilt), and the
+    # ticket-ready list for the cards in flight. Labels only: no rank, order, side or contract changes.
+    if (-not $UseLab) { return }
+    & $Py "$W\macro_live.py"
+    if ($LASTEXITCODE -ne 0) { "Live macro file not written (exit $LASTEXITCODE): read the NOT WRITTEN line above; tickets will say NOT_BUILT" }
+    if (Test-Path (Join-Path $c.handoff 'handoff.csv')) {
+        & $Py "$W\triage_from_lab.py" --restamp-macro --session $c.session
+        if ($LASTEXITCODE -ne 0) { "Prefill macro columns not re-stamped (exit $LASTEXITCODE)" }
+    }
+    & $Py "$W\ticket_ready.py" --no-context
+    if ($LASTEXITCODE -ne 0) { "Ticket ready list not rebuilt (exit $LASTEXITCODE)" }
+}
+
+function Get-MacroBehind {
+    # Which macro copies are older than the newest board build (macro_live.py --status; reads files only).
+    try { return (& $Py "$W\macro_live.py" --status | Out-String | ConvertFrom-Json) } catch { return $null }
+}
+
+function Show-MacroBehind($c) {
+    if (@($c.macro_behind).Count) { "MACRO BEHIND the newest board build ($($c.macro_board_built)): $(@($c.macro_behind) -join '; '). Run avs_day.ps1 board" }
+    # AVS-ARCH-LB-001 L15 (ACK 25 Nov 2026): a build on a later day than the close its sector numbers describe says so
+    if ($c.macro_sector_numbers -and $c.macro_sector_numbers_day_old -ne $false) { "MACRO SECTOR NUMBERS: $($c.macro_sector_numbers)" }
+}
+
+function Invoke-Walls($c) {
+    # AVS-ARCH-LB-001 L16 (ACK 25 Nov 2026): the Lab's call and put wall per hand-off name, copied out of the hand-off
+    # evidence into walls_<session>.csv. Files only: no broker, no provider. A label for the deep dive.
+    if (-not (Test-Path (Join-Path $c.handoff 'handoff.csv'))) { return }
+    & $Py "$W\walls.py" --session $c.session --folder $c.handoff
+    if ($LASTEXITCODE -ne 0) { "Walls sheet not written (exit $LASTEXITCODE): deep dives read the walls from the live chain only" }
 }
 
 function Get-LedgerDates {
@@ -145,7 +184,9 @@ function Get-Context {
     $pre = Get-ChildItem (Join-Path $W 'preclose') -Filter "preclose_${session}_*.md" -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -Last 1
     $preprev = Get-ChildItem (Join-Path $W 'preclose') -Filter "preclose_${prev}_*.md" -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -Last 1
     $cmp = Get-ChildItem $split -Filter 'compare_vs_*.md' -ErrorAction SilentlyContinue | Select-Object -Last 1
-    $triage = Get-ChildItem $split -Filter 'batch*_triage_*.csv' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name
+    # batch = a Lab batch, queue = a triage-queue batch (ACK 25 Nov 2026)
+    $triage = @(Get-ChildItem $split -Filter 'batch*_triage_*.csv' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name) +
+              @(Get-ChildItem $split -Filter 'queue*_triage_*.csv' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name)
     # packs_ready: computed per batch (B7). A batch is ready when the pack folder holds a pack for every name of the batch.
     # packs_ready (the scheduled triage's gate) stays the batch-1 answer; packs_ready_batches lists every ready batch.
     $packsReady = $false; $packsMissing = @(); $readyBatches = @(); $batchNames = @{}   # batch number -> tickers
@@ -168,7 +209,20 @@ function Get-Context {
         }
         $packsReady = $readyBatches -contains 1
     } elseif ($batchNames.ContainsKey(1)) { $packsMissing = @($batchNames[1]) }
+    # The same answer for the triage queue's batches (ACK 25 Nov 2026): queue batches are cut from the assessment order, not Lab rank,
+    # so the Lab-batch answer above says nothing about them. Read from triage_queue_<session>.csv; null = no queue written.
+    $queueCsv = Join-Path $split "triage_queue_$session.csv"
+    $queueReady = $null; $queueMissing = $null
+    if (Test-Path $queueCsv) {
+        $queueReady = @(); $queueMissing = [ordered]@{}
+        $usable = $packs -and ($sessionPacks -or $packs.Name -gt $run.Name)
+        foreach ($g in (Import-Csv $queueCsv | Where-Object { $_.queue_batch -match '^\d+$' } | Group-Object queue_batch | Sort-Object { [int]$_.Name })) {
+            $miss = @($g.Group | ForEach-Object { $_.ticker.ToUpper() } | Where-Object { -not ($usable -and (Test-Path (Join-Path $packs.FullName "$($_)_pack.zip"))) })
+            if ($miss.Count -eq 0) { $queueReady += [int]$g.Name } else { $queueMissing["q$($g.Name) $($g.Group[0].queue_section)"] = $miss.Count }
+        }
+    }
     $guard = Get-ChildItem (Join-Path $W 'mining') -Filter 'guard_rerun_*.csv' -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -Last 1
+    $macroStatus = Get-MacroBehind
     $chk = Join-Path $split "check_triage_$session.md"
     $chkVerdict = if (Test-Path $chk) { ((Get-Content $chk -TotalCount 1) -split ': ')[-1] } else { $null }
     [ordered]@{
@@ -191,15 +245,26 @@ function Get-Context {
         comparison          = $(if ($cmp) { Join-Path $split $cmp.Name } else { $null })
         morning_folder      = $(if (Test-Path $morning) { $morning } else { $null })
         packs_folder        = $(if ($packs) { "data\scratch\ticker_packs\$($packs.Name)" } else { $null })
-        packs_ready         = $packsReady                                         # batch 1 (the scheduled triage's gate)
-        packs_ready_batches = @($readyBatches)                                    # every batch whose names all have a pack
-        packs_missing       = @($packsMissing)                                    # batch 1 names without a pack
+        packs_ready         = $packsReady                                         # Lab batch 1 (the scheduled triage's gate)
+        packs_ready_batches = @($readyBatches)                                    # every Lab batch whose names all have a pack
+        packs_missing       = @($packsMissing)                                    # Lab batch 1 names without a pack
+        packs_ready_queue_batches = $(if ($null -ne $queueReady) { ,@($queueReady) } else { $null })   # every triage-queue batch whose names all have a pack; null = no queue written
+        packs_missing_queue = $(if ($null -ne $queueMissing) { @($queueMissing.GetEnumerator() | ForEach-Object { "$($_.Key): $($_.Value) without a pack" }) } else { $null })   # queue batches not ready, with their section
         triage_check        = $chkVerdict
         macro_board_built   = $boardBuilt
         macro_context       = $(if (Test-Path $mcCsv) { $mcCsv } else { $null })      # board macro context per hand-off name (by ledger_id)
         macro_context_built = $mcBuilt                                            # the board build it was joined from
         macro_context_note  = $mcNote                                             # MATCH / OLDER_BUILD / NEWER_BUILD against the session
         macro_context_current = $(if ($mcBuilt -and $boardBuilt) { $mcBuilt -eq $boardBuilt } else { $null })   # False = board rebuilt since: avs_day.ps1 board
+        macro_live          = $(if (Test-Path (Join-Path $W 'macro_live.csv')) { "$W\macro_live.csv" } else { $null })   # the newest board reading for every hand-off name and every card in flight, by ticker and side (ACK 25 Nov 2026)
+        macro_live_built    = $(if ($macroStatus) { $macroStatus.readers.'live macro file' } else { $null })   # the board build the live file carries
+        macro_inputs_written_utc = $(if ($macroStatus) { $macroStatus.macro_inputs_written_utc } else { $null })   # when the macro packet file was last written
+        macro_behind        = $(if ($macroStatus) { ,@($macroStatus.behind) } else { $null })   # copies older than the newest board build; empty = everything points to the latest macro
+        macro_sector_numbers = $(if ($macroStatus -and $macroStatus.sector_numbers) { $macroStatus.sector_numbers.line } else { $null })   # L15: which close the board's sector numbers describe
+        macro_sector_numbers_day_old = $(if ($macroStatus -and $macroStatus.sector_numbers) { $macroStatus.sector_numbers.day_old } else { $null })   # true = built on a later day than the close described
+        walls               = $(if (Test-Path (Join-Path $split "walls_$session.csv")) { Join-Path $split "walls_$session.csv" } else { $null })   # L16: the Lab's call and put wall per hand-off name; null = not built
+        triage_exits        = $(if (Test-Path (Join-Path $split "triage_exits_$session.csv")) { Join-Path $split "triage_exits_$session.csv" } else { $null })   # L4: names a deep dive ended INVALID
+        board_rows_sweep    = $(if (Test-Path (Join-Path $split "board_rows_sweep_$session.json")) { Join-Path $split "board_rows_sweep_$session.json" } else { $null })   # L11: board rows from every lab_* folder
         deep_dive_prompts   = $(if (Test-Path $prompts) { $prompts } else { $null })   # null = B3 has not saved it yet
         # ACK's manual selection from the Lab basket (selection_receive.py): newest receipt, prefill and completed triage, or null
         triage_assessment   = $(if (Test-Path (Join-Path $split "triage_assessment_$session.md")) { Join-Path $split "triage_assessment_$session.md" } else { $null })   # Lane B's assessment of every ready and waiting name
@@ -207,6 +272,9 @@ function Get-Context {
         triage_prefills     = @(Get-ChildItem $split -Filter "triage_prefill_b*_$session.csv" -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object { $_.Name })
         manual_selection_receipt = $(($x = Get-ChildItem (Join-Path $split 'selection') -Filter 'selection_receipt_v*.json' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1); if ($x) { $x.FullName } else { $null })
         manual_selection_prefill = $(($x = Get-ChildItem (Join-Path $split 'selection') -Filter "selection_v*_triage_prefill_$session*.csv" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1); if ($x) { $x.FullName } else { $null })
+        triage_queue        = $(if (Test-Path (Join-Path $split "triage_queue_$session.md")) { Join-Path $split "triage_queue_$session.md" } else { $null })   # the chat triage list: the assessment's order cut into sections (ACK 25 Nov 2026)
+        triage_queue_prefills = @(Get-ChildItem $split -Filter "triage_prefill_q*_$session.csv" -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object { $_.Name })   # queue batches whose prefill is written
+        watchlist_prefill   = $(if (Test-Path (Join-Path $split "watchlist\watchlist_prefill_$session.csv")) { Join-Path $split "watchlist\watchlist_prefill_$session.csv" } else { $null })   # the Lab research watchlist sheet (members, then payoff unconfirmed); research preparation only (ACK 25 Nov 2026)
         manual_selection_triage  = $(($x = Get-ChildItem (Join-Path $split 'selection') -Filter "selection_v*_triage_$session.csv" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1); if ($x) { $x.FullName } else { $null })
         strategy_layer      = $(if (Test-Path $strat) { $strat } else { $null })       # null = avs_day.ps1 strategy has not run
         cards               = $(if (Test-Path $cards) { $cards } else { $null })
@@ -233,6 +301,12 @@ function Write-Context {
     return $c
 }
 
+function Show-QueuePacks($c) {
+    # Pack readiness for the triage queue's batches (ACK 25 Nov 2026)
+    "Packs ready for triage queue batches: $(if (@($c.packs_ready_queue_batches).Count) { @($c.packs_ready_queue_batches) -join ', ' } else { 'none' })"
+    if (@($c.packs_missing_queue).Count) { "Queue batches without all their packs: $(@($c.packs_missing_queue) -join '; ')" }
+}
+
 function Invoke-Strategy($folder) {
     if (Test-Path (Join-Path $folder 'handoff.csv')) {
         & $Py "$W\strategy_layer.py" --folder $folder
@@ -257,7 +331,9 @@ switch ($Step) {
 
     'status' {
         $c = Write-Context
-        if (-not $c.packs_ready) { "Packs not ready for the scheduled triage (missing: $($c.packs_missing -join ' ')): run avs_day.ps1 packs" }
+        if (-not $c.packs_ready) { "Packs not ready for Lab batch 1, which the scheduled triage reads (missing: $($c.packs_missing -join ' ')): run avs_day.ps1 packs" }
+        if ($null -ne $c.packs_ready_queue_batches) { Show-QueuePacks $c }
+        Show-MacroBehind $c
         if ($c.split_triage_files.Count -and -not $c.triage_check) { 'Triage written but not checked: run avs_day.ps1 checktriage before the deep dives' }
         if ($c.split_triage_files.Count -and -not $c.deep_dive_prompts) { 'WARNING: triage exists but deep_dive_prompts_<session>.md is missing: B3 must save it' }
         if ($c.macro_board_built -like '*file time*') { 'Note: board build time read from the file time (BOARD.built_at_utc not found)' }
@@ -286,8 +362,12 @@ switch ($Step) {
             "== Board macro context for the hand-off names"
             Invoke-MacroContext (Get-Context)
             # Lane B triage assessment (ACK 22 Nov 2026): every ready and waiting Lane-A name, by code, from saved files
-            & $Py "$W\triage_assessment.py"
+            # 25 Nov 2026 (ACK): the session is passed in. The script's default reads today_context.json, which this step rewrites
+            # only at its end, so on 25 Nov it rebuilt the 23 Nov assessment and left the new hand-off without one.
+            & $Py "$W\triage_assessment.py" --session (Get-Context).session
             if ($LASTEXITCODE -ne 0) { "Triage assessment not built (exit $LASTEXITCODE): the prefill will say ta_state NOT_BUILT" }
+            "== Call and put walls for the hand-off names (from the Lab's evidence)"
+            Invoke-Walls (Get-Context)
             "== Trade guard: open forecasts on tonight's price store"
             Invoke-Guard
             $null = Write-Context
@@ -370,6 +450,13 @@ switch ($Step) {
     'packs' {
         $c = Get-Context
         $list = $Tickers
+        if (-not $list -and $Queue -gt 0) {
+            # ACK 25 Nov 2026: a batch of the triage queue (the assessment's order), not a Lab batch. The Lab batches still work with -Batch.
+            $queueFile = Join-Path $c.handoff "triage_queue_$($c.session).csv"
+            if (-not (Test-Path $queueFile)) { "No triage queue for $($c.session): run the evening step (or triage_assessment.py) first"; break }
+            $list = @(Import-Csv $queueFile | Where-Object { $_.queue_batch -eq "$Queue" } | Sort-Object { [int]$_.queue_order } | ForEach-Object { $_.ticker })
+            if (-not $list) { "No queue batch $Queue in $queueFile"; break }
+        }
         if (-not $list) {
             if ($UseLab) {
                 $cmdFile = Join-Path $c.handoff "pack_commands\ticker_pack_command_$Batch.txt"
@@ -392,12 +479,21 @@ switch ($Step) {
         if ($c.macro_context_current) { "Board macro context current (board build $($c.macro_context_built)): $($c.macro_context)" }
         else { Invoke-MacroContext $c }
         # Triage prefill for this batch, now that its packs exist (ATR, levels); it carries the assessment columns
-        if ($UseLab -and -not $Tickers) {
+        if ($UseLab -and -not $Tickers -and $Queue -gt 0) {
+            & $Py "$W\triage_from_lab.py" --queue $Queue
+            if ($LASTEXITCODE -ne 0) { "Triage prefill for queue batch $Queue not built (exit $LASTEXITCODE)" }
+        }
+        elseif ($UseLab -and -not $Tickers) {
             & $Py "$W\triage_from_lab.py" --batches $Batch
             if ($LASTEXITCODE -ne 0) { "Triage prefill for batch $Batch not built (exit $LASTEXITCODE)" }
         }
+        if ($UseLab -and -not $Tickers) {   # the prefills just written carry the current context: record the build they carry
+            & $Py "$W\triage_from_lab.py" --restamp-macro --session $c.session | Out-Null
+        }
         $c = Write-Context
-        "Packs ready for batches: $(if ($c.packs_ready_batches.Count) { $c.packs_ready_batches -join ', ' } else { 'none' })"
+        Show-MacroBehind $c
+        "Packs ready for Lab batches: $(if ($c.packs_ready_batches.Count) { $c.packs_ready_batches -join ', ' } else { 'none' })"
+        if ($null -ne $c.packs_ready_queue_batches) { Show-QueuePacks $c }
     }
 
     'selection' {
@@ -406,6 +502,16 @@ switch ($Step) {
         if ($LASTEXITCODE -ne 0) { "Selection not received (exit $LASTEXITCODE): read the line above. A failed read is not an empty basket." }
         $c = Write-Context
         "Selection prefill: $($c.manual_selection_prefill)"
+    }
+
+    'watchlist' {
+        # ACK 25 Nov 2026: the Lab's research watchlist as its own sheet (members in the Lab's groups, then the names whose payoff
+        # the Lab could not reproduce). A second view: no name moves, no rank or verdict changes, no entry permission. Packs on request.
+        $c = Get-Context
+        & $Py "$W\triage_from_lab.py" --watchlist
+        if ($LASTEXITCODE -ne 0) { "Watchlist sheet not built (exit $LASTEXITCODE): read the line above" }
+        $c = Write-Context
+        if ($c.watchlist_prefill) { "Watchlist sheet: $($c.watchlist_prefill)  (packs lines: watchlist_tickers_$($c.session).txt beside it; triage with the TRIAGE WATCHLIST prompt)" }
     }
 
     'guard' {
@@ -417,7 +523,9 @@ switch ($Step) {
     'board' {
         & (Join-Path $Root 'Run-MacroBoard.ps1')
         Invoke-MacroContext (Get-Context)
+        Invoke-MacroLive (Get-Context)
         $c = Write-Context
+        Show-MacroBehind $c
         $changed = $null
         $mcJson = Join-Path $c.handoff "triage_macro_context_$($c.session).json"
         if ($c.macro_context_current -and (Test-Path $mcJson)) { try { $changed = (Get-Content $mcJson -Raw | ConvertFrom-Json).changed_money_tag } catch { } }

@@ -245,3 +245,178 @@ def test_the_canonical_target_roles_are_used_before_the_old_fields(tmp_path):
     assert by["AAA"]["first_target"] == "106" and by["AAA"]["ta_state"] == "TRADEABLE_WITHIN_20" and by["AAA"]["target_basis"] == "evening_target_roles_v1"
     assert by["BBB"]["ta_state"] == "ASSESSMENT_INCOMPLETE" and by["BBB"]["first_target"] == ""          # the -1 sentinel is never priced
     assert facts["inventory_state"] == "NOT_PUBLISHED"
+
+
+# ---------------------------------------------------------------- the triage queue (ACK 25 Nov 2026)
+# Enhancements\LANEB_TRIAGE_QUEUE_DESIGN_20261125.md Q1-Q3, Q5. The chat triage is filled from the assessment's order, not from
+# the first 120 names by Lab rank. The queue is ta_order cut into sections: it adds no order and removes no name.
+
+QUEUE = {"sections": {"TRADEABLE": ["TRADEABLE_WITHIN_20", "TRADEABLE_LONGER"], "WAITING": ["WAITING_FOR_TRIGGER"]},
+         "triage": {"TRADEABLE": "FULL", "WAITING": "TRIGGER_WATCH"}, "max_names": 180, "batch_size": 30}
+
+
+def assessed(ticker, state, order, **over):
+    row = {"ticker": ticker, "side": "CALL", "ledger_id": f"2026-11-25_{ticker}_CALL", "ta_state": state, "ta_order": str(order),
+           "ta_notes": "", "ta_contract": "", "ta_first_target_return_pct": "", "ta_entry": "", "lab_rank": "500", "lab_batch": "17",
+           "ta_inventory": "PUBLISHED", "ta_liquid_contracts": "0"}
+    row.update(over)
+    return row
+
+
+def queue_of(rows, **settings):
+    return ta.build_queue(rows, dict(CRITERIA, queue=dict(QUEUE, **settings)))
+
+
+def test_every_tradeable_name_is_queued_whatever_its_lab_rank_or_lab_batch():
+    q = queue_of([assessed("FAR", "TRADEABLE_WITHIN_20", 1, lab_rank="2400", lab_batch="80"), assessed("LONG", "TRADEABLE_LONGER", 2)])
+    assert [(r["ticker"], r["queue_section"], r["queue_batch"]) for r in q] == [("FAR", "TRADEABLE", "1"), ("LONG", "TRADEABLE", "1")]
+    assert q[0]["lab_rank"] == "2400" and q[0]["lab_batch"] == "80"                       # where the Lab put it stays on the row
+
+
+def test_a_name_with_no_liquid_contract_is_not_queued_stays_in_the_file_and_says_why():
+    q = queue_of([assessed("GOOD", "TRADEABLE_WITHIN_20", 1), assessed("THIN", "NO_LIQUID_CONTRACT", 2),
+                  assessed("HALF", "ASSESSMENT_INCOMPLETE", 3), assessed("SHUT", "THESIS_CLOSED", 4)])
+    by = {r["ticker"]: r for r in q}
+    assert len(q) == 4                                                                   # nothing is removed
+    for ticker in ("THIN", "HALF", "SHUT"):
+        assert by[ticker]["queue_section"] == "NOT_QUEUED" and by[ticker]["queue_batch"] == "" and by[ticker]["queue_order"] == ""
+    assert "no liquid contract" in by["THIN"]["queue_reason"] and "closed" in by["SHUT"]["queue_reason"]
+    assert "incomplete" in by["HALF"]["queue_reason"]
+
+
+def test_the_queue_order_is_the_assessments_order_and_adds_none_of_its_own():
+    rows = [assessed("W2", "WAITING_FOR_TRIGGER", 5), assessed("T2", "TRADEABLE_LONGER", 3), assessed("T1", "TRADEABLE_WITHIN_20", 1),
+            assessed("W1", "WAITING_FOR_TRIGGER", 4), assessed("X", "NO_LIQUID_CONTRACT", 6)]
+    q = queue_of(rows)
+    queued = [r for r in q if r["queue_section"] != "NOT_QUEUED"]
+    assert [r["ticker"] for r in queued] == ["T1", "T2", "W1", "W2"] and [r["queue_order"] for r in queued] == ["1", "2", "3", "4"]
+    assert [r["ta_order"] for r in q] == ["1", "3", "4", "5", "6"]                         # the file is in the assessment's order throughout
+
+
+def test_a_waiting_name_is_queued_as_a_trigger_watch_and_is_not_asked_for_a_live_quote():
+    q = queue_of([assessed("T1", "TRADEABLE_WITHIN_20", 1), assessed("W1", "WAITING_FOR_TRIGGER", 2)])
+    by = {r["ticker"]: r for r in q}
+    assert by["T1"]["queue_triage"] == "FULL" and by["W1"]["queue_section"] == "WAITING" and by["W1"]["queue_triage"] == "TRIGGER_WATCH"
+    assert "no live contract quote" in by["W1"]["queue_reason"]
+
+
+def test_batches_are_cut_inside_a_section_so_a_chat_never_mixes_the_two_kinds_of_triage():
+    rows = [assessed(f"T{i}", "TRADEABLE_WITHIN_20", i) for i in range(1, 4)] + [assessed(f"W{i}", "WAITING_FOR_TRIGGER", 10 + i) for i in range(1, 4)]
+    q = queue_of(rows, batch_size=2)
+    assert [(r["ticker"], r["queue_batch"]) for r in q] == [("T1", "1"), ("T2", "1"), ("T3", "2"), ("W1", "3"), ("W2", "3"), ("W3", "4")]
+
+
+def test_the_ceiling_limits_the_waiting_section_only_and_never_drops_a_tradeable_name():
+    rows = [assessed(f"T{i}", "TRADEABLE_WITHIN_20", i) for i in range(1, 6)] + [assessed(f"W{i}", "WAITING_FOR_TRIGGER", 10 + i) for i in range(1, 6)]
+    q = queue_of(rows, max_names=3)
+    by = {r["ticker"]: r for r in q}
+    assert all(by[f"T{i}"]["queue_section"] == "TRADEABLE" for i in range(1, 6))             # five tradeable names, ceiling three: all five stay
+    assert all(by[f"W{i}"]["queue_section"] == "NOT_QUEUED" and "ceiling" in by[f"W{i}"]["queue_reason"] for i in range(1, 6))
+    q = queue_of(rows, max_names=7)
+    assert [r["ticker"] for r in q if r["queue_section"] == "WAITING"] == ["W1", "W2"]      # the first waiting names in the assessment's order
+
+
+def test_without_the_quote_inventory_the_queue_says_alternatives_were_not_checked(tmp_path):
+    rows = [assessed("GOOD", "TRADEABLE_WITHIN_20", 1, ta_inventory="NOT_PUBLISHED"), assessed("THIN", "NO_LIQUID_CONTRACT", 2, ta_inventory="NOT_PUBLISHED")]
+    q = queue_of(rows)
+    assert "alternatives were not checked" in {r["ticker"]: r for r in q}["THIN"]["queue_reason"]
+    table, page = ta.write_queue(q, tmp_path, "2026-11-25", {"inventory_state": "NOT_PUBLISHED", "run_id": "R1", "lab_revision": "rev"},
+                                 dict(CRITERIA, queue=QUEUE))
+    text = page.read_text(encoding="utf-8")
+    assert "inventory NOT_PUBLISHED" in text and "alternatives were not checked" in text
+    assert table.name == "triage_queue_2026-11-25.csv" and list(csv.DictReader(table.open(encoding="utf-8")))[0]["ticker"] == "GOOD"
+
+
+def test_the_queue_page_counts_each_section_and_says_no_name_is_removed(tmp_path):
+    q = queue_of([assessed("T1", "TRADEABLE_WITHIN_20", 1), assessed("W1", "WAITING_FOR_TRIGGER", 2), assessed("X", "NO_LIQUID_CONTRACT", 3)])
+    _, page = ta.write_queue(q, tmp_path, "2026-11-25", {"inventory_state": "PUBLISHED", "run_id": "R1", "lab_revision": "rev"}, dict(CRITERIA, queue=QUEUE))
+    text = page.read_text(encoding="utf-8")
+    assert "TRADEABLE 1" in text and "WAITING 1" in text and "NOT_QUEUED 1" in text
+    assert "No name is removed" in text and "not permission to enter" in text
+
+
+def test_the_queue_settings_live_in_the_criteria_file():
+    assert CRITERIA["queue"]["max_names"] == 180 and CRITERIA["queue"]["batch_size"] == 30
+    assert CRITERIA["queue"]["sections"]["TRADEABLE"] == ["TRADEABLE_WITHIN_20", "TRADEABLE_LONGER"]
+
+
+# ---------------------------------------------------------------- what the quote inventory does and does not cover (ACK 25 Nov 2026)
+# Codex evening_quote_inventory_delivery_contract_v1: a ticker with no source record, or a truncated side, means alternatives
+# were not (all) observed. That is never read as "no liquid contract exists". The state and the order do not change; the row
+# and the queue say what was and was not observed.
+
+def scoped(record="RECORDED", state="AVAILABLE", truncated=False, calls=None):
+    return {"CALL": calls if calls is not None else [], "PUT": [],
+            "scope": {"record": record, "CALL": {"state": state, "truncated": truncated}, "PUT": {"state": "AVAILABLE", "truncated": False}}}
+
+
+ILLIQUID_LAB = {"symbol": "ABC261218C00105000", "bid": 0.0, "ask": 2.1, "iv": 0.40, "open_interest": 0}
+
+
+def test_the_reader_keeps_what_the_inventory_says_about_each_record_and_side(tmp_path):
+    records = [{"ticker": "ABC", "schema": "contract_comparison_inventory_v1",
+                "available_contracts_both_sides": {"CALL": {"state": "AVAILABLE", "truncated": True, "contracts": [normalised(105)]},
+                                                   "PUT": {"state": "AVAILABLE", "truncated": False, "contracts": []}}},
+               {"ticker": "GONE", "schema": "contract_comparison_inventory_v1", "inventory_state": "MISSING_SOURCE_RECORD_NOT_NO_DATA",
+                "available_contracts_both_sides": {"CALL": {"state": "NOT_RECORDED_IN_OPTIONS_SOURCE", "contracts": []},
+                                                   "PUT": {"state": "NOT_RECORDED_IN_OPTIONS_SOURCE", "contracts": []}}}]
+    packed = tmp_path / "contract_comparison_inventory_R1.jsonl.gz"
+    with gzip.open(packed, "wt", encoding="utf-8") as handle:
+        handle.write("\n".join(json.dumps(r) for r in records) + "\n")
+    found, _ = ta.read_inventory(packed, {"ABC", "GONE"})
+    assert found["ABC"]["scope"] == {"record": "RECORDED", "CALL": {"state": "AVAILABLE", "truncated": True}, "PUT": {"state": "AVAILABLE", "truncated": False}}
+    assert found["GONE"]["scope"]["record"] == "MISSING_SOURCE_RECORD_NOT_NO_DATA" and found["GONE"]["CALL"] == []
+    assert [c["symbol"] for c in found["ABC"]["CALL"]] == ["ABC270219C00105000"]          # the quotes are still passed through as published
+
+
+def test_a_name_with_no_source_record_says_alternatives_were_not_observed_not_that_none_exist():
+    row = ta.assess_name(name(contracts=scoped(record="MISSING_SOURCE_RECORD_NOT_NO_DATA", state="NOT_RECORDED_IN_OPTIONS_SOURCE"),
+                              lab_contract=ILLIQUID_LAB), CRITERIA)
+    assert row["ta_state"] == "NO_LIQUID_CONTRACT" and row["ta_inventory_scope"] == "SOURCE_RECORD_MISSING"
+    assert "alternatives were not observed" in row["ta_notes"] and "not the same as none existing" in row["ta_notes"]
+
+
+def test_a_truncated_side_says_not_every_contract_was_recorded():
+    row = ta.assess_name(name(contracts=scoped(truncated=True), lab_contract=ILLIQUID_LAB), CRITERIA)
+    assert row["ta_state"] == "NO_LIQUID_CONTRACT" and row["ta_inventory_scope"] == "SIDE_TRUNCATED"
+    assert "truncated" in row["ta_notes"] and "not every contract was recorded" in row["ta_notes"]
+    good = ta.assess_name(name(contracts=scoped(truncated=True, calls=[quote(100, "270219"), quote(105, "270219")])), CRITERIA)
+    assert good["ta_state"].startswith("TRADEABLE") and good["ta_inventory_scope"] == "SIDE_TRUNCATED"     # still said when a contract was found
+
+
+def test_a_fully_recorded_side_is_labelled_as_recorded_and_no_inventory_as_not_published():
+    full = ta.assess_name(name(contracts=scoped(calls=[quote(100, "270219")])), CRITERIA)
+    assert full["ta_inventory_scope"] == "AS_RECORDED" and "truncated" not in full["ta_notes"]
+    none = ta.assess_name(name(contracts={"CALL": [], "PUT": []}, inventory_state="NOT_PUBLISHED"), CRITERIA)
+    assert none["ta_inventory_scope"] == "NOT_PUBLISHED"
+    absent = ta.assess_name(name(contracts={"CALL": [], "PUT": []}, lab_contract=ILLIQUID_LAB), CRITERIA)      # published, but this ticker is not in the file
+    assert absent["ta_inventory_scope"] == "NOT_IN_INVENTORY" and "alternatives were not observed" in absent["ta_notes"]
+
+
+def test_the_scope_is_a_label_it_never_changes_the_state_the_contract_or_the_order():
+    plain = ta.assess_name(name(contracts={"CALL": [quote(100, "270219"), quote(105, "270219")], "PUT": [],
+                                           "scope": {"record": "RECORDED", "CALL": {"state": "AVAILABLE", "truncated": False}, "PUT": {"state": "AVAILABLE", "truncated": False}}}), CRITERIA)
+    cut = ta.assess_name(name(contracts=scoped(truncated=True, calls=[quote(100, "270219"), quote(105, "270219")])), CRITERIA)
+    for column in ("ta_state", "ta_contract", "ta_first_target_return_pct", "ta_liquid_contracts", "ta_runway"):
+        assert plain[column] == cut[column]
+
+
+def test_the_queue_says_not_observed_or_truncated_instead_of_no_liquid_contract():
+    q = queue_of([assessed("GOOD", "TRADEABLE_WITHIN_20", 1), assessed("GONE", "NO_LIQUID_CONTRACT", 2, ta_inventory_scope="SOURCE_RECORD_MISSING"),
+                  assessed("CUT", "NO_LIQUID_CONTRACT", 3, ta_inventory_scope="SIDE_TRUNCATED"),
+                  assessed("THIN", "NO_LIQUID_CONTRACT", 4, ta_inventory_scope="AS_RECORDED")])
+    by = {r["ticker"]: r for r in q}
+    assert all(by[t]["queue_section"] == "NOT_QUEUED" for t in ("GONE", "CUT", "THIN"))                       # the label changes, the place does not
+    assert "alternatives were not observed" in by["GONE"]["queue_reason"] and "not established" in by["GONE"]["queue_reason"]
+    assert "truncated" in by["CUT"]["queue_reason"] and "not established" in by["CUT"]["queue_reason"]
+    assert by["THIN"]["queue_reason"] == "no liquid contract on the thesis side in the saved quotes"
+    assert by["GONE"]["ta_inventory_scope"] == "SOURCE_RECORD_MISSING"
+
+
+def test_the_queue_page_counts_the_names_whose_no_liquid_contract_is_not_established(tmp_path):
+    q = queue_of([assessed("GONE", "NO_LIQUID_CONTRACT", 1, ta_inventory_scope="SOURCE_RECORD_MISSING"),
+                  assessed("CUT", "NO_LIQUID_CONTRACT", 2, ta_inventory_scope="SIDE_TRUNCATED"),
+                  assessed("THIN", "NO_LIQUID_CONTRACT", 3, ta_inventory_scope="AS_RECORDED")])
+    _, page = ta.write_queue(q, tmp_path, "2026-11-25", {"inventory_state": "PUBLISHED", "run_id": "R1", "lab_revision": "rev"}, dict(CRITERIA, queue=QUEUE))
+    text = page.read_text(encoding="utf-8")
+    assert "not established for 2 of the 3" in text and "GONE" in text and "CUT" in text

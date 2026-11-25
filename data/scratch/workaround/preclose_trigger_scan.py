@@ -105,7 +105,8 @@ def carded(handoff):
     if cards:
         c = pd.read_csv(cards[-1], low_memory=False)
     else:
-        tri = [pd.read_csv(f, low_memory=False) for f in sorted(handoff.glob("batch*_triage_*.csv"))]
+        tri = [pd.read_csv(f, low_memory=False)  # batch = a Lab batch, queue = a triage-queue batch (ACK 25 Nov 2026)
+               for f in sorted(handoff.glob("batch*_triage_*.csv")) + sorted(handoff.glob("queue*_triage_*.csv"))]
         c = pd.concat(tri, ignore_index=True) if tri else pd.DataFrame(columns=["ledger_id"])
     keep = [k for k in ["ledger_id", "decision", "card_side", "contract", "status"] if k in c.columns]
     return c[keep].rename(columns={"decision": "card_decision", "contract": "card_contract", "status": "card_status"})

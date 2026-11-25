@@ -207,7 +207,7 @@ def main(argv=None):
     else:
         ctx = json.loads((WORK / "today_context.json").read_text(encoding="utf-8-sig"))
         folder = Path(ctx.get("handoff") or ctx["split_handoff"])
-    triage_files = sorted(folder.glob("batch*_triage_*.csv"))
+    triage_files = sorted(folder.glob("batch*_triage_*.csv")) + sorted(folder.glob("queue*_triage_*.csv"))  # batch = a Lab batch, queue = a triage-queue batch (ACK 25 Nov 2026)
     # keep_default_na=False: the ticker NAN is a real ticker; blank stays blank
     T = (pd.concat([pd.read_csv(f, dtype=str, keep_default_na=False).assign(triage_file=f.name) for f in triage_files], ignore_index=True)
          if triage_files else pd.DataFrame(columns=["ticker", "ledger_id", "side", "deep_mine_rank", "triage_file"]))
