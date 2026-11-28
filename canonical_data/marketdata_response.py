@@ -80,7 +80,7 @@ def _quote(bid_raw: Any, ask_raw: Any, mid_raw: Any) -> tuple[float | None, floa
         flags.append("CROSSED_QUOTE")
         quality = "INVALID"
     elif bid == 0 and ask is not None and ask > 0:
-        mid = ask / 2.0
+        mid = None                      # IV fix F1 (ACK 28 Nov 2026): no bid, no price; half the ask is not a price
         quality = "ONE_SIDED"
         flags.append("ZERO_BID")
     elif bid is not None and ask is not None and bid > 0 and ask > 0:
@@ -163,6 +163,11 @@ def parse_exact_option_quote(payload: Mapping[str, Any], *, ticker: str, symbol:
     if len(match) != 1:
         raise ValueError(f"exact quote response did not contain exactly one {canonical} row")
     record = match.iloc[0].to_dict()
+    # IV fix F1 (ACK 28 Nov 2026): a missing price is None, never NaN (NaN passes "is not None" and reads as a price).
+    for key in ("bid", "ask", "mid", "spread_pct"):
+        value = record.get(key)
+        if isinstance(value, float) and value != value:
+            record[key] = None
     if record["quote_quality"] == "INVALID":
         raise ValueError("crossed exact option quote is invalid")
     record["executable_now"] = record["quote_quality"] == "TWO_SIDED"

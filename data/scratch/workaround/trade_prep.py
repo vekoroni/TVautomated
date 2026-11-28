@@ -33,6 +33,7 @@ import re
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import card_strategies
 import multiple_matrix
 import trigger_rules
 
@@ -252,6 +253,10 @@ def what_ifs(sheet: dict, name: dict, settings: dict) -> list[dict]:
 def prepare_name(name: dict, settings: dict) -> dict:
     sheet = _prepare_name(name, settings)
     sheet["what_ifs"] = what_ifs(sheet, name, settings)
+    # Two trade plans per card (ACK 28 Nov 2026, D1 and D2): the selected contract and an OTM or ATM alternative.
+    # Display only; this pricing function stays the one owner of the prices.
+    sheet["strategies"] = card_strategies.build_strategies(sheet, name, priced_fn=_priced, tp_settings=settings,
+                                                           matrix_settings=multiple_matrix.load_settings())
     return sheet
 
 
@@ -308,7 +313,9 @@ def _read_csv(path: Path) -> list[dict]:
         return list(csv.DictReader(handle))
 
 
-def _tested_contracts(run_dir: Path, run_id: str, tickers: set[str]) -> dict[str, list[dict]]:
+def _tested_contracts(run_dir: Path, run_id: str, tickers: set[str], ladders: dict | None = None) -> dict[str, list[dict]]:
+    """The tested list per ticker; when `ladders` is given it also receives the saved ladder for both sides
+    (available_contracts_both_sides, with the raw greeks), which the two card strategies read."""
     path = run_dir / "options" / f"contracts_tested_{run_id}.jsonl"
     found: dict[str, list[dict]] = {}
     if not path.exists():
@@ -323,6 +330,9 @@ def _tested_contracts(run_dir: Path, run_id: str, tickers: set[str]) -> dict[str
                 continue
             if str(row.get("ticker", "")).upper() in tickers:
                 found[row["ticker"].upper()] = row.get("contracts_tested") or []
+                if ladders is not None:
+                    both = row.get("available_contracts_both_sides") or {}
+                    ladders[row["ticker"].upper()] = {side: list((both.get(side) or {}).get("contracts") or []) for side in ("CALL", "PUT")}
     return found
 
 
@@ -334,7 +344,14 @@ def build(folder: Path, session: str, count: int, runs_dir: Path, settings: dict
     lab = {str(row.get("ticker", "")).upper(): row for row in _read_csv(folder / "handoff.csv")}
     run_id = str(json.loads((folder / "receipt.json").read_text(encoding="utf-8-sig")).get("run_id") or "")
     run_dir = Path(runs_dir) / run_id
-    tested = _tested_contracts(run_dir, run_id, tickers)
+    ladders: dict[str, dict] = {}
+    tested = _tested_contracts(run_dir, run_id, tickers, ladders)
+    # contradiction reads written beside the hand-off by triage_assessment.py (ACK 28 Nov 2026); keyed by ticker and side
+    reads_file = folder / f"contradiction_reads_{session}.json"
+    reads_by = {}
+    if reads_file.is_file():
+        for entry in (json.loads(reads_file.read_text(encoding="utf-8")).get("names") or {}).values():
+            reads_by[(str(entry.get("ticker") or "").upper(), str(entry.get("side") or "").upper())] = entry.get("reads") or []
     forecast, expressions = {}, {}
     # the forecast runs before Options Intelligence (no IV benchmark yet) and again after it (with the 30-day IV): the
     # later file wins field by field, the earlier one fills what it lacks
@@ -400,6 +417,11 @@ def build(folder: Path, session: str, count: int, runs_dir: Path, settings: dict
             "iv_rank": _number(iv_rows.get(ticker, {}).get("iv_rank")), "iv_percentile": _number(iv_rows.get(ticker, {}).get("iv_percentile")),
             "iv_label": str(iv_rows.get(ticker, {}).get("ivp_label") or ""), "iv_history_state": str(iv_rows.get(ticker, {}).get("iv_history_state") or ""),
             "iv_history_samples": _number(iv_rows.get(ticker, {}).get("iv_history_samples") or iv_rows.get(ticker, {}).get("iv_rank_window_sessions")),
+            # the side's cost as the run measured it (IV fixes F5 and D1, ACK 28 Nov 2026): read as a cost, never a direction
+            **{key: _number(iv_rows.get(ticker, {}).get(key)) for key in ("risk_reversal", "put_25d_iv", "call_25d_iv", "term_ratio",
+                                                                          "iv_direction_pct", "hv_30d", "iv_vs_hv")},
+            **{key: str(iv_rows.get(ticker, {}).get(key) or "") for key in ("skew_label", "term_structure", "iv_direction")},
+            "inventory": ladders.get(ticker, {}), "reads": reads_by.get((ticker, side), []),
             "triage_trigger_text": str(batch.get("trigger") or row.get("execution_condition") or ""),
             **_wall(folder.parents[2] / "ticker_packs", [str(row.get("handoff_folder") or ""), folder.name], ticker, side),
             "sources": {"target": target_source, "half_target": half_source, "stop": stop_source, "trigger": trigger_source, "atr14": atr_source,
@@ -503,9 +525,14 @@ def write_sheet(sheets: list[dict], out_folder: Path, session: str, market: dict
                           "ladder_state": sheet["ladder_state"]})
         lines += ["", "**What if**" + (f" (priced on {sheet['what_if_contract']})" if sheet.get("what_if_contract") else ""), ""]
         lines += [f"- {item['question']} {item['answer']}" for item in sheet.get("what_ifs", [])]
+        lines += card_strategies.markdown(sheet.get("strategies") or {})
         lines.append("")
     md_path = out_folder / f"trade_prep_{session}.md"
     md_path.write_text("\n".join(lines), encoding="utf-8")
+    # the two plans as data, for the deep-dive card's strategies block (ACK 28 Nov 2026, D1 and D2)
+    (out_folder / f"trade_prep_{session}_strategies.json").write_text(
+        json.dumps([{"rank": s["rank"], "ticker": s["ticker"], "side": s["side"], **(s.get("strategies") or {})} for s in sheets],
+                   indent=1, default=str), encoding="utf-8")
     csv_path = out_folder / f"trade_prep_{session}.csv"
     with csv_path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=TABLE_COLUMNS, extrasaction="ignore")

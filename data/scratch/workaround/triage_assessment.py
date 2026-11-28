@@ -51,7 +51,10 @@ TA_COLUMNS = ["ta_order", "ticker", "side", "group", "ta_state", "ta_notes", "th
               "ta_cost_per_contract", "ta_over_cap", "ta_first_target_net_usd", "ta_first_target_return_pct", "ta_first_target_exit_date",
               "ta_full_target_return_pct", "ta_full_target_exit_date", "ta_full_target_basis", "ta_half_move_return_pct", "ta_late_return_pct", "ta_iv_down_return_pct",
               "ta_stall_return_pct", "ta_stop_return_pct", "ta_needs_2x", "ta_needs_5x", "ta_needs_10x", "ta_best_illiquid_contract",
-              "ta_lab_contract", "ta_lab_contract_tier", "ta_lab_contract_runway", "ta_lab_contract_return_pct", "ta_basis"]
+              "ta_lab_contract", "ta_lab_contract_tier", "ta_lab_contract_runway", "ta_lab_contract_return_pct", "ta_basis",
+              "ta_reads", "ta_reads_warn"]
+PRICE_DB = REPO / "data" / "canonical" / "historical_prices.sqlite"
+EARNINGS_CACHE = REPO / "data" / "cache" / "marketdata_earnings"
 
 
 def load_criteria(path: Path | None = None) -> dict:
@@ -328,7 +331,8 @@ def _targets(lab: dict) -> dict:
             "full_target": positive(lab.get("anticipated_level")), "target_basis": "hand-off fields (target roles not published)"}
 
 
-def build(folder: Path, session: str, criteria: dict, *, runs_dir: Path, inventory_file: Path | None = None) -> tuple[list[dict], dict]:
+def build(folder: Path, session: str, criteria: dict, *, runs_dir: Path, inventory_file: Path | None = None,
+          price_db: Path | None = PRICE_DB, earnings_cache: Path = EARNINGS_CACHE) -> tuple[list[dict], dict]:
     """Assess every Lane-A name in the criteria's groups on one hand-off. Returns (ordered rows, facts about the build)."""
     folder = Path(folder)
     receipt = json.loads((folder / "receipt.json").read_text(encoding="utf-8-sig"))
@@ -368,7 +372,35 @@ def build(folder: Path, session: str, criteria: dict, *, runs_dir: Path, invento
         }, criteria))
     facts = {"run_id": run_id, "lab_revision": receipt.get("lab_revision"), "inventory_state": "PUBLISHED" if inventory is not None else "NOT_PUBLISHED",
              "inventory_file": str(inventory_path) if inventory is not None else "", "inventory_schema": inventory_schema, "assessment_published": any(r.get("evening_assessment_route") for r in lab_rows)}
+    _attach_reads(rows, lab_rows, facts, session=session, run_id=run_id, runs_dir=Path(runs_dir), price_db=price_db, earnings_cache=earnings_cache)
     return put_in_order(rows, criteria), facts
+
+
+def _attach_reads(rows: list[dict], lab_rows: list[dict], facts: dict, *, session: str, run_id: str, runs_dir: Path,
+                  price_db: Path | None, earnings_cache: Path) -> None:
+    """Contradiction reads per name (ACK 28 Nov 2026, R-D1): labels only, added after the assessment so they can never move
+    the order, the state or the contract. A missing price store is said on every row, never read as "nothing fired"."""
+    if price_db is None or not Path(price_db).is_file():
+        why = "NOT_BUILT: no price store given" if price_db is None else f"NOT_BUILT: price store not found ({price_db})"
+        for row in rows:
+            row["ta_reads"], row["ta_reads_warn"] = why, ""
+        facts["reads"] = why
+        return
+    import contradiction_reads
+    settings = contradiction_reads.load_settings()
+    by = contradiction_reads.reads_for_handoff_rows(lab_rows, session=session, ranked=contradiction_reads.load_ranked(runs_dir, run_id),
+                                                    price_db=Path(price_db), reports=contradiction_reads.earnings_dates(session, Path(earnings_cache)),
+                                                    settings=settings)
+    counts: dict[str, int] = {}
+    for row in rows:
+        entry = by.get(row.get("ledger_id")) or {}
+        row["ta_reads"] = contradiction_reads.summary(entry) or ("NONE_FIRED" if entry else "NOT_MEASURED: no hand-off row")
+        row["ta_reads_warn"] = " | ".join(contradiction_reads.warn_lines(entry, settings)) if entry else ""
+        for r in entry.get("reads") or []:
+            if r["state"] in ("FIRES", "PARTIAL"):
+                counts[f"{r['id']}={r['state']}"] = counts.get(f"{r['id']}={r['state']}", 0) + 1
+    facts["reads"] = counts
+    facts["reads_by_ledger"] = by
 
 
 def write(rows: list[dict], out_folder: Path, session: str, facts: dict) -> tuple[Path, Path]:
@@ -535,14 +567,22 @@ def main(argv=None) -> int:
     parser.add_argument("--runs-dir", default=str(REPO / "data" / "output" / "runs"))
     parser.add_argument("--inventory", help="both-side quote inventory file (default: the run's own, when it is published)")
     parser.add_argument("--out-folder", help="write here instead of the hand-off folder")
+    parser.add_argument("--price-db", default=str(PRICE_DB), help="canonical price store for the contradiction reads (opened read-only)")
+    parser.add_argument("--earnings-cache", default=str(EARNINGS_CACHE), help="MarketData earnings snapshots, used when the Lab left earnings_inside_hold blank")
     args = parser.parse_args(argv)
     session = args.session or str(json.loads((WORK / "today_context.json").read_text(encoding="utf-8-sig")).get("session") or "")
     folder = Path(args.folder) if args.folder else WORK / "handoff" / f"lab_{session}"
     if not (folder / "handoff.csv").is_file():
         print(f"{VERSION}: no handoff.csv in {folder}: build the hand-off first")
         return 2
-    rows, facts = build(folder, session, load_criteria(), runs_dir=Path(args.runs_dir), inventory_file=Path(args.inventory) if args.inventory else None)
+    rows, facts = build(folder, session, load_criteria(), runs_dir=Path(args.runs_dir), inventory_file=Path(args.inventory) if args.inventory else None,
+                        price_db=Path(args.price_db), earnings_cache=Path(args.earnings_cache))
+    reads_by_ledger = facts.pop("reads_by_ledger", None)
     table, page = write(rows, Path(args.out_folder) if args.out_folder else folder, session, facts)
+    if reads_by_ledger is not None:                     # the reads beside the sheet, for check_triage and trade prep
+        import contradiction_reads
+        contradiction_reads.write_files(reads_by_ledger, Path(args.out_folder) if args.out_folder else folder, session, facts["run_id"])
+    print(f"{VERSION}: contradiction reads {facts.get('reads')}")
     counts: dict[str, int] = {}
     for row in rows:
         counts[row["ta_state"]] = counts.get(row["ta_state"], 0) + 1

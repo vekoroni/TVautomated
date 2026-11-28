@@ -240,7 +240,7 @@ def test_the_canonical_target_roles_are_used_before_the_old_fields(tmp_path):
         writer.writeheader()
         writer.writerows(rows)
     (folder / "receipt.json").write_text(json.dumps({"run_id": "R1", "lab_revision": "rev"}), encoding="utf-8")
-    out, facts = ta.build(folder, "2026-11-23", CRITERIA, runs_dir=tmp_path)
+    out, facts = ta.build(folder, "2026-11-23", CRITERIA, runs_dir=tmp_path, price_db=None)      # isolated: no price store
     by = {r["ticker"]: r for r in out}
     assert by["AAA"]["first_target"] == "106" and by["AAA"]["ta_state"] == "TRADEABLE_WITHIN_20" and by["AAA"]["target_basis"] == "evening_target_roles_v1"
     assert by["BBB"]["ta_state"] == "ASSESSMENT_INCOMPLETE" and by["BBB"]["first_target"] == ""          # the -1 sentinel is never priced
@@ -420,3 +420,45 @@ def test_the_queue_page_counts_the_names_whose_no_liquid_contract_is_not_establi
     _, page = ta.write_queue(q, tmp_path, "2026-11-25", {"inventory_state": "PUBLISHED", "run_id": "R1", "lab_revision": "rev"}, dict(CRITERIA, queue=QUEUE))
     text = page.read_text(encoding="utf-8")
     assert "not established for 2 of the 3" in text and "GONE" in text and "CUT" in text
+
+
+# ---------------------------------------------------------------- contradiction reads (ACK 28 Nov 2026, R-D1)
+# The assessment computes the reads for every name; they are labels only and never change the order, state or contract.
+
+def _pinned_store(path, ticker):
+    import sqlite3
+    from datetime import timedelta
+    con = sqlite3.connect(path)
+    con.execute("create table ohlcv_daily (ticker text, trading_date text, high real, low real, close real, volume real)")
+    day, rows = date(2025, 9, 1), []
+    for i in range(320):
+        rng, vol = (0.003 if i >= 315 else 0.03 * (1.4 if i % 11 == 0 else 1.0)), (20e6 if i == 314 else 1e6 * (1.6 if i % 37 == 0 else 1.0))
+        rows.append((ticker, (day + timedelta(days=i)).isoformat(), 100 * (1 + rng / 2), 100 * (1 - rng / 2), 100.0, vol))
+    con.executemany("insert into ohlcv_daily values (?,?,?,?,?,?)", rows)
+    con.commit(); con.close()
+    return (day + timedelta(days=319)).isoformat()
+
+
+def test_the_reads_are_on_every_row_and_never_change_the_order_state_or_contract(tmp_path):
+    folder = tmp_path / "lab_2026-11-23"
+    folder.mkdir()
+    row = {"ticker": "AAA", "trade_lane": "A", "thesis__readiness": "READY_FOR_HUMAN_REVIEW", "direction": "CALL", "lb_ledger_id": "2026-11-23_AAA_CALL",
+           "lab_rank": "1", "signal_price": "100", "thesis_trigger_level": "99", "anticipated_level_q50": "106", "anticipated_level": "112",
+           "invalidation_price": "96", "anticipated_sessions_q50": "10", "planned_hold_sessions": "30", "contract_calendar_dte_reference_date": "2026-11-20",
+           "valuation_rate_annual": "0.04", "valuation_dividend_yield_annual": "0", "contract_symbol": "AAA270219C00105000", "contract_bid": "2.0",
+           "contract_ask": "2.1", "contract_iv": "0.4", "contract_oi": "500", "earnings_inside_hold": "False"}
+    with (folder / "handoff.csv").open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(row))
+        writer.writeheader()
+        writer.writerow(row)
+    (folder / "receipt.json").write_text(json.dumps({"run_id": "R1", "lab_revision": "rev"}), encoding="utf-8")
+    store = tmp_path / "prices.sqlite"
+    session = _pinned_store(store, "AAA")
+    with_reads, facts = ta.build(folder, session, CRITERIA, runs_dir=tmp_path, price_db=store)
+    without, facts_off = ta.build(folder, session, CRITERIA, runs_dir=tmp_path, price_db=None)
+    a, b = with_reads[0], without[0]
+    assert "R1_PINNED_PRICE=PARTIAL" in a["ta_reads"]                          # the run file has no IV here: two of three
+    assert b["ta_reads"].startswith("NOT_BUILT")
+    for key in ("ta_order", "ta_state", "ta_contract", "ta_first_target_return_pct", "lab_rank"):
+        assert a[key] == b[key], key
+    assert facts["reads"]["R1_PINNED_PRICE=PARTIAL"] == 1 and facts_off["reads"] == "NOT_BUILT: no price store given"

@@ -1,0 +1,4 @@
+EARNINGS_IV_RUNUP_PREREG_20261128.md
+sha256 a844a5accebf879722e2230c7dd7df4598a29328f0053fe04346db1999f2fcfe
+frozen_at_utc 2026-11-28T18:35:35Z
+before any outcome was computed (inputs only counted: events, report times, Phantom session dates)

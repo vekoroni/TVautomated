@@ -416,5 +416,21 @@
     "evening_close_quote_tolerance_basis": "The value the observed A12 clock already uses (config/monetisation_clock_v1.json close_quote_tolerance_seconds).",
     "selection_mode": "SHADOW",
     "note": "The path is an assumption (the evidence gives the arrival time, not the route). Buffers are the existing 3 monitoring and 5 exit sessions. Not a forecast, a probability or an empirical quantile."
+  },
+  "iv_skew_labels": {
+    "steep_put_vol_pts": 5.0,
+    "normal_put_vol_pts": 2.0,
+    "call_skewed_vol_pts": -2.0,
+    "measure": "risk reversal = 25-delta put IV minus 25-delta call IV, in vol points (compute_iv_skew)",
+    "use": "labels only, shown on the card as a cost to the buyer; never a score, gate or direction point (ACK 28 Nov 2026, D3)",
+    "basis": "values unchanged from the code literals they replace (IV fix F6, 28 Nov 2026); textbook starting values, not calibrated on own history",
+    "version": "iv_skew_labels_v1"
+  },
+  "vol_stand_down": {
+    "ivp_252_above": 0.85,
+    "iv_vs_hv_above": 1.20,
+    "use": "OIS VOL_STRUCTURALLY_EXPENSIVE penalty (-8) when both are exceeded",
+    "basis": "values unchanged from the code literals they replace (IV fix F6, 28 Nov 2026)",
+    "version": "vol_stand_down_v1"
   }
 }

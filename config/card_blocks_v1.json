@@ -8,6 +8,12 @@
     "risk": ["at", "stopLoss", "drivers", "worst", "worstPx", "worstLoss", "mitigate", "turn"],
     "walls": ["call", "put", "asOf"],
     "trigger_age": ["entry_style"],
-    "herd": ["mood", "in_now", "to_come", "trapped", "means", "position"]
-  }
+    "herd": ["mood", "in_now", "to_come", "trapped", "means", "position"],
+    "strategies": ["selected_contract", "selected_crush_test", "selected_entry", "selected_exit",
+                   "alternative_contract", "alternative_crush_test", "alternative_entry", "alternative_exit"],
+    "reads": ["state", "answer"]
+  },
+  "block_required_from": {"strategies": "2026-12-01", "reads": "2026-12-01"},
+  "reads_note": "ACK 28 Nov 2026 (contradiction reads, R-D4): state = the name's fired or partial reads from contradiction_reads_<session>.json, or NONE_FIRED; answer = the card's response to each, or n/a. Move the date if the launcher lines go in later.",
+  "block_required_from_note": "ACK 28 Nov 2026 (D1, D2): the two trade plans per card, copied from trade_prep_<session>_strategies.json. Required from the first hand-off session after the deep-dive launcher asks for them; move this date if the launcher lines go in later. Before it, a card is checked for the block only if it carries one."
 }

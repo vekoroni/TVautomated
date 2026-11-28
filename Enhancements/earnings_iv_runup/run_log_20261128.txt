@@ -1,0 +1,12 @@
+  read 100/2722
+  read 200/2722
+  read 300/2722
+  read 400/2722
+  read 500/2722
+  read 600/2722
+  read 700/2722
+  read 800/2722
+  read 900/2722
+  read 1000/2722
+STOPPED at 1100/2722: a pipeline or backfill started ("c:\users\ackverissimo\documents\codex\2026-07-24\a\unified_garch_runtime_20261128\scripts\python.exe" -b -m pytest tests/test_weekly_price_refresh.py tests/test_phantom_weekly_maintenance.py tests/te); the cache keeps what was read
+exit 3

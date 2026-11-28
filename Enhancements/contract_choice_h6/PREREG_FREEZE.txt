@@ -1,0 +1,4 @@
+H6_CONTRACT_CHOICE_PREREG_20261128.md
+sha256 00252853f77066b1315ff20c1f20ec6fb6d696b6f94f953c67bc5b61314cc6d0
+frozen_at_utc 2026-11-28T19:17:24Z
+before any outcome was computed; nothing run (running needs ACK's go)

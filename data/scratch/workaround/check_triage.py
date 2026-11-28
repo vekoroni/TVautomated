@@ -164,6 +164,36 @@ def check_macro(T: pd.DataFrame, macro: dict, tag: str, warns: list, notes: list
     notes.append(f"{tag} macro: {matched} of {len(T)} rows match the board macro context")
 
 
+def load_reads(folder: Path, session: str, warns: list, notes: list) -> dict | None:
+    """The contradiction reads by ledger_id (triage_assessment.py writes them), or None with one WARN when missing."""
+    path = folder / f"contradiction_reads_{session}.json"
+    if not path.is_file():
+        warns.append(f"contradiction reads not built for {session} ({path.name} missing in {folder.name}): run triage_assessment.py; "
+                     "the deep dives have no reads to answer, which is not the same as none firing")
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8")).get("names") or {}
+    except (OSError, ValueError) as error:
+        warns.append(f"contradiction reads unreadable ({path.name}): {error}")
+        return None
+
+
+def check_reads(T: pd.DataFrame, reads: dict, tag: str, warns: list, notes: list) -> None:
+    """WARN only (ACK 28 Nov 2026, R-D1): each fired or partial warned read on a triage row is a line the card must answer.
+    Which reads are warned is config/contradiction_reads_v1.json warn_reads; R2 is held back."""
+    if "ledger_id" not in T.columns:
+        return
+    import contradiction_reads
+    settings = contradiction_reads.load_settings()
+    named = 0
+    for _, row in T.sort_values("_rank").iterrows():
+        lines = contradiction_reads.warn_lines(reads.get(s(row.get("ledger_id"))) or {}, settings)
+        warns.extend(lines)
+        named += bool(lines)
+    notes.append(f"{tag} reads: {named} of {len(T)} rows carry a warned contradiction read ({', '.join(settings['warn_reads'])}; "
+                 f"held back: {', '.join(settings['held_back_from_warn'])})")
+
+
 def check_watchlist(T: pd.DataFrame, H: pd.DataFrame, tag: str, warns: list, notes: list) -> None:
     """WARN only (ACK 25 Nov 2026, design W4): the triage's watchlist_ columns against the Lab's research watchlist on the
     hand-off. The Lab owns the label: a triage that changes or drops it is told the Lab's value. Never a FAIL, never a gate."""
@@ -268,7 +298,7 @@ def check_watch_batch(tri: Path, Hq: pd.DataFrame, number: int, fails: list, war
 
 def check_batch(tri: Path, H: pd.DataFrame, lab: bool, session: str, cap: float, packs, handoff_folder: Path,
                 fails: list, warns: list, notes: list, macro: dict | None = None, number: int | None = None,
-                label: str = "batch") -> None:
+                label: str = "batch", reads: dict | None = None) -> None:
     # number and label: a triage-queue batch (label "queue") is checked against the queue's batch, passed in H's batch column
     b = batch_number(tri) if number is None else number
     tag = f"{label} {b}"
@@ -470,6 +500,10 @@ def check_batch(tri: Path, H: pd.DataFrame, lab: bool, session: str, cap: float,
     if macro is not None:
         check_macro(T, macro, tag, warns, notes)
 
+    # contradiction reads (ACK 28 Nov 2026): WARN only
+    if reads is not None:
+        check_reads(T, reads, tag, warns, notes)
+
     # the Lab's research watchlist (W4): WARN only
     if lab:
         check_watchlist(T, H, tag, warns, notes)
@@ -519,6 +553,7 @@ def main(argv=None) -> int:
     notes.append(f"hand-off {folder.name}: {'Lab publication' if lab else 'old split layout'}, {len(H)} names; triage files read from {tfolder}")
 
     macro = load_macro_context(folder, session, Path(a.macro_intelligence), warns, notes) if lab else None
+    reads = load_reads(folder, session, warns, notes) if lab else None
     found = {batch_number(f): f for f in sorted(tfolder.glob(f"batch*_triage_{session}.csv"))}
     if a.batch:
         wanted = a.batch
@@ -531,7 +566,7 @@ def main(argv=None) -> int:
         if b not in found:
             fails.append(f"batch{b}_triage_{session}.csv is missing in {tfolder}: the triage did not run or did not save")
             continue
-        check_batch(found[b], H, lab, session, cap, packs, folder, fails, warns, notes, macro)
+        check_batch(found[b], H, lab, session, cap, packs, folder, fails, warns, notes, macro, reads=reads)
     # the triage queue (ACK 25 Nov 2026): every queue<N>_triage file found is checked against the queue
     queue_files = {int(re.match(r"queue(\d+)_triage_", f.name).group(1)): f for f in sorted(tfolder.glob(f"queue*_triage_{session}.csv"))}
     if queue_files and lab:
@@ -546,7 +581,7 @@ def main(argv=None) -> int:
                 elif queue[number]["triage"] == "TRIGGER_WATCH":
                     check_watch_batch(tri, Hq, number, fails, warns, notes)
                 else:
-                    check_batch(tri, Hq, lab, session, cap, packs, folder, fails, warns, notes, macro, number=number, label="queue")
+                    check_batch(tri, Hq, lab, session, cap, packs, folder, fails, warns, notes, macro, number=number, label="queue", reads=reads)
     unchecked = sorted(set(found) - set(wanted))
     if unchecked:
         notes.append("batch triage files not checked in this run: " + ", ".join(f"batch {b}" for b in unchecked) + " (use --all or --batch N)")

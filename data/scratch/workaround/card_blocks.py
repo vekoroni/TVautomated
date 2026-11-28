@@ -56,8 +56,13 @@ def check(card: dict, folder_name: str, rules: dict | None = None) -> dict:
     if not carried and not under_rule:
         return {"card_blocks_state": "BEFORE_RULE", "card_blocks_missing": ""}
     missing: list[str] = []
+    folder_day = found.group(1) if found else ""
     for name, parts in blocks.items():
         block = card.get(name)
+        # A block added later has its own start date (ACK 28 Nov 2026): before it, the block is checked only if carried.
+        block_from = str((rules.get("block_required_from") or {}).get(name) or "")
+        if block_from and _empty(block) and not (folder_day and folder_day >= block_from):
+            continue
         if _empty(block):
             missing.append(name)
         elif _unfilled(block):

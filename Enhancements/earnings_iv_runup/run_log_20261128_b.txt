@@ -1,0 +1,26 @@
+  read 100/2722
+  read 200/2722
+  read 300/2722
+  read 400/2722
+  read 500/2722
+  read 600/2722
+  read 700/2722
+  read 800/2722
+  read 900/2722
+  read 1000/2722
+  read 1100/2722
+  read 1200/2722
+  read 1300/2722
+  read 1400/2722
+  read 1500/2722
+  read 1600/2722
+  read 1700/2722
+  read 1800/2722
+  read 1900/2722
+  read 2000/2722
+  read 2100/2722
+  read 2200/2722
+  read 2300/2722
+  read 2400/2722
+STOPPED at 2500/2722: a pipeline or backfill started (c:\users\ackverissimo\avshunter-intelligence\.claude\worktrees\iv-fixes-20261128\venv\scripts\python.exe c:\users\ackverissimo\avshunter-intelligence\.claude\worktrees\iv-fixes-20261128\intelligent_or); the cache keeps what was read
+exit 3
