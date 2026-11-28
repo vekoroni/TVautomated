@@ -194,6 +194,8 @@ FILE_SPECS = [
     # Market intelligence L-06: what happened since the last US close (futures, pre-market,
     # overnight VIX, FX, Asia, Europe, 08:30 prints). Display only; copied into extras.overnight.
     ("overnight_json",     "overnight_????????_??????.json",     False),
+    ("macro_module_contract_json", "macro_module_contract.json", False),
+    ("fred_series_manifest_csv", "avshunter_fred_series_manifest.csv", False),
 ]
 
 FILE_SPEC_KEYS = [key for key, _, _ in FILE_SPECS]
@@ -356,16 +358,32 @@ def format_data_for_prompt(payload: dict) -> str:
                 "projection": "Full original evidence remains archived; omitted fields are explicitly named."}
     if "prior_macro_json" in data:
         document["PRIOR MACRO JSON"] = data["prior_macro_json"]
+    if "measured_overlay" in data:
+        # S7 (ACK D-1/D-2): our measured value wins for the same series; the GPT value is shown beside it.
+        document["MEASURED OVERLAY (OUR MEASURED VALUE WINS FOR THE SAME SERIES)"] = data["measured_overlay"]
+    v3 = {k: data[k] for k in ("v3_news_narrative", "v3_event_calendar") if k in data}
+    if v3 or payload.get("v3_research_status"):
+        # v3 phase 2a (ACK 28 Nov 2026): v3 research ranks above the older feeds it supersedes; the documents are in
+        # the governed context below under their own keys.
+        document["V3 RESEARCH PRECEDENCE"] = {
+            "rule": "Where a v3 research input below is present, it supersedes the older research inputs it names "
+                    "(US Money Index, news enrichment, economic events) where they overlap. Each input keeps its own "
+                    "time and status; a STALE or MISSING input is said so, never treated as current or neutral. "
+                    "v3 carries no market values: our measured data and the measured overlay give every number.",
+            "status": payload.get("v3_research_status"),
+            "inputs": {k: {f: v.get(f) for f in ("status", "age_hours", "generated_at_utc", "run_id", "lineage",
+                                                 "supersedes", "file", "sha256")} for k, v in v3.items()}}
     if "us_money_index_advisory" in data:
         advisory = current_usmi_prompt_view(data["us_money_index_advisory"],audit=audit)
         document["US MONEY INDEX CONSOLIDATED ADVISORY"] = advisory
     if payload.get("input_manifest"):
         document["GOVERNED MACRO INPUT CONTEXT"] = compact_context(build_macro_prompt_context(payload),audit=audit)
     else:
-        document["inputs"] = {k: v for k, v in data.items() if k not in ("us_money_index_advisory", "prior_macro_json")}
+        document["inputs"] = {k: v for k, v in data.items() if k not in ("us_money_index_advisory", "prior_macro_json", "measured_overlay")}
     from contracts.macro_prompt_policy import VERSION,digest,policy
     payload['prompt_projection_audit']={'policy_version':VERSION,'policy_sha256':digest(policy()),
         'analysis_as_of_utc':payload.get('loaded_at'),'input_manifest_sha256':(payload.get('input_manifest') or {}).get('manifest_sha256'),
+        'measured_overlay_sha256':(data.get('measured_overlay') or {}).get('overlay_sha256'),
         'omissions':audit}
     return "AUTHORITY: ADVISORY_ONLY\n" + encode(deduplicate(columnar_records(document)))
 
@@ -1335,6 +1353,18 @@ def apply_market_data_overrides(macro_json: dict, payload: dict) -> dict:
         "authority": "DISPLAY_ONLY",
         "document": overnight if isinstance(overnight, dict) else None,
     }
+    module_evidence = (payload.get('data') or {}).get('macro_module_contract_json') or {}
+    extras['fred_series_health'] = _csv_rows((payload.get('data') or {}).get('fred_series_manifest_csv', ''))
+    gex_source=(payload.get('data') or {}).get('gex_manifest_json') or {}
+    extras['gex_source_health']={k:gex_source.get(k) for k in ('session_date','requested_session_date','fallback_used','fallback_direction','dataset_ids','source_option_dataset_ids')}
+    extras['gex_source_health']['validation_status']=(payload.get('input_manifest') or {}).get('gex_validation',{}).get('status')
+    extras['macro_module_source_health'] = {
+        'dxy_source': module_evidence.get('dxy_source'),
+        'dxy_observation_date': module_evidence.get('dxy_observation_date'),
+        'as_of': module_evidence.get('as_of'),
+        'errors': module_evidence.get('errors') or [],
+        'authority': 'ADVISORY_ONLY',
+    }
     return macro_json
 
 
@@ -1784,6 +1814,22 @@ def main():
     update_keys : {','.join(update_keys) if update_keys else 'FULL'}
     """)
 
+    # Production input home is reconciled before synthesis; custom standalone
+    # fixture directories without delivery config retain their existing interface.
+    _delivery_root = macro_path.parent.parent
+    _delivery_config_path = _delivery_root / 'config/macro_delivery_v1.json'
+    _producer_checks = {}
+    if _delivery_config_path.is_file():
+        from contracts.macro_intake_integrity import verify_all
+        from contracts.macro_producer_check import load_checks
+        _delivery_config = json.loads(_delivery_config_path.read_text(encoding='utf-8-sig'))
+        try:
+            _accepted_inputs = verify_all(_delivery_root, _delivery_config)
+            _producer_checks = load_checks(_delivery_root, _delivery_config)
+        except (ValueError, OSError, KeyError) as error:
+            log.error('Research intake/consumption mismatch; no synthesis started: %s', error)
+            return 2
+
     # Validate the optional advisory before freshness decides whether a build
     # is needed.  An invalid/newer sidecar must not trigger a paid rebuild.
     if _usmi_path is not None and _usmi_path.is_file():
@@ -1813,6 +1859,12 @@ def main():
         payload  = load_data_payload(market_path, update_keys=update_keys if not args.update_all else None, prior_macro=prior_macro)
         from contracts.macro_health import capture_research_context
         _research_bound = capture_research_context(macro_path)
+        if _delivery_config_path.is_file():
+            for _feed, _entry in _research_bound.items():
+                if _entry.get('sha256') != _accepted_inputs[_feed]['published_sha256']:
+                    raise ValueError('RESEARCH_CHANGED_DURING_CAPTURE:' + _feed)
+            if _usmi is None or _usmi.get('source_file_sha256') != _accepted_inputs['usmi']['published_sha256']:
+                raise ValueError('USMI_CHANGED_DURING_CAPTURE')
         for feed,entry in _research_bound.items():
             if entry['status']=='AVAILABLE':
                 key=feed+'_research_advisory'
@@ -1837,15 +1889,25 @@ def main():
                 [item for item in payload["files_missing"] if ":using_prior_macro_json" not in item],
                 data=payload["data"],
             )
+        # v3 phase 2a (ACK 28 Nov 2026, "switch to v3"): the latest accepted v3 files are the leading research input,
+        # bound by their archive bytes in the same manifest; a missing one is named, never filled.
+        from contracts.macro_v3_intake import attach_v3_research
+        _v3_status = attach_v3_research(payload, BASE_DIR)
+        log.info("v3 research input: %s", _v3_status)
         payload['input_manifest'] = build_macro_input_manifest(
             payload['files_found_by_key'],
             [item for item in payload['files_missing'] if ':using_prior_macro_json' not in item],
             data=payload['data'])
+        # S7 (28 Nov 2026): derived measured overlay from our saved measured files, beside the GPT capture.
+        from macro_board.intake_overlay import overlay_for_build
+        payload["data"]["measured_overlay"] = overlay_for_build(market_path, usmi=_usmi)
+        log.info("Measured overlay: %s", (payload["data"]["measured_overlay"].get("counts")
+                                          or payload["data"]["measured_overlay"].get("status")))
         data_str = format_data_for_prompt(payload)
         log.info("Formatted data payload: %d chars", len(data_str))
-    except (RuntimeError, MacroInputContractError) as e:
+    except (RuntimeError, MacroInputContractError, ValueError) as e:
         log.error("%s", e)
-        sys.exit(1)
+        return 2
 
     # Preserve the validated source bytes before any external synthesis call.
     # If the provider is unavailable the evidence package remains replayable,
@@ -2126,7 +2188,13 @@ def main():
         raw_report = json.loads(raw_report)
     macro_json["_builder_metadata"]["schema_validation"] = "PASS" if all_pass else "FAIL"
     macro_json["_builder_metadata"]["prompt_projection"]=payload.get('prompt_projection_receipt')
-    macro_json["macro_health"] = assess_macro_health(macro_json, report=raw_report)
+    if _delivery_config_path.is_file():
+        for _feed, _binding in _accepted_inputs.items():
+            macro_json.setdefault('extras', {}).setdefault('research_source_manifest', {}).setdefault(_feed, {}).update(
+                accepted_raw_sha256=_binding['accepted_raw_sha256'],
+                accepted_revision=_binding['revision'])
+
+    macro_json["macro_health"] = assess_macro_health(macro_json, report=raw_report, producer_checks=_producer_checks)
     if all_pass and macro_json["macro_health"]["status"] == "DEGRADED":
         macro_json["_builder_metadata"]["validation"] = "DEGRADED"
     macro_json["_builder_metadata"]["input_consumption_status"] = (
@@ -2186,6 +2254,8 @@ def main():
     print(f"  Schema     : {'PASS' if all_pass else 'FAIL'}")
     print(f"  Health     : {macro_json['macro_health']['status']}")
     print(f"  Issues     : {','.join(macro_json['macro_health']['issues']) or 'NONE'}")
+    print(f"  Blocking   : {','.join(macro_json['macro_health'].get('blocking_issues', [])) or 'NONE'}")
+    print(f"  Limitations: {','.join(macro_json['macro_health'].get('warnings', [])) or 'NONE'}")
     print()
     print("  Key fields:")
     for f in ["regime_state","dir_bias","vol_mode",

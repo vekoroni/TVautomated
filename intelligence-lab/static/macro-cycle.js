@@ -3,32 +3,93 @@
 const esc=v=>String(v??'MISSING').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const keys=['what_changed','transmission','house_view','wrong_worlds','central_bank_vs_price','forced_flows','confirmation_divergence','etf_book','what_changes_our_mind'];
 const text=v=>v==null?'MISSING — not supplied':typeof v==='object'?JSON.stringify(v,null,2):String(v);
+const label=k=>String(k).replaceAll('_',' ').replace(/\biv\b/gi,'IV').replace(/\betf\b/gi,'ETF');
+const plain=v=>v==null?'Not supplied':Array.isArray(v)?(v.length?v.map(plain).join('; '):'None supplied'):typeof v==='object'?Object.entries(v).map(([k,x])=>label(k)+': '+plain(x)).join('; '):typeof v==='boolean'?(v?'Yes':'No'):String(v);
+function field(k,v){
+ if(typeof v==='number'&&Number.isFinite(v)){
+  if((k==='probability'||k.endsWith('_probability'))&&v>=0&&v<=1)return esc((v*100).toFixed(1))+'% <small>(authored judgement)</small>';
+  if(k==='probability_change')return esc((v>=0?'+':'')+(v*100).toFixed(1))+' percentage points';
+ }
+ return value(v);
+}
+// JSON remains the record. This is presentation only: no inferred calls,
+// probabilities, conversions of unknowns to zero, or changes to the binding.
+function value(v){
+ if(v==null)return '<span class="mc-missing">Not supplied</span>';
+ if(typeof v==='boolean')return v?'Yes':'No';
+ if(typeof v!=='object')return esc(v);
+ if(Array.isArray(v)){
+  if(!v.length)return '<span class="mc-missing">None supplied</span>';
+  if(v.every(x=>x==null||typeof x!=='object'))return '<ul>'+v.map(x=>'<li>'+value(x)+'</li>').join('')+'</ul>';
+  const columns=[...new Set(v.flatMap(x=>x&&typeof x==='object'&&!Array.isArray(x)?Object.keys(x):[]))];
+  if(columns.length&&columns.length<=8&&v.every(x=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.values(x).every(y=>y==null||typeof y!=='object')))
+   return table(columns.map(label),v.map(x=>columns.map(k=>field(k,x[k]))));
+  return '<div class="mc-items">'+v.map((x,i)=>'<article class="mc-item"><h4>Item '+(i+1)+'</h4>'+value(x)+'</article>').join('')+'</div>';
+ }
+ const entries=Object.entries(v);
+ return entries.length?'<dl class="mc-fields">'+entries.map(([k,x])=>'<dt>'+esc(label(k))+'</dt><dd>'+field(k,x)+'</dd>').join('')+'</dl>':'<span class="mc-missing">No fields supplied</span>';
+}
+function table(head,rows){return '<div class="mc-table-wrap"><table><thead><tr>'+head.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'}
+const remaining=(obj,shown)=>Object.fromEntries(Object.entries(obj||{}).filter(([k])=>!shown.includes(k)));
+function observations(rows){return (rows||[]).length?table(['Source','Saved value','Observation date','Evidence clock / limitation'],rows.map(r=>[esc(r.source),value(r.value)+(r.unit?' '+esc(r.unit):''),esc(r.observation_date||'Not supplied'),value(remaining(r,['source','value','unit','observation_date']))])):'<p class="mc-missing">No source observations supplied.</p>'}
+function changes(d){
+ const rows=d.drivers||[];
+ return table(['Driver','Previous reading','Current reading','Change'],rows.map(r=>[esc(label(r.driver)),esc(label(r.previous_state??'Not recorded')),esc(label(r.state??'Not supplied')),esc(label(r.status??'Not supplied'))]))+
+  rows.map(r=>'<details class="mc-evidence"><summary>'+esc(label(r.driver))+' — source values and dates</summary>'+observations(r.source_values)+
+   '<details><summary>Previous cycle observations</summary>'+observations(r.previous_source_values)+'</details>'+value(remaining(r,['driver','previous_state','state','status','source_values','previous_source_values']))+'</details>').join('')+
+  '<details><summary>Short-window changes and percentiles</summary>'+value(d.short_windows)+'</details>'+value(remaining(d,['drivers','short_windows']));
+}
+const style='<style>.macro-cycle-view{line-height:1.5;overflow-wrap:anywhere}.macro-cycle-view .mc-section{margin:14px 0;padding:12px;border:1px solid var(--line,#cbd5e1);border-radius:8px}.macro-cycle-view summary{cursor:pointer;padding:6px 0}.macro-cycle-view .mc-fields{display:grid;grid-template-columns:minmax(9rem,1fr) minmax(0,3fr);gap:7px 16px;margin:8px 0}.macro-cycle-view dt{font-weight:600}.macro-cycle-view dd{margin:0;min-width:0}.macro-cycle-view .mc-item{border-left:2px solid var(--line,#cbd5e1);padding:4px 12px;margin:10px 0}.macro-cycle-view .mc-item h4{margin:3px 0}.macro-cycle-view .mc-table-wrap{overflow-x:auto}.macro-cycle-view table{width:100%;border-collapse:collapse}.macro-cycle-view th,.macro-cycle-view td{text-align:left;vertical-align:top;white-space:normal;padding:9px;border-bottom:1px solid var(--line,#cbd5e1)}.macro-cycle-view .mc-missing{font-style:italic}.macro-cycle-view .mc-evidence{margin:6px 0}.macro-cycle-view pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:32rem;overflow:auto}@media(max-width:650px){.macro-cycle-view .mc-fields{grid-template-columns:1fr;gap:2px}.macro-cycle-view dd{margin-bottom:9px}}</style>';
 function render(host,b){
  if(!host)return;
  host.innerHTML='';
  if(!b){host.innerHTML='<h2>Macro operating cycle</h2><p>No canonical narrative attached to this archived build. Legacy descriptive evidence only; no new house view is implied.</p>';return}
+ if(b.kind==='MACRO_CYCLE_FAILURE'){
+  if(b.authority!=='ADVISORY_ONLY'||b.status!=='FAILED'||'narrative' in b)throw new Error('Invalid macro cycle failure block');
+  host.innerHTML='<h2>Macro operating cycle</h2><p role="alert"><strong>FAILED</strong> at '+esc(b.failed_at_utc)+' — '+esc(b.error_type)+': '+esc(b.reason)+'</p>'+
+   '<p>The narrative was not refreshed. The measured tables on this board are from this build; the Lab keeps the last committed publication '+esc(b.last_committed_publication_id||'NONE')+'. ADVISORY ONLY — no ticker score, veto, contract or execution authority.</p>';
+  return}
  const n=b.narrative;
  if(b.authority!=='ADVISORY_ONLY'||n?.authority!=='ADVISORY_ONLY'||b.narrative_id!==n.narrative_id||b.status!==n.status||JSON.stringify((n.sections||[]).map(s=>s.key))!==JSON.stringify(keys))throw Error('Macro narrative binding invalid');
- const drivers=Object.entries(n.driver_readings||{}).map(([k,r])=>'<tr><td>'+esc(k)+'</td><td>'+esc(r.state)+'</td><td>'+esc(r.status)+'<br>'+esc(r.evidence_status)+'</td><td>'+esc(r.freshness?.status)+' · '+esc(r.freshness?.oldest_observation_date)+'<br>'+esc(r.age_days)+' days</td></tr>').join('');
+ // S4 (27 Nov 2026): governed readings show the evidence behind the state, not only the label.
+ const detail=(k,r)=>{const d=r.dimensions||{};
+  if(k==='policy'){const a=d.administered_setting||{},f=d.fed_path_model;
+   // S6.4 (28 Nov 2026): /SR3 Fed path is a MODEL for context, never part of the policy state.
+   const path=!f?'':'<br>Fed path MODEL (context only, check '+esc(f.check)+'): '+(f.status!=='MODEL'?'MISSING ('+esc(f.reason)+')':
+    (f.periods||[]).slice(0,6).map(p=>esc(p.contract)+' '+esc(p.reference_start)+' '+esc(p.implied_rate_pct)+'% ('+esc(p.vs_target_mid_bp)+' bp vs mid)').join('; ')+' · settled '+esc((f.periods||[])[0]?.settlement_date));
+   return 'Target '+esc(a.lower_pct)+'-'+esc(a.upper_pct)+'% (changed '+esc(a.changed_on||'none in history')+'); funding '+Object.entries(d.funding_spreads_bp||{}).map(([n,v])=>esc(n)+' '+esc(v)+' bp').join(', ')+'; market rates '+esc(d.market_rate_momentum)+path}
+  if(k==='inflation')return Object.entries(d.measures||{}).map(([n,m])=>esc(n)+' '+esc(m.direction)+(m.three_month_annualised_pct!=null?' ('+esc(m.three_month_annualised_pct)+'% vs '+esc(m.prior_three_month_annualised_pct)+'%)':'')).join('; ')+' · '+esc(d.evidence);
+  if(k==='growth_labour')return 'Score '+esc(d.score)+' from '+esc(Object.keys(d.votes||{}).length)+' pillars'+((d.missing_pillars||[]).length?'; missing '+(d.missing_pillars||[]).map(esc).join(', '):'')+((d.stale_pillars||[]).length?'; stale '+(d.stale_pillars||[]).map(esc).join(', '):'');
+  return ''};
+ // S5 (27 Nov 2026): typed tripwires: own series and unit, measured value with its own date, explicit conversion.
+ const trips=(n.tripwire_observations||[]).map(r=>{const c=r.tripwire||{},m=r.measurement||{},v=r.conversion;
+  return '<tr><td>'+esc(r.call_id)+'<br><small>'+esc(r.origin||'WRONG_WORLD_V1')+'</small></td><td>'+esc(c.series)+' '+esc(c.operator)+' '+esc(c.level)+' '+esc(c.unit||'(unit not stated)')+'<br><small>'+esc(r.identity)+'</small></td><td>'+
+   (m.value==null?'—':esc(m.value)+' '+esc(m.unit)+' · '+esc(m.observation_date))+(v?'<br><small>= '+esc(v.value_in_condition_unit)+' '+esc(v.to_unit)+' (x'+esc(v.factor)+')</small>':'')+'</td><td>'+
+   esc(r.status)+(r.reason?' ('+esc(r.reason)+')':'')+(r.newly_fired?'<br><strong>NEW</strong>':'')+'</td></tr>'}).join('');
+ const drivers=Object.entries(n.driver_readings||{}).map(([k,r])=>'<tr><td>'+esc(label(k))+'</td><td><span title="'+esc(r.state)+'">'+esc(label(r.state))+'</span>'+(detail(k,r)?'<br><small>'+detail(k,r)+'</small>':'')+'</td><td>'+esc(label(r.status))+'<br>'+esc(label(r.evidence_status))+'</td><td>'+esc(label(r.freshness?.status||'Freshness not supplied'))+'<br>'+esc(r.freshness?.oldest_observation_date||'Observation date not supplied')+'<br>'+(r.age_days==null?'Age not supplied':esc(r.age_days)+' days')+'</td></tr>').join('');
  let html='<h2>Macro operating cycle · canonical advisory record</h2><p><strong>'+esc(n.status)+'</strong> · ADVISORY ONLY — no ticker score, veto, contract or execution authority.</p>'+
- '<p><strong>Approval: '+esc(n.governance?.approval_state||'LEGACY — NOT ASSERTED')+'</strong> · evidence: '+esc(n.governance?.evidence_completeness||'UNASSESSED')+' · option valuation: '+esc(n.governance?.valuation_readiness||'UNASSESSED')+'</p>'+
+ '<p><strong>Approval: '+esc(n.governance?.approval_state||'LEGACY — NOT ASSERTED')+'</strong> · evidence: '+esc(n.governance?.evidence_completeness||'UNASSESSED')+(Object.keys(n.governance?.evidence_gaps||{}).length?' ('+Object.entries(n.governance.evidence_gaps).map(([k,v])=>esc(k)+' '+esc(plain(v))).join(', ')+')':'')+' · option valuation: '+esc(n.governance?.valuation_readiness||'UNASSESSED')+'</p>'+
  '<p>Reference close '+esc(n.as_of_session)+' · information cutoff '+esc(n.information_cutoff_utc)+' · '+esc(n.calc_version)+'</p>'+
- '<p>Narrative <code>'+esc(n.narrative_id)+'</code><br>SHA-256 <code>'+esc(b.narrative_sha256)+'</code></p>'+
+ '<details><summary>Publication identity and separate clocks</summary><p>Narrative <code>'+esc(n.narrative_id)+'</code><br>SHA-256 <code>'+esc(b.narrative_sha256)+'</code></p>'+value(n.clocks)+'</details>'+
  '<p>Accepted feeds → analysis → narrative: <strong>'+esc(b.feed_chain?.status||'UNASSESSED')+'</strong></p>'+
+ (n.status==='STALE_AUTHORED_INPUT'?'<p role="status"><strong>Authored house view is STALE: written '+esc(n.governance?.authored_input_freshness?.age_sessions)+' US sessions before this build (limit '+esc(n.governance?.authored_input_freshness?.limit_sessions)+'). It is not current.</strong></p>':'')+
  (n.status==='INCOMPLETE_AUTHORED_INPUT'?'<p role="status"><strong>Authored house view, probabilities or ETF world marks remain incomplete. Missing is not neutral; no calls were invented.</strong></p>':'')+
  '<p>Other board tables and crowd-proxy observations are supporting descriptive views, not another house narrative.</p>'+
- '<table><thead><tr><th>Driver</th><th>Reading</th><th>Evidence / limits</th><th>Freshness at use</th></tr></thead><tbody>'+drivers+'</tbody></table>';
+ '<table class="mc-driver-table" style="table-layout:fixed"><colgroup><col style="width:13%"><col style="width:43%"><col style="width:20%"><col style="width:24%"></colgroup><thead><tr><th>Driver</th><th>Reading</th><th>Evidence / limits</th><th>Freshness at use</th></tr></thead><tbody>'+drivers+'</tbody></table>';
  n.sections.forEach((s,i)=>{
   let content;
   if(s.key==='house_view'){content='<p>'+esc(s.data.statement||'MISSING — no authored house view')+'</p><p>Authored probability: '+(s.data.probability==null?'MISSING':esc((s.data.probability*100).toFixed(1))+'% — judgement, not measured')+'</p>'}
   else if(s.data?.status==='MISSING'){content='<p>MISSING — '+esc(s.data.reason||'Awaiting authored input')+'</p>'}
-  else content='<pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:32rem;overflow:auto">'+esc(text(s.data))+'</pre>';
-  html+='<details><summary><strong>'+(i+1)+'. '+esc(s.key.replaceAll('_',' '))+'</strong></summary>'+content+'</details>';
+  else if(s.key==='what_changed')content=changes(s.data||{});
+  else if(s.key==='confirmation_divergence')content='<h4>Authored interpretation</h4>'+value(s.data?.authored_interpretation)+'<h4>Driver evidence and disagreements</h4>'+Object.entries(s.data?.readings||{}).map(([k,r])=>'<details><summary>'+esc(label(k))+' · '+esc(label(r.state))+' · '+esc(r.status)+'</summary><p>Owner: '+esc(r.owner)+'</p>'+observations(r.source_values)+'<h4>Disagreements / superseded labels</h4>'+value(r.conflicts)+'<h4>Reading details, rules and limitations</h4>'+value(remaining(r,['state','status','owner','source_values','conflicts']))+'</details>').join('')+value(remaining(s.data,['authored_interpretation','readings']));
+  else content=value(s.data);
+  html+='<details class="mc-section"'+(i===0?' open':'')+'><summary><strong>'+(i+1)+'. '+esc(s.key.replaceAll('_',' '))+'</strong></summary>'+content+'</details>';
  });
- html+='<details><summary>Research governance, separate clocks, event forecasts and market scenarios</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(text({clocks:n.clocks,governance:n.governance}))+'</pre></details>'+
- '<details><summary>Tripwires — advisory alerts, not event resolution or trade instructions</summary><pre style="white-space:pre-wrap">'+esc(text(n.tripwire_observations||[]))+'</pre></details>'+
- '<details><summary>Input hashes, sources and limitations</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(text({feed_chain:b.feed_chain,input_manifest:n.input_manifest,limitations:n.limitations}))+'</pre></details>';
- host.innerHTML=html;
+ html+='<details><summary>Research governance, separate clocks, event forecasts and market scenarios</summary>'+value({clocks:n.clocks,governance:n.governance})+'</details>'+
+ '<details><summary>Tripwires — advisory alerts, not event resolution or trade instructions</summary>'+(trips?'<table><thead><tr><th>Alert</th><th>Condition</th><th>Measured</th><th>Status</th></tr></thead><tbody>'+trips+'</tbody></table>':'<p>No authored tripwires or alerts.</p>')+'</details>'+
+ '<details><summary>Input hashes, sources and limitations</summary>'+value({feed_chain:b.feed_chain,input_manifest:n.input_manifest,limitations:n.limitations})+'</details>'+
+ '<details class="mc-technical"><summary>Technical record — raw JSON (optional)</summary><pre>'+esc(text(b))+'</pre></details>';
+ host.innerHTML=style+'<div class="macro-cycle-view">'+html+'</div>';
 }
-globalThis.MacroCycleView={render};
+globalThis.MacroCycleView={render,value,text:plain};
 })();

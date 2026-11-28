@@ -25,6 +25,73 @@ def publication_receipt(observations,end_date,now):
  digest=hashlib.sha256(json.dumps(observations,sort_keys=True,separators=(',',':')).encode()).hexdigest()
  return dict(public_latest_observation=max(valid).isoformat(),publication_query_end=end.isoformat(),publication_verified_at_utc=now.isoformat(),publication_evidence_sha256=digest)
 
+def point_in_time_rule(series,frequency):
+ """(lag_days, release_rule, max_age_days) for one FRED series from the single owner (S2.1, ACK D-7 27 Nov 2026).
+ A weekly release calendar wins over a daily lag. KeyError when the series has no publication rule."""
+ pit=CONFIG['point_in_time']
+ if series in pit['release_calendars']:
+  rule=pit['release_calendars'][series]
+  return None,rule,int(pit['max_age_days'][rule['max_age']])
+ return int(pit['publication_lag_days'][series]),None,int(pit['max_age_days'][frequency])
+
+def has_point_in_time_rule(series):
+ pit=CONFIG['point_in_time']
+ return series in pit['release_calendars'] or series in pit['publication_lag_days']
+
+def published_by(series,observation_date,cutoff_date):
+ """True when an observation of ``series`` dated ``observation_date`` was public by ``cutoff_date`` under the owner's
+ rules, False when it was not, None when the series has no rule (replay must then exclude it). S2.5, 27 Nov 2026."""
+ pit=CONFIG['point_in_time'];obs=pd.Timestamp(observation_date);cut=pd.Timestamp(cutoff_date)
+ if series in pit.get('period_publication_lag_days',{}):
+  return obs+pd.Timedelta(days=int(pit['period_publication_lag_days'][series]))<=cut
+ if series in pit['release_calendars']:
+  from macro_board.conditions import release_dates
+  return release_dates(pd.DatetimeIndex([obs]),pit['release_calendars'][series])[0]<=cut
+ if series in pit['publication_lag_days']:
+  return obs+pd.Timedelta(days=int(pit['publication_lag_days'][series]))<=cut
+ return None
+
+def publication_clock(rows):
+ """Per series: FRED's own last-update instant (UTC), its usual time of day and the next scheduled release date,
+ from the series manifest rows (S2.4, 27 Nov 2026). A row without a usable clock is UNKNOWN, never assumed."""
+ from datetime import timezone
+ out={}
+ for r in rows:
+  code=str(r.get('series') or '').strip()
+  if not code:continue
+  raw=str(r.get('fred_last_updated') or '').strip()
+  if not raw:
+   out[code]={'status':'UNKNOWN','reason':'no fred_last_updated'};continue
+  try:
+   text=raw.replace(' ','T',1)
+   if len(text)>=3 and text[-3] in '+-' and text[-2:].isdigit():text+=':00'
+   stamp=datetime.fromisoformat(text)
+   if stamp.tzinfo is None:raise ValueError('naive')
+  except ValueError:
+   out[code]={'status':'UNKNOWN','reason':'unparseable fred_last_updated'};continue
+  utc=stamp.astimezone(timezone.utc)
+  nxt=str(r.get('next_release_date') or '').strip() or None
+  out[code]={'status':'KNOWN','last_updated_utc':utc.strftime('%Y-%m-%dT%H:%M:%SZ'),
+   'typical_update_time_utc':utc.strftime('%H:%M'),'next_release_date':nxt,'frequency':r.get('frequency')}
+ return out
+
+def native_freshness(series,observation_date,as_of):
+ """S4 (27 Nov 2026): freshness by the series' own cadence. Period-dated series are the latest expected release while
+ age <= publication lag + one native period; daily series use their lag plus the daily max age. No rule: unassessed."""
+ pit=CONFIG['point_in_time'];age=(pd.Timestamp(as_of)-pd.Timestamp(observation_date)).days
+ if series in pit.get('period_publication_lag_days',{}):
+  period=int(pit.get('native_period_days',{}).get(series,pit.get('native_period_days',{}).get('default',31)))
+  limit=int(pit['period_publication_lag_days'][series])+period
+  return {'status':'LATEST_EXPECTED_RELEASE' if age<=limit else 'STALE','age_days':age,'limit_days':limit}
+ if has_point_in_time_rule(series):
+  lag,rule,max_age=point_in_time_rule(series,'daily')
+  limit=int(max_age)+int(lag or 0)
+  return {'status':'WITHIN_DAILY_AGE' if age<=limit else 'STALE','age_days':age,'limit_days':limit}
+ return {'status':'UNASSESSED_NO_PUBLICATION_RULE','age_days':age,'limit_days':None}
+
+def max_age_days(kind):
+ return int(CONFIG['point_in_time']['max_age_days'][kind])
+
 def current_summary_value(value,row):
  return value if row.get('status') in GOOD else None
 

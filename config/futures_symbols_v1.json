@@ -1,0 +1,35 @@
+{
+  "contract_version": "futures_symbols_v1",
+  "calc_version": "s6_futures_symbols_20261128_v1",
+  "basis": "S6 (ACK, 27 Nov 2026, merged design S6.1-S6.5): one owner of the futures symbol sets. Each product names its symbol per provider; a null provider symbol means that provider does not carry it. health_required marks the symbols the overnight health check requires (unchanged from the yfinance sets that were literals in contracts/macro_health.py and contracts/macro_source_sessions.py).",
+  "tastytrade": {
+    "snapshot_path": "dropbox/market_data/tastytrade_futures_latest.json",
+    "listing_per_page": 500,
+    "listing_pause_seconds": 1.2,
+    "listing_retry_after_seconds": 2.0,
+    "listing_pacing_basis": "Read 28 Nov 2026: the server's local futures bucket refused a second listing call within a second (rate_limit_exceeded, retry_after_ms 506-802). Calls are spaced and a refused call is retried once.",
+    "quote_time_field": "updated-at",
+    "settlement_rule": "Latest provider settlement whose price type is Final and whose date is on or before the reference session: summary-date close when Final, otherwise prev-close when Final. A Preliminary close is kept as preliminary_close only.",
+    "listing_fields_kept": ["symbol", "product-code", "last-trade-date", "expiration-date", "exchange", "streamer-symbol"]
+  },
+  "products": [
+    {"key": "ES", "name": "S&P 500 e-mini", "group": "us_futures", "providers": {"yfinance": "ES=F", "tastytrade": "ES"}, "health_required": true, "contracts_to_capture": 2, "identity": "CME_ES_FUTURE"},
+    {"key": "NQ", "name": "Nasdaq 100 e-mini", "group": "us_futures", "providers": {"yfinance": "NQ=F", "tastytrade": "NQ"}, "health_required": true, "contracts_to_capture": 2, "identity": "CME_NQ_FUTURE"},
+    {"key": "YM", "name": "Dow e-mini", "group": "us_futures", "providers": {"yfinance": "YM=F", "tastytrade": null}, "health_required": true, "contracts_to_capture": 0, "identity": "CBOT_YM_FUTURE"},
+    {"key": "RTY", "name": "Russell 2000 e-mini", "group": "us_futures", "providers": {"yfinance": "RTY=F", "tastytrade": "RTY"}, "health_required": true, "contracts_to_capture": 2, "identity": "CME_RTY_FUTURE"},
+    {"key": "ZN", "name": "10Y T-note future", "group": "rates_commodities", "providers": {"yfinance": "ZN=F", "tastytrade": "ZN"}, "health_required": true, "contracts_to_capture": 2, "identity": "CBOT_ZN_FUTURE"},
+    {"key": "CL", "name": "WTI crude future", "group": "rates_commodities", "providers": {"yfinance": "CL=F", "tastytrade": "CL"}, "health_required": true, "contracts_to_capture": 3, "identity": "NYMEX_WTI_FUTURE"},
+    {"key": "GC", "name": "Gold future", "group": "rates_commodities", "providers": {"yfinance": "GC=F", "tastytrade": null}, "health_required": true, "contracts_to_capture": 0, "identity": "COMEX_GC_FUTURE"},
+    {"key": "HG", "name": "Copper future", "group": "rates_commodities", "providers": {"yfinance": null, "tastytrade": "HG"}, "health_required": false, "contracts_to_capture": 2, "identity": "COMEX_HG_FUTURE"},
+    {"key": "VX", "name": "Cboe VIX future", "group": "vix_futures", "providers": {"yfinance": null, "tastytrade": "VX"}, "health_required": false, "contracts_to_capture": 3, "identity": "CFE_VIX_FUTURE_NOT_SPOT_VIX"},
+    {"key": "SR3", "name": "3-month SOFR future", "group": "rates_path", "providers": {"yfinance": null, "tastytrade": "SR3"}, "health_required": false, "contracts_to_capture": 12, "identity": "CME_SR3_FUTURE"}
+  ],
+  "fed_path_model": {
+    "source_kind": "MODEL",
+    "authority": "CONTEXT_ONLY",
+    "basis": "Implied average SOFR per SR3 reference quarter = 100 - final settlement. The reference quarter runs from the third Wednesday of the month three months before the last-trade month to the third Wednesday of the last-trade month (the contract stops trading the business day before). Compared with the FRED target-range midpoint; the gap includes the SOFR-to-target basis and no convexity adjustment, so it is not a pure policy expectation.",
+    "per_meeting": "NOT_COMPUTED: each SR3 quarter spans about two FOMC meetings, so a per-meeting change needs monthly SOFR futures (/SR1) and the meeting calendar. Proposed for ACK.",
+    "check": "PREREGISTERED_NOT_RUN",
+    "preregistration": "Enhancements/macro_operating_cycle/S6_FED_PATH_PREREGISTRATION_20261128.md"
+  }
+}

@@ -509,7 +509,9 @@ def build_macro_prompt_context(payload: Mapping[str, Any]) -> dict[str, Any]:
     manifest = payload.get("input_manifest") if isinstance(payload.get("input_manifest"), Mapping) else {}
     gex = _gex_context(data, manifest.get("gex_validation") or {})
     sources: dict[str, Any] = {}
-    excluded = {"fred_master_csv", "gex_by_strike_csv", "gex_proxy_csv", "gex_manifest_json", "prior_macro_json", "us_money_index_advisory"}
+    # measured_overlay (S7) is rendered as its own prompt section, never duplicated as a governed source.
+    excluded = {"fred_master_csv", "gex_by_strike_csv", "gex_proxy_csv", "gex_manifest_json", "prior_macro_json", "us_money_index_advisory",
+                "measured_overlay"}
     for key, value in sorted(data.items()):
         if key in excluded:
             continue

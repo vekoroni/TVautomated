@@ -69,6 +69,10 @@ def feed_chain(narrative, root):
     archive = ROOT / policy['state_directory'] / 'archive'
     for feed, key in [('usmi', 'us_money_index'), ('news', 'enrichment'), ('events', 'event_payload')]:
         expected = source_manifest.get(feed) or {}
+        if key not in inputs and not expected.get('sha256') and not expected.get('accepted_raw_sha256'):
+            # S1.7 (ACK 27 Nov 2026): a feed that never arrived is shown MISSING; it never blocks the board.
+            records[feed] = {'status': 'MISSING', 'reason': 'No accepted research export bound to this build'}
+            continue
         if key not in inputs or not expected.get('sha256') or not expected.get('accepted_raw_sha256'):
             raise ValueError('Incomplete accepted-to-analysis feed binding: ' + feed)
         actual = hashlib.sha256(captured(key)).hexdigest()
@@ -85,7 +89,9 @@ def feed_chain(narrative, root):
                           'accepted_raw_sha256': raw_sha, 'analysis_consumed_sha256': actual,
                           'cycle_capture_sha256': inputs[key]['sha256'],
                           'view_kind': 'MATERIALIZED_EVENT_UNION' if feed == 'events' else 'EXACT_ACCEPTED_EXPORT'}
-    return {'status': 'VERIFIED_ALL_THREE_FEEDS', 'feeds': records}, originals
+    missing = [f for f, r in records.items() if r['status'] == 'MISSING']
+    return {'status': 'VERIFIED_AVAILABLE_FEEDS_SOME_MISSING' if missing else 'VERIFIED_ALL_THREE_FEEDS',
+            'feeds': records, 'missing_feeds': missing}, originals
 
 
 def read_bundle(output_dir, publication_id=None):
@@ -147,6 +153,10 @@ def publish_bundle(payload, output_dir):
             if old and (bound['as_of_session'] < old['as_of_session'] or instant(bound['built_at_utc']) < instant(old['built_at_utc'])):
                 raise ValueError('Older cycle cannot replace latest macro publication')
             document = project(bound, old)
+            # Renderer-only publication is not a new market observation. Keep
+            # the original cycle's comparison rather than comparing it to itself.
+            if old and document['source_revision'] == old.get('source_revision'):
+                document['changes'] = deepcopy(old['changes'])
             document['macro_publication_id'] = pid
             document.pop('revision', None)
             document['revision'] = digest(document)
@@ -220,5 +230,8 @@ def publish_saved_cycle(cycle_folder, output_dir):
             entry = narrative['input_manifest'][name]
             immutable(root / 'operating_cycle' / entry['capture'], data)
     from .cycle_io import publish
+    # S1.3 (ACK 27 Nov 2026): commit the bundle first. publish_bundle refuses an older cycle, and a refused
+    # import must leave the live chain unchanged, so the operating-cycle pointer moves only after the commit.
+    result = publish_bundle(bound, root)
     publish(root / 'operating_cycle', narrative)
-    return publish_bundle(bound, root)
+    return result

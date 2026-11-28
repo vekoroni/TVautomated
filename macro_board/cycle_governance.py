@@ -239,9 +239,12 @@ def governance(a, readings, policy):
         e['realised_option_outcome'] = 'UNASSESSED_NO_OBSERVED_EXIT'
         expressions.append(e)
     bank = a.get('central_bank_vs_price') or {}
+    # S1.4 (ACK 27 Nov 2026): driver statuses are OBSERVED / STALE / MISSING / FRESHNESS_UNVERIFIED. Name the gaps.
+    gaps = {k: r.get('status') for k, r in readings.items() if r.get('status') != 'OBSERVED'}
     return {'approval_state': approval, 'publication_integrity': 'HASH_BOUND_ON_PUBLICATION',
             'central_bank_comparison': 'AUTHORED_CALL_PRESENT_PRICED_PATH_MISSING' if bank.get('our_call') and bank.get('priced_call') is None else 'AUTHORED_NOT_MEASURED' if bank.get('our_call') else 'MISSING_AUTHORED_CALL',
-            'evidence_completeness': 'LIMITED' if any(r.get('status') != 'OK' for r in readings.values()) else 'PRESENT_NOT_INDEPENDENTLY_VERIFIED',
+            'evidence_completeness': 'LIMITED' if gaps else 'PRESENT_NOT_INDEPENDENTLY_VERIFIED',
+            'evidence_gaps': gaps,
             'valuation_readiness': 'CONDITIONAL_ONLY' if expressions and all(e['option_payoff_by_world'] and all(v['status'] == 'CONDITIONAL_MODEL_NOT_REALISED' for v in e['option_payoff_by_world'].values()) for e in expressions) else 'OPTION_PAYOFF_UNASSESSED',
             'semantic_validation': 'DECLARED_RELATIONSHIPS_ONLY_NOT_PROSE_CERTIFICATION',
             'market_scenarios': a.get('market_scenarios') or {'partition': 'NOT_ASSERTED'},

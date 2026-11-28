@@ -9,6 +9,12 @@ from .cycle_io import digest
 from .cycle_evidence import number
 
 
+def assessment_id(row):
+    """Identity of an assessment: its content without the time it was assessed (S1.5, ACK 27 Nov 2026), so an
+    unchanged rebuild does not add a journal row."""
+    return digest({k: v for k, v in row.items() if k not in ('assessed_at_utc', 'record_id')})
+
+
 def instant(value):
     ts = datetime.fromisoformat(value.replace('Z', '+00:00'))
     if ts.tzinfo is None: raise ValueError('Timestamp must be timezone-aware; filename is not a clock')
@@ -69,7 +75,7 @@ def score_forward(calls, bars, as_of_utc):
                            price_rows_sha256=digest(panel.reset_index().astype(str).to_dict('records')))
                 p = call.get('source_bullish_score_fraction')
                 if p is not None: row['brier_score_descriptive_only'] = (p - int(ret > 0)) ** 2
-        row['record_id'] = digest(row)
+        row['record_id'] = assessment_id(row)
         result.append(row)
     return result
 
@@ -132,7 +138,7 @@ def score_calls(calls, observations, as_of_utc):
             row.update(resolved)
             if row['status'] == 'MATURED' and call.get('probability') is not None:
                 row['brier_score'] = (call['probability'] - int(row['outcome'])) ** 2
-            row['record_id'] = digest(row); result.append(row)
+            row['record_id'] = assessment_id(row); result.append(row)
             continue
         if instant(call['due_at_utc']) <= now:
             obs = by.get(call['call_id'])
@@ -144,5 +150,5 @@ def score_calls(calls, observations, as_of_utc):
                 row.update(status='MATURED', outcome=obs['outcome'], evidence=obs)
                 if call.get('probability') is not None:
                     row['brier_score'] = (float(call['probability']) - int(obs['outcome'])) ** 2
-        row['record_id'] = digest(row); result.append(row)
+        row['record_id'] = assessment_id(row); result.append(row)
     return result

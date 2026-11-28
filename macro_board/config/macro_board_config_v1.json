@@ -102,6 +102,8 @@
     "enrichment_delta": "dropbox/macro/avshunter_macro_enrichment_delta.json",
     "event_payload_glob": "dropbox/macro/avshunter_us_economic_event_payload_*.json",
     "bond_state": "dropbox/macro/bond_macro_state.json",
+    "vix_term_snapshot": "dropbox/market_data/vix_term_dxy_snapshot.csv",
+    "futures_snapshot": "dropbox/market_data/tastytrade_futures_latest.json",
     "vix_engine": "dropbox/market_data/avshunter_vix_engine_v3.csv",
     "gex_proxy": "dropbox/market_data/avshunter_gex_proxy.csv",
     "liquidity_monitor": "dropbox/market_data/avshunter_liquidity_monitor.csv",

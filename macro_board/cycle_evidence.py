@@ -9,6 +9,7 @@ import re
 import pandas as pd
 
 from avshunter.shared.xnys_calendar import is_xnys_session, is_early_close, session_bounds
+from contracts.fred_publication import max_age_days as fred_max_age_days  # S2.1: single freshness owner
 
 DRIVERS = ('policy', 'inflation', 'growth_labour', 'credit', 'liquidity', 'oil',
            'dollar', 'volatility', 'positioning_breadth', 'rates', 'rotation')
@@ -62,6 +63,14 @@ def short_windows(series, sessions, policy):
     return result
 
 
+def source_kind(source, policy):
+    """MEASURED / MODEL / LLM for a fact source (CLAUDE.md rule 6b, S2.6 27 Nov 2026), longest configured prefix
+    wins; an unmapped source is UNCLASSIFIED, never assumed measured."""
+    kinds = policy.get('fact_source_kinds') or {}
+    match = max((p for p in kinds if str(source).startswith(p)), key=len, default=None)
+    return kinds[match] if match else 'UNCLASSIFIED'
+
+
 def driver_readings(payload, sources, policy):
     packet, bond, liq = (sources.get(k) or {} for k in ('packet', 'bond', 'liquidity'))
     extras = packet.get('extras') or {}
@@ -79,7 +88,8 @@ def driver_readings(payload, sources, policy):
         return row
 
     def fact(source, value, unit='label', observation=None):
-        return {'source': source, 'value': value, 'unit': unit, 'observation_date': observation,
+        return {'source': source, 'source_kind': source_kind(source, policy), 'value': value, 'unit': unit,
+                'observation_date': observation,
                 'publication_at_utc': None, 'clock_status': 'SOURCE_CLOCK_UNKNOWN' if not observation else 'OBSERVATION_DATE_ONLY'}
 
     credit = extras.get('credit') or {}
@@ -102,7 +112,10 @@ def driver_readings(payload, sources, policy):
     proxy = bond.get('zn_futures') or {}
     momentum = proxy.get('rate_regime_signal')
     delta = number((curve.get('curve_move_5d_detail') or {}).get('d2y_bp'))
-    state = 'EASING' if delta is not None and delta < 0 else 'TIGHTENING' if delta is not None and delta > 0 else 'STABLE' if delta == 0 else 'MISSING'
+    # S3.9 (ACK Q5 27 Nov 2026): moves inside the configured band read STABLE (was a bare sign test).
+    band = float(policy['rates_stable_band_bp'])
+    state = ('MISSING' if delta is None else 'STABLE' if abs(delta) <= band
+             else 'EASING' if delta < 0 else 'TIGHTENING')
     r = reading('rates', state, [fact('bond.yield_curve.d2y_5d', delta, 'bp', curve.get('as_of_date')),
                 fact('bond.zn_futures.rate_regime_signal', momentum)],
                 {'policy_stance': packet.get('rates_impulse'), 'yield_momentum': momentum,
@@ -145,9 +158,25 @@ def driver_readings(payload, sources, policy):
         row = reading(key, value or 'MISSING', [fact('board.conditions.' + ck, value, observation=payload.get('as_of_session'))] if value else [],
                       {'measurement': ck})
         row['observation_evidence'] = (conditions.get('observations') or {}).get(ck, {})
+    frame = sources.get('fred_frame')
+    if frame is not None and 'driver_rules' in policy:
+        # S4 (27 Nov 2026): governed readings from versioned rules, native-cadence freshness, measured inputs only.
+        from .cycle_drivers import growth_reading, inflation_reading, policy_reading
+        as_of = payload['as_of_session']
+        rules = policy['driver_rules']
+        for key, result in (('policy', policy_reading(frame, as_of, rules, rates_state=out['rates']['state'])),
+                            ('inflation', inflation_reading(frame, as_of, rules)),
+                            ('growth_labour', growth_reading(frame, as_of, rules))):
+            facts = [fact('fred.' + n, v, policy['series_units'].get(n, 'native_units'), d)
+                     for n, v, d in result['inputs'] if v is not None]
+            row = reading(key, result['state'], facts, result['dimensions'], result['status'])
+            row['freshness'] = result['freshness']
+            row['freshness_owner'] = 'NATIVE_CADENCE'
+            row['evidence_status'] = 'MISSING' if result['state'] in ('MISSING', 'INSUFFICIENT_EVIDENCE') else 'GOVERNED_READING'
     # No inferred inflation/growth/policy label from prose; publish their numeric evidence only.
-    for key, cols in [('policy', ['FEDFUNDS', 'EFFR', 'SOFR']), ('inflation', ['CPIAUCSL', 'CPILFESL', 'T10YIE']),
-                      ('growth_labour', ['PAYEMS', 'UNRATE', 'ICSA', 'GDPC1'])]:
+    for key, cols in ([] if frame is not None and 'driver_rules' in policy else
+                      [('policy', ['FEDFUNDS', 'EFFR', 'SOFR']), ('inflation', ['CPIAUCSL', 'CPILFESL', 'T10YIE']),
+                       ('growth_labour', ['PAYEMS', 'UNRATE', 'ICSA', 'GDPC1'])]):
         out[key]['source_values'] = [fact('fred.' + c, (sources.get('fred_latest') or {}).get(c), policy['series_units'].get(c, 'native_units')) for c in cols
                                      if (sources.get('fred_latest') or {}).get(c) is not None]
         if out[key]['source_values']:
@@ -155,20 +184,22 @@ def driver_readings(payload, sources, policy):
     # Carry cadence/observation status at the point of use, including unknown
     # clocks. A producer's file-generation date is never a substitute.
     for key, row in out.items():
+        if row.get('freshness_owner') == 'NATIVE_CADENCE':
+            continue  # S4: governed readings carry their own native-cadence freshness
         observed = row.get('observation_evidence') or {}
         row['freshness'] = {'oldest_observation_date': observed.get('oldest'),
                             'sessions_old': observed.get('sessions_old'),
                             'status': 'STALE' if row['status'] == 'STALE' else 'MISSING' if row['status'] == 'MISSING' else 'SOURCE_CLOCK_UNVERIFIED'}
         if observed.get('oldest'):
             row['age_days'] = (date.fromisoformat(payload['as_of_session']) - date.fromisoformat(observed['oldest'])).days
-            limit = policy['max_age_days']['weekly' if key == 'liquidity' else 'daily']
+            limit = fred_max_age_days('weekly' if key == 'liquidity' else 'daily')
             row['freshness']['status'] = 'STALE' if row['age_days'] > limit or row['status'] == 'STALE' else 'WITHIN_DECISION_AGE_RULE'
             if row['age_days'] > limit: row['status'] = 'STALE'
         elif row['source_values'] and all(f.get('observation_date') for f in row['source_values']):
             oldest = min(f['observation_date'] for f in row['source_values'])
             row['age_days'] = (date.fromisoformat(payload['as_of_session']) - date.fromisoformat(oldest)).days
             row['freshness'].update(oldest_observation_date=oldest,
-                status='WITHIN_DECISION_AGE_RULE' if row['age_days'] <= policy['max_age_days']['daily'] else 'STALE')
+                status='WITHIN_DECISION_AGE_RULE' if row['age_days'] <= fred_max_age_days('daily') else 'STALE')
             if row['freshness']['status'] == 'STALE': row['status'] = 'STALE'
         for f in row['source_values']:
             f['freshness_status'] = 'SOURCE_CLOCK_UNKNOWN' if not f['observation_date'] else row['freshness']['status']

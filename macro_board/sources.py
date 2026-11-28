@@ -257,6 +257,8 @@ def load_external(config: Mapping, now: datetime) -> dict[str, SourceRead]:
         "event_payload": read_json("US economic event payload", latest_glob(src["event_payload_glob"]),
                                    ["run_context.generated_utc", "generated_from_report_date"], 48.0, now),
         "bond_state": read_json("Bond macro state", resolve(src["bond_state"]), ["generated_at"], file_age, now),
+        "vix_term_snapshot": read_csv("Saved Cboe VIX term snapshot", resolve(src.get("vix_term_snapshot","dropbox/market_data/vix_term_dxy_snapshot.csv")), "Date", file_age, now),
+        "futures_snapshot": read_json("Saved typed futures snapshot", resolve(src.get("futures_snapshot","dropbox/market_data/tastytrade_futures_latest.json")), ["captured_at_utc"], file_age, now),
         "vix_engine": read_csv("VIX engine v3", resolve(src["vix_engine"]), "Date", file_age, now),
         "gex": read_csv("Dealer gamma (GEX) SPY/QQQ", resolve(src["gex_proxy"]), "Date", file_age, now),
         "liquidity_monitor": read_csv("Liquidity monitor", resolve(src["liquidity_monitor"]), "Date", file_age, now),

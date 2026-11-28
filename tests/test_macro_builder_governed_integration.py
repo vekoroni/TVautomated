@@ -4,6 +4,7 @@ import csv
 import hashlib
 import io
 import json
+import pytest
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -13,6 +14,23 @@ from scripts.macro_quant_packet import build_macro_quant_packet
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture(autouse=True)
+def synthetic_market_capture(tmp_path,monkeypatch):
+    """Test definitions instead of a dependency on the live dropbox or untracked exports."""
+    folder=tmp_path/'market';folder.mkdir()
+    (folder/'report_fixture.json').write_text(json.dumps({'report_date':'2026-09-18','data_quality':{'fred_series_retrieved':1}}),encoding='utf-8')
+    files={
+      'macro_20260918_120000.csv':'Date,Metric,Value\n2026-09-18,VIX,15\n',
+      'forward_bias_fixture.csv':'horizon,direction,bullish_prob_pct\nshort_1_5d,NEUTRAL,50\n',
+      'breadth_rsp_spy.csv':'Date,Ratio\n2026-09-18,1\n',
+      'macro_series_threshold_flags.csv':'Date,series,flag\n2026-09-18,DXY,GREEN\n',
+      'sectors_20260918_120000.csv':'Date,Ticker,Return_30d\n2026-09-18,XLC,1\n',
+      'vix_term_dxy_snapshot.csv':'as_of_utc,VIX,VIX9D,VIX3M,VVIX,DXY\n2026-09-18T20:00:00Z,15,14,16,90,99\n'}
+    for name,text in files.items():(folder/name).write_text(text,encoding='utf-8')
+    loader=builder.load_data_payload
+    monkeypatch.setattr(builder,'load_data_payload',lambda *a,**k:loader(folder,**k))
 
 
 def _use_complete_gex(tmp_path: Path, monkeypatch) -> None:
@@ -103,9 +121,7 @@ def test_current_market_data_builds_complete_governed_prompt() -> None:
     decoded = expand(document['document'] if set(document) == {'defs', 'document'} else document)
     context_text = json.dumps(decoded['GOVERNED MACRO INPUT CONTEXT'])
 
-    assert payload["input_manifest"]["gex_validation"]["status"] in {
-        "VALIDATED", "SOURCE_UNAVAILABLE",
-    }
+    assert payload["input_manifest"]["gex_validation"]["status"] == 'SOURCE_NOT_PUBLISHED'
     context = builder.build_macro_prompt_context(payload)
     assert context["input_consumption_status"] == "COMPLETE"
     assert len(context["input_consumption_ledger"]) == len(payload["input_manifest"]["entries"])
@@ -117,7 +133,7 @@ def test_current_market_data_builds_complete_governed_prompt() -> None:
     if payload["input_manifest"]["gex_validation"]["status"] == "VALIDATED":
         assert '"top_absolute_strikes"' in context_text
     else:
-        assert '"SOURCE_UNAVAILABLE"' in context_text
+        assert '"SOURCE_NOT_PUBLISHED"' in context_text
         assert "gex_proxy_csv" not in payload["data"]
         macro = builder.apply_market_data_overrides(_model_macro(), payload)
         macro = builder.apply_macro_input_governance(macro, payload)

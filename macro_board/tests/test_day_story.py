@@ -17,6 +17,13 @@ import pytest
 
 from macro_board import day_story as ds
 
+
+@pytest.fixture(autouse=True)
+def isolate_fake_provider_budget(monkeypatch):
+    """These injected-client unit fixtures must not reserve the branch's run ledger."""
+    from contracts import macro_build_budget
+    monkeypatch.setattr(macro_build_budget,'authorize_stage',lambda *a,**k:'OFFLINE_FAKE_CLIENT')
+
 BANDS = {"1": 0.1, "5": 0.25, "20": 0.5}
 WINDOWS = {"day": "1", "short": "5", "long": "20"}
 

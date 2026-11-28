@@ -133,13 +133,17 @@ def test_fingerprint_does_not_change_for_capture_clock_alone(root):
 
 
 def test_packet_refuses_budget_before_any_api_request(root,monkeypatch):
-    monkeypatch.setattr(budget,'authorize_stage',lambda *a,**k:(_ for _ in ()).throw(ValueError('DAILY_FULL_BUILD_LIMIT_REACHED')))
-    tree=ast.parse((ROOT/'build_macro_json.py').read_text(encoding='utf-8-sig'))
-    guard=next(n for n in ast.walk(tree) if isinstance(n,ast.If) and ast.unparse(n.test)=='not args.dry_run' and any(isinstance(x,ast.Name) and x.id=='authorize_stage' for x in ast.walk(n)))
-    program=ast.fix_missing_locations(ast.Module(body=[guard],type_ignores=[]))
-    with pytest.raises(SystemExit) as error:
-        exec(compile(program,'offline_budget_guard','exec'),{'args':SimpleNamespace(dry_run=False),'BASE_DIR':root,'sys':sys,'log':SimpleNamespace(error=lambda *a:None)})
-    assert error.value.code==7
+    import build_macro_json as builder
+    from contracts import macro_api_cost as cost
+    stages=[]
+    def refuse(root,stage,request,client_factory,**kw):
+        stages.append(stage)
+        raise ValueError('DAILY_FULL_BUILD_LIMIT_REACHED')
+    monkeypatch.setattr(cost,'budgeted_message',refuse)
+    monkeypatch.setattr(builder,'_anthropic_client',lambda:pytest.fail('No API client'))
+    with pytest.raises(ValueError,match='DAILY_FULL_BUILD_LIMIT_REACHED'):
+        builder.call_macro_api('OFFLINE FIXTURE')
+    assert stages==['MACRO_SYNTHESIS']
 
 
 def test_board_refuses_budget_before_client_creation(tmp_path,monkeypatch):

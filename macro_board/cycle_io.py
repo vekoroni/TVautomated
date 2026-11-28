@@ -20,14 +20,81 @@ def digest(value):
     return hashlib.sha256(encoded(value)).hexdigest()
 
 
+def process_alive(pid):
+    """True when ``pid`` is a running process. Never signals it: on Windows ``os.kill(pid, 0)`` terminates."""
+    if not isinstance(pid, int) or pid <= 0:
+        return False
+    if os.name == 'nt':
+        import ctypes
+        from ctypes import wintypes
+        kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        kernel.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+        kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+        handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return ctypes.get_last_error() == 5  # access denied: the process exists
+        try:
+            code = wintypes.DWORD()
+            return bool(kernel.GetExitCodeProcess(handle, ctypes.byref(code))) and code.value == 259  # STILL_ACTIVE
+        finally:
+            kernel.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _stale_after_minutes():
+    """Configured age after which a dead writer's lock may be set aside (S1.8, ACK 27 Nov 2026). None = never."""
+    try:
+        policy = json.loads((Path(__file__).resolve().parents[1] / 'config/macro_operating_cycle_v1.json').read_text(encoding='utf-8-sig'))
+    except (OSError, ValueError):
+        return None
+    value = policy.get('writer_lock_stale_after_minutes')
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0 else None
+
+
+def _set_aside_if_stale(lock, stale_after_minutes):
+    if stale_after_minutes is None or not lock.exists():
+        return False
+    import time
+    try:
+        content = lock.read_bytes()
+        age_minutes = (time.time() - lock.stat().st_mtime) / 60
+        pid = int(content.decode('ascii', 'replace').strip() or 0)
+    except (OSError, ValueError):
+        return False
+    if age_minutes < stale_after_minutes or process_alive(pid):
+        return False
+    audit = lock.with_name(f'.writer.lock.stale.{int(time.time())}.{uuid.uuid4().hex[:8]}')
+    audit.write_bytes(content)
+    try:
+        lock.unlink()
+    except FileNotFoundError:
+        pass
+    return True
+
+
 @contextmanager
-def writer(folder):
+def writer(folder, stale_after_minutes=...):
     folder = Path(folder); folder.mkdir(parents=True, exist_ok=True)
     lock = folder / '.writer.lock'
+    if stale_after_minutes is ...:
+        stale_after_minutes = _stale_after_minutes()
     try:
         fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
     except FileExistsError:
-        raise WriterBusy(f'MACRO_CYCLE_WRITER_BUSY: {lock}') from None
+        if not _set_aside_if_stale(lock, stale_after_minutes):
+            raise WriterBusy(f'MACRO_CYCLE_WRITER_BUSY: {lock}') from None
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            raise WriterBusy(f'MACRO_CYCLE_WRITER_BUSY: {lock}') from None
     try:
         os.write(fd, str(os.getpid()).encode()); os.close(fd)
         yield
@@ -90,15 +157,18 @@ def read_records(path):
     return rows
 
 
-def append_records(path, records):
+def append_records(path, records, ignore_on_conflict=()):
+    """Append new identities only. ``ignore_on_conflict`` names fields (such as the assessment clock) that may
+    differ for the same identity without being a conflict; the first stored row is kept (S1.5, ACK 27 Nov 2026)."""
     path = Path(path)
+    strip = lambda r: {k: v for k, v in r.items() if k not in ignore_on_conflict}  # noqa: E731
     with writer(path.parent):
         seen = {r['record_id']: r for r in read_records(path)}
         new = []
         for row in records:
             rid = row['record_id']
             if rid in seen:
-                if seen[rid] != row: raise ValueError(f'Conflicting append-only identity: {rid}')
+                if strip(seen[rid]) != strip(row): raise ValueError(f'Conflicting append-only identity: {rid}')
             else:
                 new.append(row); seen[rid] = row
         if new:

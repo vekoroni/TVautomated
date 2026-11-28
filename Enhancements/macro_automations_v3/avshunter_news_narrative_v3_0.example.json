@@ -1,0 +1,115 @@
+{
+  "contract_version": "avshunter_news_narrative_v3_0",
+  "producer": {"name": "AVSHUNTER_NEWS_NARRATIVE", "platform": "CHATGPT", "slot": "PRE_US_OPEN"},
+  "run_id": "NN_20261127T113000Z_PRE_US_OPEN",
+  "previous_run_id": "NN_20261127T063000Z_ASIA_CLOSE",
+  "generated_at_utc": "2026-11-27T11:30:00Z",
+  "evidence_cutoff_utc": "2026-11-27T11:20:00Z",
+  "session": {"us_session_date": "2026-11-27", "market_state": "PRE_OPEN"},
+  "authority": "ADVISORY_ONLY",
+  "manual_review_required": true,
+  "automatic_execution": false,
+  "source_kind": "LLM",
+  "developments": [
+    {
+      "item_id": "DEV_20261125_CHIP_EXPORT_LICENCE_RULE",
+      "category": "TRADE_TARIFFS",
+      "change": "UPDATED",
+      "headline": "ILLUSTRATIVE: export-licence rule for advanced chips takes effect",
+      "summary": "ILLUSTRATIVE ONLY. The rule text was published by the agency; two wire services report shipment pauses at one supplier. The supplier has not confirmed.",
+      "status": "CONFIRMED_MULTI_SOURCE",
+      "first_reported_at_utc": "2026-11-25T14:05:00Z",
+      "sources": [
+        {"publisher": "Example Agency", "url": "https://www.example.com/rule-text", "source_class": "OFFICIAL", "published_at_utc": "2026-11-25T14:00:00Z", "retrieved_at_utc": "2026-11-27T11:10:00Z"},
+        {"publisher": "Example Wire", "url": "https://www.example.com/wire-story", "source_class": "WIRE", "published_at_utc": "2026-11-26T08:15:00Z", "retrieved_at_utc": "2026-11-27T11:11:00Z"}
+      ],
+      "independent_source_count": 2,
+      "affected": {"etfs": ["SMH", "QQQ"], "sectors": ["SEMICONDUCTORS"], "tickers": ["NVDA"]},
+      "direction_hypothesis": {
+        "bias": "SECTOR_NEGATIVE",
+        "mechanism": "Lost export revenue and guidance risk for semiconductor names with exposure to the restricted market.",
+        "contradicting_evidence": "Supplier has not confirmed a halt; prior rules were followed by licence approvals.",
+        "what_would_change_this": "Supplier statement that licences were granted, or the agency delaying the effective date."
+      },
+      "related_measured_series": ["SMH", "QQQ", "NVDA"]
+    }
+  ],
+  "event_guards": [
+    {
+      "guard_id": "GRD_20261127_HOLIDAY_THIN_LIQUIDITY",
+      "change": "NEW",
+      "name": "Half-day session after a US holiday",
+      "reason": "Shortened session and thin liquidity; moves may not hold into the next full session.",
+      "window_start_utc": "2026-11-27T14:30:00Z",
+      "window_end_utc": "2026-11-27T18:00:00Z",
+      "affected_etfs": ["SPY", "QQQ", "IWM"],
+      "linked_item_ids": []
+    }
+  ],
+  "candidate_tickers": [
+    {"ticker": "NVDA", "catalyst": "Export-licence rule and supplier response", "catalyst_date": "2026-11-27", "direction_hypothesis": "UNCLEAR", "linked_item_ids": ["DEV_20261125_CHIP_EXPORT_LICENCE_RULE"]}
+  ],
+  "narrative": {
+    "house_view": "ILLUSTRATIVE ONLY. Breadth-led recovery attempt with semiconductor leadership under policy pressure; credit and funding are the deciding evidence.",
+    "what_is_priced_in": "A December policy move is widely reported as expected; the export rule is known but its revenue impact is not.",
+    "key_uncertainties": ["Whether the supplier confirms the shipment pause", "Whether credit spreads stop widening"],
+    "shared_deadline_utc": "2026-12-04T21:00:00Z",
+    "scenarios": [
+      {
+        "scenario_id": "SCN_20261127_BROADENING_HOLDS",
+        "rank": 1,
+        "type": "CONTINUATION",
+        "description": "Small caps and equal-weight keep leading while semiconductors lag.",
+        "evidence_for": ["Equal-weight leadership reported in the last two sessions"],
+        "evidence_against": ["Semiconductor policy pressure may spread to the broad index"],
+        "invalidation": [{"series": "BAMLH0A0HYM2", "operator": "GE", "level": 4.0, "unit": "PERCENT"}],
+        "linked_item_ids": ["DEV_20261125_CHIP_EXPORT_LICENCE_RULE"]
+      },
+      {
+        "scenario_id": "SCN_20261127_STAND_ASIDE",
+        "rank": 2,
+        "type": "STAND_ASIDE",
+        "description": "Holiday-thin trading gives no reliable confirmation either way.",
+        "evidence_for": ["Half-day session", "No major scheduled US release today"],
+        "evidence_against": ["A confirmed supplier statement would be a real catalyst"],
+        "invalidation": [{"series": "SPY", "operator": "CLOSES_BELOW", "level": 700.0, "unit": "USD"}],
+        "linked_item_ids": ["GRD_20261127_HOLIDAY_THIN_LIQUIDITY"]
+      }
+    ],
+    "residual_description": "Any outcome not covered above, including a policy surprise unrelated to these developments.",
+    "event_calls": [
+      {
+        "call_id": "CAL_20261127_SUPPLIER_CONFIRMS_PAUSE",
+        "event_ref": null,
+        "statement": "The supplier publicly confirms a shipment pause before the deadline.",
+        "resolves_by_utc": "2026-12-04T21:00:00Z",
+        "resolution": null,
+        "relationships": []
+      }
+    ],
+    "etf_expressions": [
+      {
+        "etf": "IWM",
+        "scenario_id": "SCN_20261127_BROADENING_HOLDS",
+        "expression": "LONG_CALLS_CONDITIONAL",
+        "rationale": "Expresses continued small-cap leadership if credit stabilises.",
+        "confirmation_required": ["IWM holds its prior-session gain at the next full-session close"]
+      }
+    ]
+  },
+  "unmeasured_context": {
+    "fund_flows": [
+      {"scope": "EQUITY", "region": "US", "label": "US equity funds, weekly net", "net_flow_usd_bn": -1.5, "week_ending": "2026-11-25", "source": {"publisher": "Example Flows Publisher", "url": "https://www.example.com/flows", "source_class": "MAJOR_OUTLET", "published_at_utc": "2026-11-26T21:00:00Z", "retrieved_at_utc": "2026-11-27T11:12:00Z"}}
+    ],
+    "geopolitical_assessment": {
+      "state": "ELEVATED",
+      "hormuz_shipping_state": "DISRUPTION_REPORTED",
+      "evidence": "ILLUSTRATIVE ONLY. Maritime security notices report incidents; no independent measure of physical throughput.",
+      "sources": [{"publisher": "Example Maritime Authority", "url": "https://www.example.com/notice", "source_class": "OFFICIAL", "published_at_utc": "2026-11-26T19:00:00Z", "retrieved_at_utc": "2026-11-27T11:13:00Z"}]
+    },
+    "positioning_commentary": []
+  },
+  "unknowns": [
+    {"topic": "Physical Hormuz throughput", "reason": "No source with a measured daily flow was found."}
+  ]
+}

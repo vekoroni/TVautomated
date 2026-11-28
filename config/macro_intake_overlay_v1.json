@@ -1,0 +1,40 @@
+{
+  "contract_version": "macro_intake_overlay_v1",
+  "calc_version": "s7_intake_overlay_20261128_v1",
+  "authority": "ADVISORY_ONLY",
+  "basis": "S7 (ACK D-1/D-2, 27 Nov 2026): a derived overlay built from our measured sources and placed beside the GPT captures. The measured value wins for the same series; the GPT value is shown beside it with its own note and time; the GPT files are never rewritten. Series, units and identities come from the typed tripwire registry (config/macro_operating_cycle_v1.json). A GPT field is mapped only where it names the same identity we measure; a different identity (for example GPT EUR/USD spot vs FRED DEXUSEU noon buying rate, or DXY with no dated measured source) is not mapped, so no proxy resolves it.",
+  "verdicts": {
+    "AGREE": "Both present and within tolerance in the measured unit.",
+    "DISAGREE": "Both present and outside tolerance; listed for ACK's investigation with the gap and both timestamps.",
+    "GPT_ONLY": "GPT supplies a value; we hold no current measured value for that series (reason given).",
+    "MEASURED_ONLY": "GPT leaves the field empty; the measured value is supplied.",
+    "MISSING": "Neither side has a value; missing is not neutral."
+  },
+  "tolerance_basis": "ACK Q1 (27 Nov 2026): 1 bp for rates and spreads (0.01 percentage points), 0.05 index points for VIX, 0.01 percentage points for OAS. Settlement prices compare to half a tick (0.005 USD). Target-range limits are administered values and must match exactly. TGA is published to the million (1 million USD). Each tolerance is stated in the measured series unit; the GPT value is converted to that unit first.",
+  "usmi_as_of_path": "analysis_window.as_of_utc",
+  "observed_keys": ["observed_at_utc", "observation_time_utc", "rates_observed_at_utc", "observation_date", "rates_observation_date", "observation_week_ending"],
+  "note_suffixes": ["_provenance", "_note", "_observation", "_context"],
+  "fields": [
+    {"feed": "usmi", "gpt_path": "cross_asset.equities.last_us_cash_session.vix_close", "label": "VIX close (last US cash session)", "series": "VIX", "gpt_unit": "INDEX_POINTS", "tolerance": 0.05},
+    {"feed": "usmi", "gpt_path": "cross_asset.volatility.vix_spot", "label": "VIX spot", "series": "VIX", "gpt_unit": "INDEX_POINTS", "tolerance": 0.05},
+    {"feed": "usmi", "gpt_path": "cross_asset.volatility.official_cboe_page_spot_display.vix_spot_display", "label": "VIX (Cboe page display)", "series": "VIX", "gpt_unit": "INDEX_POINTS", "tolerance": 0.05},
+    {"feed": "usmi", "gpt_path": "cross_asset.rates.official_previous_day.us_2y_pct", "label": "2Y yield (official previous day)", "series": "DGS2", "gpt_unit": "PERCENT", "tolerance": 0.01},
+    {"feed": "usmi", "gpt_path": "cross_asset.rates.official_previous_day.us_10y_pct", "label": "10Y yield (official previous day)", "series": "DGS10", "gpt_unit": "PERCENT", "tolerance": 0.01},
+    {"feed": "usmi", "gpt_path": "cross_asset.rates.official_previous_day.curve_2s10s_bp", "label": "2s10s curve (official previous day)", "series": "SPREAD_2Y10Y", "gpt_unit": "BASIS_POINTS", "tolerance": 0.01},
+    {"feed": "usmi", "gpt_path": "cross_asset.rates.us_2y_pct", "label": "2Y yield (headline)", "series": "DGS2", "gpt_unit": "PERCENT", "tolerance": 0.01},
+    {"feed": "usmi", "gpt_path": "cross_asset.rates.us_10y_pct", "label": "10Y yield (headline)", "series": "DGS10", "gpt_unit": "PERCENT", "tolerance": 0.01},
+    {"feed": "usmi", "gpt_path": "cross_asset.rates.fed_target_range_pct.lower", "label": "Fed target range lower", "series": "DFEDTARL", "gpt_unit": "PERCENT", "tolerance": 0.0},
+    {"feed": "usmi", "gpt_path": "cross_asset.rates.fed_target_range_pct.upper", "label": "Fed target range upper", "series": "DFEDTARU", "gpt_unit": "PERCENT", "tolerance": 0.0},
+    {"feed": "usmi", "gpt_path": "cross_asset.liquidity.sofr_pct", "label": "SOFR", "series": "SOFR", "gpt_unit": "PERCENT", "tolerance": 0.01},
+    {"feed": "usmi", "gpt_path": "cross_asset.liquidity.effr_pct", "label": "EFFR", "series": "EFFR", "gpt_unit": "PERCENT", "tolerance": 0.01},
+    {"feed": "usmi", "gpt_path": "cross_asset.liquidity.tga_usd_bn", "label": "Treasury General Account", "series": "WTREGEN", "gpt_unit": "BILLIONS_USD", "tolerance": 1.0},
+    {"feed": "usmi", "gpt_path": "cross_asset.credit.hy_oas_pct", "label": "HY OAS", "series": "BAMLH0A0HYM2", "gpt_unit": "PERCENT", "tolerance": 0.01},
+    {"feed": "usmi", "gpt_path": "cross_asset.oil_inflation.wti_usd_bbl", "label": "WTI front month", "series": "/CL", "gpt_unit": "USD_PER_BARREL", "tolerance": 0.005}
+  ],
+  "unit_conversions": {
+    "PERCENT->BASIS_POINTS": 100,
+    "BASIS_POINTS->PERCENT": 0.01,
+    "MILLIONS_USD->BILLIONS_USD": 0.001,
+    "BILLIONS_USD->MILLIONS_USD": 1000
+  }
+}

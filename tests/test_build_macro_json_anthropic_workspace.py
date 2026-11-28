@@ -22,7 +22,7 @@ def test_anthropic_client_uses_configured_workspace(monkeypatch):
     build_macro_json._anthropic_client()
 
     assert calls == [
-        {"default_headers": {"anthropic-workspace-id": "wrkspc_configured"}}
+        {"default_headers": {"anthropic-workspace-id": "wrkspc_configured"}, "max_retries": 0}
     ]
 
 

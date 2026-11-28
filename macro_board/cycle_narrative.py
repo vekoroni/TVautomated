@@ -9,6 +9,27 @@ SECTIONS = ('what_changed', 'transmission', 'house_view', 'wrong_worlds', 'centr
             'forced_flows', 'confirmation_divergence', 'etf_book', 'what_changes_our_mind')
 
 
+def authored_input_freshness(author, as_of_session, policy):
+    """S1.6 (ACK Q5 27 Nov 2026): age of the authored input in completed US sessions after its authoring date.
+    Older than ``authored_input_max_age_sessions`` (versioned config) is STALE and can never be shown as current."""
+    limit = policy.get('authored_input_max_age_sessions')
+    if not isinstance(limit, int) or isinstance(limit, bool) or limit < 0:
+        raise ValueError('authored_input_max_age_sessions must be a non-negative integer in the cycle policy')
+    if not author:
+        return {'status': 'NOT_SUPPLIED', 'age_sessions': None, 'limit_sessions': limit}
+    from datetime import date, timedelta
+    from zoneinfo import ZoneInfo
+    from avshunter.shared.xnys_calendar import is_xnys_session
+    stamp = author.get('authored_at_utc', author['as_of_utc'])
+    authored = datetime.fromisoformat(stamp.replace('Z', '+00:00')).astimezone(ZoneInfo('America/New_York')).date()
+    session, day, age = date.fromisoformat(as_of_session), authored + timedelta(days=1), 0
+    while day <= session:
+        age += is_xnys_session(day)
+        day += timedelta(days=1)
+    return {'status': 'STALE' if age > limit else 'CURRENT', 'age_sessions': age, 'limit_sessions': limit,
+            'authored_at_utc': stamp}
+
+
 def validate_author_input(author):
     if not author: return
     if author.get('authority') != 'ADVISORY_ONLY': raise ValueError('Authored input must be advisory')
@@ -33,6 +54,9 @@ def validate_author_input(author):
         p = call.get('probability')
         if p is not None and (isinstance(p, bool) or number(p) is None or not 0 <= float(p) <= 1):
             raise ValueError('Probability must be explicit unknown or finite 0..1')
+    if 'alerts' in author:  # S5.1: v2 typed alerts (series, operator, level, unit, meaning)
+        from .cycle_tripwires import validate_alerts
+        validate_alerts(author['alerts'])
     for world in author.get('wrong_worlds', []):
         trip = world.get('tripwire') or {}
         if not trip.get('series') or number(trip.get('level')) is None or trip.get('operator') not in ('GT', 'GE', 'LT', 'LE', 'EQ'):
@@ -90,6 +114,7 @@ def assemble(payload, sources, changes, calendar, policy, manifest, author=None,
             'authored_interpretation': author.get('confirmation_divergence') or missing}},
         {'key': 'etf_book', 'data': {'expressions': expressions, 'status': 'AUTHORED' if expressions else 'MISSING'}},
         {'key': 'what_changes_our_mind', 'data': author.get('what_changes_our_mind') or missing}]
+    governed['authored_input_freshness'] = authored_input_freshness(author, payload['as_of_session'], policy)
     n = {'contract_version': 'macro_narrative_v1', 'calc_version': policy['calc_version'],
          'authority': 'ADVISORY_ONLY', 'as_of_session': payload['as_of_session'],
          'information_cutoff_utc': payload['built_at_utc'], 'cycle_kind': (payload.get('build') or {}).get('kind', 'REPLAY'),
@@ -119,6 +144,7 @@ def assemble(payload, sources, changes, calendar, policy, manifest, author=None,
         complete = all(author.get(k) for k in ('transmission', 'house_view', 'central_bank_vs_price', 'etf_book', 'what_changes_our_mind'))
         complete = complete and house.get('probability') is not None and bool(author.get('event_forecasts')) and governed['market_scenarios'].get('partition') == 'ORDERED_EXHAUSTIVE'
         n['status'] = 'COMPLETE_WITH_EVIDENCE_LIMITATIONS' if complete else 'INCOMPLETE_AUTHORED_INPUT'
+    if governed['authored_input_freshness']['status'] == 'STALE': n['status'] = 'STALE_AUTHORED_INPUT'
     n['narrative_id'] = 'macro_' + payload['as_of_session'] + '_' + digest(n)[:24]
     validate(n)
     return n
@@ -136,7 +162,7 @@ def validate(n):
         raise ValueError('Version/lineage/identity required')
     from .cycle_evidence import DRIVERS
     if not set(DRIVERS).issubset(n['driver_readings']): raise ValueError('All driver readings required, including explicit missing')
-    if n['status'] not in ('COMPLETE', 'COMPLETE_WITH_EVIDENCE_LIMITATIONS', 'INCOMPLETE_AUTHORED_INPUT', 'RESEARCH_DRAFT'):
+    if n['status'] not in ('COMPLETE', 'COMPLETE_WITH_EVIDENCE_LIMITATIONS', 'INCOMPLETE_AUTHORED_INPUT', 'RESEARCH_DRAFT', 'STALE_AUTHORED_INPUT'):
         raise ValueError('Invalid narrative status')
     ts = datetime.fromisoformat(n['information_cutoff_utc'].replace('Z', '+00:00'))
     if ts.tzinfo is None: raise ValueError('Information cutoff must carry timezone')
@@ -183,22 +209,14 @@ def validate(n):
             raise ValueError('Complete narrative requires house probability and two/three wrong worlds')
 
 
-def tripwires(author, measurements, previous=None):
-    """Evaluate only explicitly identified saved series. Alerts are not trade vetoes."""
-    old = {r['call_id']: r for r in (previous or [])}
-    out = []
-    ops = {'GT': lambda a, b: a > b, 'GE': lambda a, b: a >= b,
-           'LT': lambda a, b: a < b, 'LE': lambda a, b: a <= b, 'EQ': lambda a, b: a == b}
-    for call in (author or {}).get('wrong_worlds', []):
-        t = call['tripwire']; m = measurements.get(t['series']) or {}
-        value = number(m.get('value'))
-        assessed = value is not None and m.get('status') == 'OK'
-        fired = ops[t['operator']](value, float(t['level'])) if assessed else None
-        out.append({'call_id': call['call_id'], 'tripwire': t, 'measurement': m,
-                    'fired': fired, 'newly_fired': fired is True and old.get(call['call_id'], {}).get('fired') is not True,
-                    'status': 'TRIGGERED' if fired else 'NOT_TRIGGERED' if assessed else 'UNASSESSED_SOURCE',
-                    'authority': 'ADVISORY_ONLY'})
-    return out
+def tripwires(author, measurements, previous=None, policy=None):
+    """S5 (27 Nov 2026): delegates to the one typed tripwire owner (macro_board/cycle_tripwires.py). Alerts are not
+    trade vetoes; a condition is assessed only against its own registered series and unit."""
+    from .cycle_tripwires import tripwires as typed
+    if policy is None:
+        from .operating_cycle import load_policy
+        policy = load_policy()
+    return typed(author, measurements, policy, previous)
 
 
 def render(n):

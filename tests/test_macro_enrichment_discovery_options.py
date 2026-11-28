@@ -24,7 +24,7 @@ def test_macro_enrichment_stamps_discovery_and_options_advisory_score() -> None:
 
         result = enrich_discovery_csv(
             discovery_csv,
-            ROOT / "dropbox" / "macro" / "macro_intelligence_latest.json",
+            ROOT / "tests" / "fixtures" / "macro_delivery_20261022" / "macro.json",
             ROOT / "tests" / "fixtures" / "macro_enrichment_delta_sample.json",
         )
 

@@ -1,0 +1,97 @@
+{
+  "contract_version": "avshunter_event_calendar_v3_0",
+  "producer": {"name": "AVSHUNTER_EVENT_CALENDAR", "platform": "CHATGPT", "slot": "EARLY_UK"},
+  "run_id": "EC_20261127T070000Z_EARLY_UK",
+  "previous_run_id": "EC_20261126T190000Z_POST_US_CLOSE",
+  "generated_at_utc": "2026-11-27T07:00:00Z",
+  "evidence_cutoff_utc": "2026-11-27T06:50:00Z",
+  "session": {"us_session_date": "2026-11-27", "market_state": "PRE_OPEN"},
+  "calendar_window": {"from_date": "2026-11-27", "to_date": "2026-12-04"},
+  "authority": "ADVISORY_ONLY",
+  "manual_review_required": true,
+  "automatic_execution": false,
+  "source_kind": "LLM",
+  "releases": [
+    {
+      "event_id": "US_ISM_MANUFACTURING_PMI_2026_M11",
+      "change": "STILL_SCHEDULED",
+      "region": "US",
+      "currency": "USD",
+      "producer_agency": "Institute for Supply Management",
+      "indicator_code": "ISM_MANUFACTURING_PMI",
+      "indicator_name": "ISM manufacturing PMI",
+      "reference_period": "2026-M11",
+      "unit": "INDEX_LEVEL",
+      "importance": "HIGH",
+      "scheduled_release_utc": "2026-12-01T15:00:00Z",
+      "status": "SCHEDULED",
+      "consensus": {"value": 49.0, "range_low": 48.0, "range_high": 50.2, "source": {"publisher": "Example Consensus Publisher", "url": "https://www.example.com/consensus", "source_class": "MAJOR_OUTLET", "published_at_utc": "2026-11-26T20:00:00Z", "retrieved_at_utc": "2026-11-27T06:40:00Z"}},
+      "actual": null,
+      "prior": null,
+      "us_reported_vs_consensus": "NOT_RELEASED",
+      "interpretation": {
+        "transmission": "ILLUSTRATIVE ONLY. A reading above 50 would support cyclicals and small caps; below 48 would add to growth concerns.",
+        "counter_case": "Seasonal and holiday distortions can make one month misleading.",
+        "assets_to_watch": ["IWM", "XLI", "DGS2"]
+      },
+      "affected_etfs": ["IWM", "XLI", "SPY"]
+    },
+    {
+      "event_id": "KR_BOK_POLICY_RATE_2026_D1126",
+      "change": "RELEASED",
+      "region": "KR",
+      "currency": "KRW",
+      "producer_agency": "Bank of Korea",
+      "indicator_code": "BOK_POLICY_RATE",
+      "indicator_name": "Bank of Korea base rate",
+      "reference_period": "2026-D1126",
+      "unit": "RATE_PERCENT",
+      "importance": "MEDIUM",
+      "scheduled_release_utc": "2026-11-26T01:00:00Z",
+      "status": "RELEASED",
+      "consensus": {"value": 2.5, "range_low": null, "range_high": null, "source": {"publisher": "Example Wire", "url": "https://www.example.com/bok-preview", "source_class": "WIRE", "published_at_utc": "2026-11-25T09:00:00Z", "retrieved_at_utc": "2026-11-27T06:41:00Z"}},
+      "actual": {"value": 2.75, "released_at_utc": "2026-11-26T01:00:00Z", "official_source_url": "https://www.example.com/bok-decision"},
+      "prior": {"value": 2.5, "released_at_utc": "2026-10-23T01:00:00Z", "official_source_url": "https://www.example.com/bok-previous"},
+      "us_reported_vs_consensus": "NOT_APPLICABLE",
+      "interpretation": {
+        "transmission": "ILLUSTRATIVE ONLY. A surprise hike in Asia adds to global tightening pressure on rate-sensitive sectors.",
+        "counter_case": "Local currency defence rather than a global signal.",
+        "assets_to_watch": ["USDJPY", "DGS2", "XLRE"]
+      },
+      "affected_etfs": ["XLRE", "TLT"]
+    }
+  ],
+  "central_bank_decisions": [
+    {
+      "decision_id": "CB_FED_20261216",
+      "change": "STILL_SCHEDULED",
+      "bank": "FED",
+      "bank_name_if_other": null,
+      "meeting_date": "2026-12-16",
+      "decision_at_utc": null,
+      "status": "SCHEDULED",
+      "consensus": {"policy_rate_percent": null, "description": "ILLUSTRATIVE ONLY. Reports describe a 25 bp increase as widely expected.", "source": {"publisher": "Example Wire", "url": "https://www.example.com/fed-preview", "source_class": "WIRE", "published_at_utc": "2026-11-26T12:00:00Z", "retrieved_at_utc": "2026-11-27T06:42:00Z"}},
+      "decision": null,
+      "statement_summary": null,
+      "dissents": [],
+      "interpretation": null
+    }
+  ],
+  "fed_speak": [
+    {
+      "speech_id": "FS_20261125_EXAMPLE_GOVERNOR",
+      "speaker": "Example Governor",
+      "role": "Board of Governors",
+      "voter_current_year": true,
+      "venue": "Example economic club",
+      "spoken_at_utc": "2026-11-25T17:00:00Z",
+      "stance": "HAWKISH",
+      "key_points": ["ILLUSTRATIVE ONLY. Inflation progress has stalled", "Open to further tightening"],
+      "policy_relevance": "HIGH",
+      "source": {"publisher": "Example Central Bank", "url": "https://www.example.com/speech", "source_class": "OFFICIAL", "published_at_utc": "2026-11-25T17:30:00Z", "retrieved_at_utc": "2026-11-27T06:43:00Z"}
+    }
+  ],
+  "unknowns": [
+    {"topic": "Consensus for US continuing claims", "reason": "No published consensus found."}
+  ]
+}
