@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:avshunter:macro_narrative_draft_v1",
+  "description": "One additional FULL synthesis response block. System stamps author, clocks, source binding and RESEARCH_DRAFT. Semantic validation: macro_board.full_narrative_handoff. Maximum canonical UTF-8 size 16384 bytes.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["transmission", "house_view", "market_scenarios", "event_forecasts", "central_bank_vs_price", "confirmation_divergence", "etf_book", "what_changes_our_mind", "section_status"],
+  "properties": {
+    "transmission": {"type": "object"},
+    "house_view": {"type": "object", "required": ["statement", "probability"], "properties": {"statement": {"type": ["string", "null"]}, "probability": {"type": ["number", "null"], "minimum": 0, "maximum": 1}}},
+    "market_scenarios": {"type": "object", "required": ["partition"], "properties": {"partition": {"enum": ["NOT_ASSERTED", "ORDERED_EXHAUSTIVE"]}, "worlds": {"type": "array", "maxItems": 4}}},
+    "event_forecasts": {"type": "array", "maxItems": 4},
+    "probability_constraints": {"type": "array"},
+    "central_bank_vs_price": {"type": "object"},
+    "confirmation_divergence": {"type": "object"},
+    "etf_book": {"type": "array", "maxItems": 3},
+    "what_changes_our_mind": {"type": "object"},
+    "forced_flow_predictions": {"type": "array"},
+    "section_status": {
+      "type": "object",
+      "required": ["transmission", "house_view", "wrong_worlds", "central_bank_vs_price", "confirmation_divergence", "etf_book", "what_changes_our_mind"],
+      "propertyNames": {"enum": ["transmission", "house_view", "wrong_worlds", "central_bank_vs_price", "confirmation_divergence", "etf_book", "what_changes_our_mind"]},
+      "additionalProperties": {"type": "object", "required": ["status", "reason", "evidence_refs"], "additionalProperties": false, "properties": {"status": {"enum": ["DRAFT", "UNASSESSED", "NOT_APPLICABLE"]}, "reason": {"type": "string", "minLength": 1}, "evidence_refs": {"type": "array", "items": {"type": "string"}}}}
+    }
+  }
+}

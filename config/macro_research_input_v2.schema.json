@@ -7,6 +7,9 @@
   "properties": {
     "input_contract_version": {"const": "macro_research_input_v2"},
     "authority": {"const": "ADVISORY_ONLY"},
+    "source_kind": {"type": "string", "description": "Generated handoffs require LLM; historical source-kind strings remain readable."},
+    "section_status": {"type": "object", "description": "Generated drafts explicitly distinguish DRAFT, UNASSESSED and NOT_APPLICABLE. Semantics and evidence refs checked by full_narrative_handoff."},
+    "draft_handoff": {"type": "object", "required": ["version", "input_manifest_sha256", "evidence_registry"], "properties": {"version": {"const": "full_narrative_handoff_v1"}, "input_manifest_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}, "evidence_registry": {"type": "object"}}},
     "author": {"type": "string", "minLength": 1},
     "as_of_utc": {"type": "string", "format": "date-time"},
     "authored_at_utc": {"type": "string", "format": "date-time"},

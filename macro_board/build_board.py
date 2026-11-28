@@ -925,6 +925,7 @@ def build_intel(external: dict, packet: dict | None) -> dict:
 
     intel: dict = {}
     if packet:
+        intel['narrative_handoff']=(packet.get('_builder_metadata') or {}).get('narrative_handoff')
         keys = ("regime_label", "regime_state", "regime_probability", "macro_conviction", "risk_on_off_switch",
                 "dir_bias", "trend_energy", "vol_mode", "liquidity_pulse", "rates_impulse", "usd_state",
                 "credit_state", "credit_risk_score", "sector_lead", "sector_avoid", "horizon_routing", "notes",

@@ -30,7 +30,7 @@ def authored_input_freshness(author, as_of_session, policy):
             'authored_at_utc': stamp}
 
 
-def validate_author_input(author):
+def validate_author_input(author, *, check_generated=True):
     if not author: return
     if author.get('authority') != 'ADVISORY_ONLY': raise ValueError('Authored input must be advisory')
     if not author.get('author') or not author.get('as_of_utc'): raise ValueError('Authored source identity/clock required')
@@ -38,6 +38,10 @@ def validate_author_input(author):
     if clock.tzinfo is None: raise ValueError('Authored input needs timezone')
     from .cycle_governance import validate_input
     validate_input(author)
+    if check_generated and (author.get('draft_handoff') or {}).get('version'):
+        from .full_narrative_handoff import validate_generated_author
+        from .operating_cycle import load_policy
+        validate_generated_author(author, load_policy())
     for key in ('house_view', 'central_bank_vs_price'):
         if key in author and not isinstance(author[key], dict): raise ValueError('Authored section must be object')
     calls = []
@@ -114,6 +118,22 @@ def assemble(payload, sources, changes, calendar, policy, manifest, author=None,
             'authored_interpretation': author.get('confirmation_divergence') or missing}},
         {'key': 'etf_book', 'data': {'expressions': expressions, 'status': 'AUTHORED' if expressions else 'MISSING'}},
         {'key': 'what_changes_our_mind', 'data': author.get('what_changes_our_mind') or missing}]
+    section_status = author.get('section_status') or {}
+    if (author.get('draft_handoff') or {}).get('version'):
+        for section in sections:
+            assessment = section_status.get(section['key'])
+            if assessment:
+                if not isinstance(section['data'], dict):
+                    section['data'] = {'interpretation': section['data']}
+                section['data'].update(content_status=assessment['status'],
+                                       content_reason=assessment['reason'], evidence_refs=assessment['evidence_refs'])
+                if assessment['status'] in ('UNASSESSED', 'NOT_APPLICABLE'):
+                    section['data']['status'] = assessment['status']
+                    section['data']['reason'] = assessment['reason']
+        governed['draft_content_status'] = 'DRAFT_WITH_EXPLICIT_GAPS' if any(r['status']=='UNASSESSED' for r in section_status.values()) or house.get('probability') is None else 'CONTENT_PRESENT_REQUIRES_ACK_REVIEW'
+        governed['draft_handoff'] = author['draft_handoff']
+    if payload.get('cycle_authoring_handoff'):
+        governed['handoff_receipt'] = payload['cycle_authoring_handoff']
     governed['authored_input_freshness'] = authored_input_freshness(author, payload['as_of_session'], policy)
     n = {'contract_version': 'macro_narrative_v1', 'calc_version': policy['calc_version'],
          'authority': 'ADVISORY_ONLY', 'as_of_session': payload['as_of_session'],
@@ -143,6 +163,9 @@ def assemble(payload, sources, changes, calendar, policy, manifest, author=None,
     elif author.get('input_contract_version') == 'macro_research_input_v2':
         complete = all(author.get(k) for k in ('transmission', 'house_view', 'central_bank_vs_price', 'etf_book', 'what_changes_our_mind'))
         complete = complete and house.get('probability') is not None and bool(author.get('event_forecasts')) and governed['market_scenarios'].get('partition') == 'ORDERED_EXHAUSTIVE'
+        if section_status and (author.get('draft_handoff') or {}).get('version'):
+            # No fabricated event call or ETF position merely to fill a block.
+            complete = all(r['status'] in ('DRAFT', 'NOT_APPLICABLE') for r in section_status.values()) and house.get('probability') is not None
         n['status'] = 'COMPLETE_WITH_EVIDENCE_LIMITATIONS' if complete else 'INCOMPLETE_AUTHORED_INPUT'
     if governed['authored_input_freshness']['status'] == 'STALE': n['status'] = 'STALE_AUTHORED_INPUT'
     n['narrative_id'] = 'macro_' + payload['as_of_session'] + '_' + digest(n)[:24]

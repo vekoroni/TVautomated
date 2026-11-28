@@ -380,6 +380,9 @@ def format_data_for_prompt(payload: dict) -> str:
         document["GOVERNED MACRO INPUT CONTEXT"] = compact_context(build_macro_prompt_context(payload),audit=audit)
     else:
         document["inputs"] = {k: v for k, v in data.items() if k not in ("us_money_index_advisory", "prior_macro_json", "measured_overlay")}
+    if payload.get('update_mode', 'FULL') == 'FULL':
+        from macro_board.full_narrative_handoff import prompt_contract
+        document['MACRO NARRATIVE DRAFT CONTRACT'] = prompt_contract(payload.get('input_manifest') or {})
     from contracts.macro_prompt_policy import VERSION,digest,policy
     payload['prompt_projection_audit']={'policy_version':VERSION,'policy_sha256':digest(policy()),
         'analysis_as_of_utc':payload.get('loaded_at'),'input_manifest_sha256':(payload.get('input_manifest') or {}).get('manifest_sha256'),
@@ -567,6 +570,10 @@ Produce the final macro_intelligence_latest.json. Output ONLY the raw JSON objec
    risk_on_off_switch: RISK_ON | SELECTIVE_RISK_ON | SELECTIVE_RISK_ON_REDUCED_SIZE | RISK_OFF | RISK_OFF_NEAR_TERM
    liquidity_pulse:    EXPANDING | STABLE | CONTRACTING | STRESS | FLAT
 
+If the input includes MACRO NARRATIVE DRAFT CONTRACT, also return the separate
+macro_narrative_draft block it specifies. That block is research-only and is
+removed before legacy packet validation. It must not change the legacy fields,
+grant approval, select contracts, or judge/rank/filter pipeline tickers.
 Output the JSON now. Raw object only."""
 
 
@@ -618,11 +625,18 @@ def _clean_json_response(raw: str) -> str:
     return cleaned
 
 
+class MacroSynthesisResponse(dict):
+    """Parsed legacy-compatible mapping with an out-of-band exact text capture."""
+    def __init__(self, parsed, raw_text):
+        super().__init__(parsed)
+        self.raw_text = raw_text
+
+
 def _parse_macro_response(raw: str) -> dict:
     parsed = json.loads(_clean_json_response(raw))
     if not isinstance(parsed, dict):
         raise ValueError("macro API response must be one JSON object")
-    return parsed
+    return MacroSynthesisResponse(parsed, raw)
 
 
 def _json_error_context(raw: str, error: json.JSONDecodeError, radius: int = 180) -> str:
@@ -656,7 +670,12 @@ def call_macro_api(data_str: str, dry_run: bool = False) -> dict:
     if getattr(response, "stop_reason", None) == "max_tokens":
         raise RuntimeError("macro packet truncated at the output limit; no automatic paid repair")
     try:
-        return _parse_macro_response(raw)
+        parsed = _parse_macro_response(raw)
+        parsed.provider_metadata = {'response_id': getattr(response, 'id', None),
+                                    'request_id': getattr(response, '_request_id', None),
+                                    'model': getattr(response, 'model', None),
+                                    'stop_reason': getattr(response, 'stop_reason', None)}
+        return parsed
     except (json.JSONDecodeError, ValueError) as exc:
         raise RuntimeError("Invalid macro JSON; no automatic paid repair: " + str(exc)) from exc
 
@@ -1936,6 +1955,7 @@ def main():
 
     # The API wrapper reserves dollars before authorising the existing FULL slot.
     log.info("Calling Anthropic API (single consolidated synthesis request)...")
+    narrative_evidence_cutoff = datetime.now(timezone.utc).isoformat()
     try:
         macro_json = call_macro_api(data_str, dry_run=args.dry_run)
     except (RuntimeError, ValueError) as e:
@@ -1946,6 +1966,12 @@ def main():
     if args.dry_run:
         log.info("[DRY RUN] Done. No files written.")
         return
+
+    # The advisory draft has no route into legacy ticker or trading fields.
+    narrative_response = macro_json
+    narrative_authored_at = datetime.now(timezone.utc).isoformat()
+    from macro_board.full_narrative_handoff import split_response, publish_handoff
+    macro_json, narrative_draft = split_response(narrative_response)
 
     # POST-PROCESSING SAFETY NET v2
     # Ensure all required top-level and extras fields are present.
@@ -2200,6 +2226,18 @@ def main():
     macro_json["_builder_metadata"]["input_consumption_status"] = (
         "COMPLETE_WITH_DEGRADED_EVIDENCE" if macro_json["macro_health"]["status"] == "DEGRADED"
         else "COMPLETE_WITH_LIMITATIONS" if macro_json["macro_health"].get("warnings") else "COMPLETE")
+    from macro_board.operating_cycle import load_policy as load_cycle_policy
+    narrative_receipt = publish_handoff(
+        narrative_draft, response=narrative_response, manifest=payload['input_manifest'],
+        evidence_cutoff=narrative_evidence_cutoff, authored_at=narrative_authored_at,
+        macro_dir=macro_path, state_dir=PIPELINE_MACRO_DIR / 'narrative', policy=load_cycle_policy(),
+        update_mode=payload.get('update_mode', 'FULL'), schema_valid=all_pass,
+        raw_response=getattr(narrative_response, 'raw_text', None),
+        response_metadata=getattr(narrative_response, 'provider_metadata', None))
+    if payload.get('update_mode', 'FULL') == 'FULL':
+        macro_json['_builder_metadata']['narrative_handoff'] = narrative_receipt
+    macro_json['_builder_metadata']['analysis_built_at'] = narrative_authored_at
+    log.info('Narrative handoff: %s (ACK approval remains separate)', narrative_receipt['status'])
 
     # Archive and publish the immutable input identity before advancing the
     # macro latest pointer.

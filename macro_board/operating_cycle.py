@@ -69,14 +69,30 @@ def _documents(raw):
     return out
 
 
-def _authored(path, cutoff, *, approvals=None):
+def _authored(path, cutoff, *, approvals=None, expected_handoff=None):
     """S9 (28 Nov 2026): ACK's approval comes from the AVSHUNTER ledger keyed by content hash and is applied in
     memory only (the authored file is never written); an invalid file fails in plain English."""
-    if not path.exists(): return None
+    if not path.exists():
+        if (expected_handoff or {}).get('installed'):
+            raise ValueError('Narrative handoff says installed but its input file is missing')
+        return None
     from .cycle_authoring import apply_ledger_approval, plain
     author = json.loads(path.read_text(encoding='utf-8-sig'))
+    if (author.get('draft_handoff') or {}).get('version') and (author.get('approval') or {}).get('state') != 'RESEARCH_DRAFT':
+        raise ValueError('Generated input cannot carry its own approval; ACK ledger required')
     ledger = Path(approvals) if approvals is not None else ROOT / load_policy()['author_approvals']
     author = apply_ledger_approval(author, ledger)
+    if (author.get('draft_handoff') or {}).get('version'):
+        if expected_handoff is None:
+            return None  # A historical/legacy packet cannot consume a later automatic draft.
+        expected = expected_handoff or {}
+        if author['draft_handoff'].get('input_manifest_sha256') != expected.get('input_manifest_sha256'):
+            raise ValueError('Generated narrative does not match this FULL input manifest')
+        approved = (author.get('approval') or {}).get('state') == 'ACK_APPROVED_ADVISORY'
+        if expected.get('status') != 'DRAFT_READY_FOR_ACK' and not approved:
+            return None  # Never substitute an older generated draft for a failed new handoff.
+        if hashlib.sha256(path.read_bytes()).hexdigest() != expected.get('author_sha256') and not approved:
+            raise ValueError('Generated narrative bytes changed; explicit ACK review required')
     try:
         validate_author_input(author)
     except ValueError as exc:
@@ -177,6 +193,8 @@ def _run_cycle(payload, *, opens, closes, fred, raw, board_config, output_dir, p
         # Runtime evidence is bound even when calc_version has not changed.
         runtime = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(Path(__file__).parent.glob('cycle_*.py'))}
         runtime[Path(__file__).name] = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+        from . import full_narrative_handoff
+        runtime['full_narrative_handoff.py'] = hashlib.sha256(Path(full_narrative_handoff.__file__).read_bytes()).hexdigest()
         manifest['runtime'] = capture(output_dir, 'runtime_hashes', encoded(runtime))
     previous = None
     pointer = output_dir / 'latest.json'
@@ -325,7 +343,13 @@ def board_adapter(payload, *, opens, closes, fred, external, board_config, outpu
     raw = {name: (read.file.name, read.file.read_bytes()) for name, read in external.items()
            if read.file and read.file.is_file() and name in RAW_INPUT_KEYS}
     policy = load_policy()
-    author = _authored(ROOT / policy['author_input'], payload['built_at_utc'])
+    packet = json.loads(raw['macro_packet'][1].decode('utf-8-sig')) if 'macro_packet' in raw else {}
+    handoff = (packet.get('_builder_metadata') or {}).get('narrative_handoff')
+    if handoff and handoff.get('input_manifest_sha256') != (packet.get('_builder_metadata') or {}).get('input_manifest_sha256'):
+        raise ValueError('Narrative handoff/packet input-manifest mismatch')
+    author = _authored(ROOT / policy['author_input'], payload['built_at_utc'], expected_handoff=handoff)
+    if handoff:
+        payload = {**payload, 'cycle_authoring_handoff': handoff}
     if author and author.get('input_contract_version') == 'macro_research_input_v2':
         payload = {**payload, 'cycle_assembly_utc': datetime.now(timezone.utc).isoformat()}
     obs_path = ROOT / policy['outcome_input']
@@ -379,7 +403,12 @@ def main():
             path = args.board.parent / 'inputs' / entry['archived_as']; data = path.read_bytes()
             if hashlib.sha256(data).hexdigest() != entry['sha256']: raise ValueError('Saved input hash mismatch')
             raw[key] = (path.name, data)
-    policy = load_policy(); author = _authored(ROOT / policy['author_input'], payload['built_at_utc'])
+    packet = json.loads(raw['macro_packet'][1].decode('utf-8-sig')) if 'macro_packet' in raw else {}
+    handoff = (packet.get('_builder_metadata') or {}).get('narrative_handoff')
+    if handoff and handoff.get('input_manifest_sha256') != (packet.get('_builder_metadata') or {}).get('input_manifest_sha256'):
+        raise ValueError('Narrative handoff/packet input-manifest mismatch')
+    policy = load_policy(); author = _authored(ROOT / policy['author_input'], payload['built_at_utc'], expected_handoff=handoff)
+    if handoff: payload = {**payload, 'cycle_authoring_handoff': handoff}
     calls, inventory = archive_inventory(args.board.parent, policy) if args.backfill_forward else ([], {})
     # Never backfill a future publication into an earlier cutoff.
     calls = [c for c in calls if instant(c['known_at_utc']) <= instant(payload['built_at_utc'])]

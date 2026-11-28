@@ -83,7 +83,14 @@ _NULL_ALLOWED = ('covering_position', 'house_view.probability')
 def check(author: dict, *, policy: dict | None = None) -> list:
     """Every problem in plain English; an empty list means the file passes the v2 validator."""
     problems = []
-    for path in _blanks(author):
+    generated = (author.get('draft_handoff') or {}).get('version')
+    if generated:
+        try:
+            from macro_board.full_narrative_handoff import validate_generated_author
+            validate_generated_author(author, policy or _policy())
+        except (ValueError, KeyError, TypeError) as exc:
+            return [plain(str(exc))]
+    for path in ([] if generated else _blanks(author)):
         if path.endswith(_NULL_ALLOWED) or (path.startswith('event_forecasts[') and path.endswith('].probability')):
             continue
         problems.append(f'{path} is blank. Fill it in, or remove the block if you are not making that call.')
