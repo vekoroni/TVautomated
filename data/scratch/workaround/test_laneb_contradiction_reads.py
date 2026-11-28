@@ -107,7 +107,7 @@ def test_a_name_gets_every_read_with_display_only_authority():
                                "iv_vs_rv_range_252d": 0.0, "atm_iv_30d": 0.072, "hv_30d": 0.53, "event_inside_hold": False},
                               PINNED, S)
     ids = by_id(reads)
-    assert set(ids) == {"R1_PINNED_PRICE", "R2_PAID_FOR_NEWS", "R4_TARGET_ODDS"}
+    assert set(ids) == {"R1_PINNED_PRICE", "R2_PAID_FOR_NEWS", "R3_VOLUME_WITHOUT_MOVEMENT", "R4_TARGET_ODDS", "R5_DECOUPLED_FROM_SECTOR"}
     assert all(r["authority"] == "DISPLAY_ONLY" for r in reads)
     assert ids["R1_PINNED_PRICE"]["state"] == "FIRES" and ids["R2_PAID_FOR_NEWS"]["state"] == "QUIET"
 
@@ -120,7 +120,7 @@ def entry(states):
 
 
 def test_only_the_warned_reads_become_warn_lines_and_r2_is_held_back():
-    assert S["warn_reads"] == ["R1_PINNED_PRICE"] and "R2_PAID_FOR_NEWS" in S["held_back_from_warn"]
+    assert S["warn_reads"] == ["R1_PINNED_PRICE", "R3_VOLUME_WITHOUT_MOVEMENT"] and "R2_PAID_FOR_NEWS" in S["held_back_from_warn"]
     lines = cr.warn_lines(entry({"R1_PINNED_PRICE": "PARTIAL", "R2_PAID_FOR_NEWS": "FIRES", "R4_TARGET_ODDS": "SHOWN"}), S)
     assert len(lines) == 1 and lines[0].startswith("BILL CALL reads: R1_PINNED_PRICE PARTIAL") and "answer" in lines[0]
     assert cr.warn_lines(entry({"R1_PINNED_PRICE": "QUIET", "R2_PAID_FOR_NEWS": "FIRES"}), S) == []
@@ -148,3 +148,68 @@ def test_the_reads_for_a_handoff_are_keyed_by_ledger_id_and_written_beside_it(tm
     assert states["R1_PINNED_PRICE"] == "FIRES"
     csv_path, json_path = cr.write_files(by, tmp_path, "2026-11-27", "R1")
     assert csv_path.name == "contradiction_reads_2026-11-27.csv" and json_path.exists()
+
+
+# ---------------------------------------------------------------- R3 and R5 (ACK 28 Nov 2026, R-D3 "next"): shown, not warned
+def walk(n=330, seed=7, drift=0.0, vol=0.02, start=50.0, volume=1_000_000):
+    """A random-walk year of daily bars with ordinary volume (deterministic)."""
+    import random
+    rng, price, out, day = random.Random(seed), start, [], date(2025, 8, 1)
+    for i in range(n):
+        ret = rng.gauss(drift, vol)
+        price *= math.exp(ret)
+        out.append({"date": (day + timedelta(days=i)).isoformat(), "high": price * 1.01, "low": price * 0.99, "close": price,
+                    "volume": volume * (1.0 + 0.3 * rng.random())})
+    return out
+
+
+def test_heavy_volume_on_a_flat_day_beyond_its_own_year_reads_as_absorption():
+    b = walk()
+    b[-3]["volume"] = 30_000_000                                     # far beyond anything in its year
+    b[-3]["close"] = b[-4]["close"] * 1.0005                         # and a flat day: below its own median absolute return
+    r = cr.read_absorption(b, S)
+    assert r["id"] == "R3_VOLUME_WITHOUT_MOVEMENT" and r["state"] == "FIRES"
+    assert r["days"][0]["date"] == b[-3]["date"] and "holder" in r["hypothesis"] and "breaks out" in r["disproof"]
+
+
+def test_heavy_volume_with_a_big_move_is_news_not_absorption():
+    b = walk()
+    b[-3]["volume"] = 30_000_000
+    b[-3]["close"] = b[-4]["close"] * 1.12
+    assert cr.read_absorption(b, S)["state"] == "QUIET"
+    assert cr.read_absorption(walk(), S)["state"] == "QUIET"
+    assert cr.read_absorption(walk()[:40], S)["state"] == "NOT_MEASURABLE"
+
+
+def test_a_name_decoupled_from_its_sector_etf_below_its_own_range_is_read():
+    etf = walk(seed=11)
+    coupled = [dict(e, close=e["close"] * 1.0) for e in etf]          # moves with the ETF all year
+    decoupled = [dict(c) for c in coupled]
+    other = walk(seed=99)
+    for i in range(len(decoupled) - 60, len(decoupled)):              # the last 60 sessions follow their own path
+        decoupled[i]["close"] = other[i]["close"]
+    r = cr.read_sector_decoupling(decoupled, etf, "XLK", S)
+    assert r["id"] == "R5_DECOUPLED_FROM_SECTOR" and r["state"] == "FIRES"
+    assert r["evidence"][0]["value"] < r["evidence"][0]["own_year_min"]
+    assert cr.read_sector_decoupling(coupled, etf, "XLK", S)["state"] == "QUIET"
+
+
+def test_r5_without_a_sector_etf_or_its_bars_is_not_measurable_with_the_reason():
+    assert "no sector ETF" in cr.read_sector_decoupling(walk(), [], "", S)["reason"]
+    assert "XLK" in cr.read_sector_decoupling(walk(), [], "XLK", S)["reason"]
+
+
+def test_r3_is_warned_and_r5_stays_shown_as_ack_decided():
+    # ACK 28 Nov 2026, after the replay (R3 fired on 10 names, R5 on 85): "warn R3 only".
+    assert "R3_VOLUME_WITHOUT_MOVEMENT" in S["warn_reads"] and "R3_VOLUME_WITHOUT_MOVEMENT" not in S["shown_not_warned"]
+    assert "R5_DECOUPLED_FROM_SECTOR" in S["shown_not_warned"] and "R5_DECOUPLED_FROM_SECTOR" not in S["warn_reads"]
+    b = walk()
+    b[-3]["volume"] = 30_000_000
+    b[-3]["close"] = b[-4]["close"] * 1.0005
+    lines = cr.warn_lines({"ticker": "CVR", "side": "PUT", "reads": [cr.read_absorption(b, S)]}, S)
+    assert len(lines) == 1 and lines[0].startswith("CVR PUT reads: R3_VOLUME_WITHOUT_MOVEMENT FIRES") and "must answer" in lines[0]
+    assert f"on {b[-3]['date']}" in lines[0] and "x normal volume" in lines[0]
+    reads = cr.reads_for_name({"ticker": "X", "side": "CALL", "spot": 50, "target": 55, "sessions_q50": 10, "iv_vs_rv_range_252d": 0.5,
+                               "event_inside_hold": False, "sector_etf": "XLK"}, walk(), S, etf_bars=walk(seed=11))
+    assert [r["id"] for r in reads] == ["R1_PINNED_PRICE", "R2_PAID_FOR_NEWS", "R3_VOLUME_WITHOUT_MOVEMENT", "R4_TARGET_ODDS",
+                                        "R5_DECOUPLED_FROM_SECTOR"]

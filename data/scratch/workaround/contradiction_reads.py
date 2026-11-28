@@ -11,7 +11,9 @@ EXPLAINED_BY_SCHEDULED_EVENT. R4 is SHOWN, never fires on its own.
                         realised vol of its year. Example: BILL, 26 Nov run (a likely cash deal near 61.5)
     R2 paid-for news    IV at or above the highest realised vol of its year, with no scheduled event inside the hold
     R4 target odds      the option market's odds of the Lab target by the end of the median time, at the contract's IV
-    R3 and R5 come next (R-D3).
+    R3 volume w/o move  volume beyond its own year on a day the price moved less than its own median day (absorption)
+    R5 off its sector   the 60-session correlation with its sector ETF below its own one-year minimum
+    R3 and R5 (28 Nov 2026) are shown, not warned, until ACK decides from the replay counts.
 
 Thresholds are the ticker's own extremes over the history window; the windows live in config\\contradiction_reads_v1.json.
 Read-only: the price store is opened mode=ro; the run's ranked file, the hand-off and the earnings cache are read.
@@ -136,6 +138,86 @@ def read_paid_for_news(run: dict, *, event_inside_hold: bool | None, settings: d
     return _read("R2_PAID_FOR_NEWS", state, hypothesis=R2_HYPOTHESIS, disproof=R2_DISPROOF, evidence=evidence, missing=missing)
 
 
+# ---------------------------------------------------------------- R3 volume without movement
+R3_HYPOTHESIS = "A large holder is building or selling quietly: volume beyond anything in its own year on a day the price barely moved."
+R3_DISPROOF = "The price breaks out of the absorption range with volume (the holder is done), or the volume proves to be an index or block event."
+
+
+def read_absorption(bars: list[dict], settings: dict) -> dict:
+    w = settings["windows_sessions"]
+    hist, base, look = int(w["history"]), int(w["volume_baseline"]), int(w["volume_shock_lookback"])
+    if len(bars) < base + look + 20:
+        return _read("R3_VOLUME_WITHOUT_MOVEMENT", "NOT_MEASURABLE", reason=f"price bars: {len(bars)} on the store, the read needs at least "
+                     f"{base + look + 20}", hypothesis=R3_HYPOTHESIS, disproof=R3_DISPROOF, days=[], evidence=[], missing=[])
+    bars = bars[-(hist + base + look):]
+    vols = [_n(b.get("volume")) or 0.0 for b in bars]
+    closes = [_n(b.get("close")) for b in bars]
+    moves = [abs(closes[i] / closes[i - 1] - 1.0) if closes[i] and closes[i - 1] else 0.0 for i in range(1, len(closes))]
+    ratios = [vols[i] / statistics.median(vols[i - base:i]) if statistics.median(vols[i - base:i]) > 0 else 0.0 for i in range(base, len(vols))]
+    past_ratio_max = max(ratios[:-look])
+    usual_move = statistics.median(moves[:-look])
+    days = []
+    for k in range(1, look + 1):
+        i = len(bars) - k                       # bar index; its move is moves[i - 1], its volume ratio ratios[i - base]
+        ratio, move = ratios[i - base], moves[i - 1]
+        if ratio > past_ratio_max and move < usual_move:
+            days.append({"date": bars[i]["date"], "volume_ratio": round(ratio, 2), "abs_return_pct": round(move * 100, 3)})
+    days.sort(key=lambda d: d["date"])
+    evidence = [{"measure": "volume_shock_on_a_flat_day", "value": len(days), "beyond_own_range": bool(days),
+                 "reference": (f"own one-year maximum of volume / prior {base}-session median {past_ratio_max:.2f}; own one-year median "
+                               f"absolute daily move {usual_move * 100:.3f}%"), "source": "price store (ohlcv_daily)"}]
+    return _read("R3_VOLUME_WITHOUT_MOVEMENT", "FIRES" if days else "QUIET", hypothesis=R3_HYPOTHESIS, disproof=R3_DISPROOF,
+                 days=days, evidence=evidence, missing=[])
+
+
+# ---------------------------------------------------------------- R5 decoupled from its sector
+R5_HYPOTHESIS = "Something specific to the name is driving it (news, a deal, an index change): it has stopped moving with its sector."
+R5_DISPROOF = "The correlation with its sector ETF returns inside its own one-year range."
+
+
+def _returns_by_date(bars: list[dict]) -> dict[str, float]:
+    out, prev = {}, None
+    for b in bars:
+        close = _n(b.get("close"))
+        if prev and close:
+            out[b["date"]] = close / prev - 1.0
+        prev = close
+    return out
+
+
+def _corr(x: list[float], y: list[float]) -> float | None:
+    if len(x) < 3:
+        return None
+    mx, my = sum(x) / len(x), sum(y) / len(y)
+    sx = math.sqrt(sum((a - mx) ** 2 for a in x))
+    sy = math.sqrt(sum((b - my) ** 2 for b in y))
+    return None if sx == 0 or sy == 0 else sum((a - mx) * (b - my) for a, b in zip(x, y)) / (sx * sy)
+
+
+def read_sector_decoupling(bars: list[dict], etf_bars: list[dict], etf: str, settings: dict) -> dict:
+    w = settings["windows_sessions"]
+    hist, window = int(w["history"]), int(w["correlation"])
+    common = dict(hypothesis=R5_HYPOTHESIS, disproof=R5_DISPROOF, evidence=[], missing=[], sector_etf=etf or None)
+    if not etf:
+        return _read("R5_DECOUPLED_FROM_SECTOR", "NOT_MEASURABLE", reason="no sector ETF on the hand-off row", **common)
+    mine, theirs = _returns_by_date(bars), _returns_by_date(etf_bars)
+    dates = sorted(set(mine) & set(theirs))
+    if len(dates) < window * 2 + 20:
+        return _read("R5_DECOUPLED_FROM_SECTOR", "NOT_MEASURABLE", reason=f"{etf} and the name share {len(dates)} sessions of returns on the "
+                     f"price store; the read needs at least {window * 2 + 20}", **common)
+    dates = dates[-(hist + window):]
+    x, y = [mine[d] for d in dates], [theirs[d] for d in dates]
+    series = [_corr(x[i - window:i], y[i - window:i]) for i in range(window, len(x) + 1)]
+    current, past = series[-1], [c for c in series[:-window] if c is not None]
+    if current is None or len(past) < 20:
+        return _read("R5_DECOUPLED_FROM_SECTOR", "NOT_MEASURABLE", reason="not enough comparable windows of returns", **common)
+    below = current < min(past)
+    common["evidence"] = [{"measure": f"correlation_with_{etf}", "value": round(current, 3), "own_year_min": round(min(past), 3),
+                           "beyond_own_range": below, "reference": f"own one-year minimum of the rolling {window}-session correlation of daily returns",
+                           "source": "price store (ohlcv_daily), the name and its sector ETF"}]
+    return _read("R5_DECOUPLED_FROM_SECTOR", "FIRES" if below else "QUIET", **common)
+
+
 # ---------------------------------------------------------------- R4 the option market's odds of the target
 def read_target_odds(*, spot, target, iv, sessions, side: str) -> dict:
     spot, target, iv, sessions = _n(spot), _n(target), _n(iv), _n(sessions)
@@ -150,12 +232,14 @@ def read_target_odds(*, spot, target, iv, sessions, side: str) -> dict:
                         "at the end of the median time. A fact to set beside other reads, never a verdict on its own."))
 
 
-def reads_for_name(name: dict, bars: list[dict], settings: dict) -> list[dict]:
+def reads_for_name(name: dict, bars: list[dict], settings: dict, etf_bars: list[dict] | None = None) -> list[dict]:
     run = {k: name.get(k) for k in ("iv_vs_rv_range_252d", "atm_iv_30d", "hv_30d")}
     out = [read_pinned(bars, run, settings),
            read_paid_for_news(run, event_inside_hold=name.get("event_inside_hold"), settings=settings),
+           read_absorption(bars, settings),
            read_target_odds(spot=name.get("spot"), target=name.get("target"), iv=name.get("atm_iv_30d"), sessions=name.get("sessions_q50"),
-                            side=name.get("side") or "")]
+                            side=name.get("side") or ""),
+           read_sector_decoupling(bars, etf_bars or [], str(name.get("sector_etf") or ""), settings)]
     for r in out:
         r["ticker"] = name.get("ticker")
     return out
@@ -204,8 +288,8 @@ def event_inside_hold(row: dict, session: str, reports: dict[str, str], ticker: 
 def reads_for_handoff_rows(rows: list[dict], *, session: str, ranked: dict, price_db: Path, reports: dict, settings: dict) -> dict:
     """Every read for every hand-off row, keyed by ledger_id. The price store is opened read-only."""
     w = settings["windows_sessions"]
-    need = int(w["history"]) + int(w["volume_baseline"]) + int(w["volume_shock_lookback"])
-    out = {}
+    need = max(int(w["history"]) + int(w["volume_baseline"]) + int(w["volume_shock_lookback"]), int(w["history"]) + int(w["correlation"]) + 1)
+    out, etf_cache = {}, {}
     con = sqlite3.connect(f"file:{Path(price_db).as_posix()}?mode=ro", uri=True)
     try:
         for row in rows:
@@ -215,9 +299,14 @@ def reads_for_handoff_rows(rows: list[dict], *, session: str, ranked: dict, pric
             name = {"ticker": ticker, "side": side, "spot": _n(row.get("signal_price")) or _n(run.get("signal_price")),
                     "target": _n(row.get("anticipated_level")), "sessions_q50": sessions,
                     "event_inside_hold": event_inside_hold(row, session, reports, ticker, sessions),
+                    "sector_etf": str(row.get("sector_etf") or "").upper(),
                     **{k: _n(run.get(k)) for k in ("iv_vs_rv_range_252d", "atm_iv_30d", "hv_30d")}}
+            etf = name["sector_etf"]
+            if etf and etf not in etf_cache:
+                etf_cache[etf] = bars_from_store(con, etf, session, need)
             key = row.get("lb_ledger_id") or f"{session}_{ticker}_{side}"
-            out[key] = {"ticker": ticker, "side": side, "ledger_id": key, "reads": reads_for_name(name, bars_from_store(con, ticker, session, need), settings)}
+            out[key] = {"ticker": ticker, "side": side, "ledger_id": key,
+                        "reads": reads_for_name(name, bars_from_store(con, ticker, session, need), settings, etf_bars=etf_cache.get(etf))}
     finally:
         con.close()
     return out
@@ -230,6 +319,8 @@ def warn_lines(entry: dict, settings: dict) -> list[str]:
         if r["id"] not in settings["warn_reads"] or r["state"] not in ("FIRES", "PARTIAL"):
             continue
         evidence = "; ".join(f"{e['measure']} {e['value']} ({e['reference']})" for e in r.get("evidence") or [])
+        if r.get("days"):                                       # R3: the days themselves, so the card can find them on the chart
+            evidence += "; days: " + ", ".join(f"on {d['date']} {d['volume_ratio']}x normal volume, move {d['abs_return_pct']}%" for d in r["days"])
         missing = f"; not confirmed: {', '.join(r['missing'])}" if r.get("missing") else ""
         lines.append(f"{entry['ticker']} {entry['side']} reads: {r['id']} {r['state']}: {r['hypothesis']} Evidence: {evidence}{missing}. "
                      f"Would prove it wrong: {r['disproof']} The card must answer it.")
@@ -251,7 +342,8 @@ def write_files(by_ledger: dict, out_folder: Path, session: str, run_id: str) ->
              **{r["id"]: r["state"] for r in v["reads"]}} for k, v in by_ledger.items()]
     csv_path, json_path = out / f"contradiction_reads_{session}.csv", out / f"contradiction_reads_{session}.json"
     with csv_path.open("w", newline="", encoding="utf-8") as h:
-        writer = csv.DictWriter(h, fieldnames=["ledger_id", "ticker", "side", "reads_summary", "R1_PINNED_PRICE", "R2_PAID_FOR_NEWS", "R4_TARGET_ODDS"],
+        writer = csv.DictWriter(h, fieldnames=["ledger_id", "ticker", "side", "reads_summary", "R1_PINNED_PRICE", "R2_PAID_FOR_NEWS",
+                                                "R3_VOLUME_WITHOUT_MOVEMENT", "R4_TARGET_ODDS", "R5_DECOUPLED_FROM_SECTOR"],
                                 extrasaction="ignore")
         writer.writeheader()
         writer.writerows(rows)

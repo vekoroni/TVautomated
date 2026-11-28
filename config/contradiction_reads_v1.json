@@ -8,26 +8,29 @@
     "history": 252,
     "volume_baseline": 50,
     "volume_shock_lookback": 10,
-    "range_mean": 5
+    "range_mean": 5,
+    "correlation": 60
   },
   "windows_basis": "starting values for the measurement windows, not calibrated; the thresholds themselves are the ticker's own extremes",
   "iv_against_realised_range_field": "iv_vs_rv_range_252d (the run's ATM IV placed in the ticker's own 252-session range of 21-session realised vol, clipped 0-1): 0 = at or below the year's lowest realised, 1 = at or above its highest",
   "built_reads": [
     "R1_PINNED_PRICE",
     "R2_PAID_FOR_NEWS",
-    "R4_TARGET_ODDS"
-  ],
-  "next_reads": [
     "R3_VOLUME_WITHOUT_MOVEMENT",
+    "R4_TARGET_ODDS",
     "R5_DECOUPLED_FROM_SECTOR"
   ],
+  "next_reads": [],
   "warn_reads": [
-    "R1_PINNED_PRICE"
+    "R1_PINNED_PRICE",
+    "R3_VOLUME_WITHOUT_MOVEMENT"
   ],
   "held_back_from_warn": {
     "R2_PAID_FOR_NEWS": "ACK 28 Nov 2026: fired on 269 of 2,643 names in the 26 Nov replay; many names always price IV above anything they realise. Kept in the reads file and on the trade-prep page, off the WARN lines, until IV history is long enough to judge IV against its own IV range."
   },
   "shown_not_warned": [
-    "R4_TARGET_ODDS"
-  ]
+    "R4_TARGET_ODDS",
+    "R5_DECOUPLED_FROM_SECTOR"
+  ],
+  "shown_not_warned_note": "ACK 28 Nov 2026, after the 26 Nov replay (R3 fired on 10 of 2,643 names, R5 on 85): warn R3 only. R5 stays shown in the reads file, the assessment and trade prep, not warned."
 }

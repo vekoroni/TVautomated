@@ -139,3 +139,30 @@ The build is in worktree `.claude/worktrees/iv-fixes-20261128`, with the IV fixe
   - **New tests:** every new and changed test file passes in live.
   - **Failures already in the baseline:** fix_002 stored-run replays ×4 and ILA ×1. The two MSI files run to the 15-minute limit in live, as they did before the deploy.
   - **One new failure, not from this deploy:** `tests/test_evening_valuer_ladder.py::test_inventory_truncation_is_per_side_and_explicit`. Codex changed `contracts/contract_rejection.py` in live at 21:57, after this deploy at 21:43; the file is not in the manifest. That is brief item 1: keep every contract, no 400 cap. The old test still pins truncation and is Codex's to update.
+
+## R3 and R5 build (28 Nov 2026, ACK "start building R3 and R5"). In the worktree, **not deployed and not committed**.
+
+| Item | State | Tests |
+|---|---|---|
+| R3 volume without movement: volume beyond its own year's maximum on a day whose move is below its own one-year median | BUILT | `test_laneb_contradiction_reads.py` (16, 5 of them new) |
+| R5 decoupled from its sector: 60-session correlation with the hand-off `sector_etf` below its own one-year minimum | BUILT | same |
+| Both are **shown, not warned** (config `shown_not_warned`) until ACK decides from the counts | BUILT | same |
+| Wired into the hand-off reads (sector ETF bars cached per ETF), the CSV and JSON, the assessment summary and the trade-prep page | BUILT | assessment 36, checker 2, strategies 19: all pass |
+
+**Replay on the 26 Nov hand-off** (2,643 names):
+
+| Read | Result |
+|---|---|
+| R3 | Fires on 10. Checked against the price store: DOGZ traded 31.8M shares on 25 Nov (normally 15–40k) with a 0.8% move, then rose 54% on 91M shares on 27 Nov, which is the read's own disproof (a breakout with volume). CVR traded 73.6k shares on 25 Nov (normally 1–5k) on a flat day. |
+| R5 | Fires on 85 (3%); several are only just below their own one-year minimum. 11 are not measurable. |
+| R2 | 198 fire, down from 269, because the Lab's own `earnings_inside_hold` now comes first; 285 are explained by a scheduled event. |
+| Two or more reads (R2 excluded) | HY and BOW |
+
+**Data notes:**
+- The 27 Nov bars (2,881) come from MarketData (`WEEKLY_PRICE_MISSING_ONLY`); earlier bars come from Polygon. The latest bar's volume may not be comparable.
+- 27 Nov was a half session, which tilts the short-window range and volume.
+- Each read names its evidence date, so the human sees which bar it rests on.
+- **ACK, 28 Nov 2026: "warn R3 only".** Config `warn_reads` is now R1 and R3; R5 stays shown with R4, and R2 stays held back. On the 26 Nov hand-off that gives 12 WARN lines in all (2 for R1, 10 for R3). Each R3 line names its days, for example "on 2026-11-25 2400.56x normal volume, move 0.783%". Reads 16, checker 2, assessment 36 and strategies 19 tests pass. In the worktree, not deployed or committed.
+- **Deployed to live 28 Nov 2026, 23:00 UK** (ACK "deploy"): `contradiction_reads.py`, its config and test, and this document. 4 files, no drift, every write verified by hash. Backup and manifest: `data/deploy_backups/reads_r3_r5_20261128_230038`.
+  - **Live tests:** 132 passed across the 8 affected Lane B files (reads 16, checker 2 + 21 + 6, assessment 36, strategies 19, card block 6, trade prep 26).
+  - **Not committed.**
