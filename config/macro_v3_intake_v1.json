@@ -1,0 +1,17 @@
+{
+  "contract_version": "macro_v3_intake_v1",
+  "authority": "ADVISORY_ONLY",
+  "phase": "SIDE_BY_SIDE_NO_CONSUMER",
+  "phase_basis": "ACK 28 Nov 2026: phase 1 side by side. v3 files are received, validated, archived and shown beside the three old feeds. No old feed and no pipeline consumer reads them; phase 2 switches consumers one at a time, each with ACK's approval.",
+  "macro_directory": "dropbox/macro",
+  "state_directory": "data/macro/delivery_v3",
+  "feeds": {
+    "news_narrative": {"pattern": "^avshunter_news_narrative_(\\d{8}T\\d{6}Z)\\.json$", "contract_version": "avshunter_news_narrative_v3_0",
+                       "replaces": ["usmi", "news", "events (interpretation)"]},
+    "event_calendar": {"pattern": "^avshunter_event_calendar_(\\d{8}T\\d{6}Z)\\.json$", "contract_version": "avshunter_event_calendar_v3_0",
+                       "replaces": ["events (calendar and results)"]}
+  },
+  "producer_chat_ids": {"news_narrative": null, "event_calendar": null},
+  "producer_chat_ids_basis": "Recorded by ACK when the two ChatGPT chats are created. Until then a received file's provenance is MANUAL_DOWNLOAD_CHAT_NOT_RECORDED; the file is still validated and archived by its exact bytes.",
+  "stale_after_hours": 30
+}

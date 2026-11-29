@@ -1,0 +1,2 @@
+Week,Accuracy,Bias,GO_NO_GO,Top1,Top2,Top3,Credit_Active
+2026-11-20,0.6111111111111112,Cautious / Tier 2,NO-GO,PTFSFX_sharpe,PTFSBD_roc,PTFSCOM_z,True

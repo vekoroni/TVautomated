@@ -1,0 +1,5 @@
+ticker,name,current_price,daily_pct,weekly_pct,monthly_pct,ytd_pct,volume,high_52w,low_52w,pct_from_52w_high,source,obs_date,age_days,data_status,data_flag
+DBA,Agriculture Basket (DBA),26.34,0.228,1.23,-3.869,3.052,1221319,29.52,25.4,-10.77,POLYGON,2026-11-25,1,OK,DIRECT
+CORN,Corn ETF (CORN)         [proxy: ZC=F],17.22,1.294,2.014,-1.261,-2.326,243999,20.43,16.365,-15.71,POLYGON,2026-11-25,1,OK,DIRECT
+SOYB,Soybean ETF (SOYB)      [proxy: ZS=F],25.98,0.36,1.564,-1.099,19.065,32840,28.19,21.69,-7.84,POLYGON,2026-11-25,1,OK,DIRECT
+WEAT,Wheat ETF (WEAT)        [proxy: ZW=F],21.3,-0.234,0.567,-4.698,6.5,572791,28.41,19.78,-25.03,POLYGON,2026-11-25,1,OK,DIRECT

@@ -92,3 +92,25 @@ def test_cboe_history_after_the_cut_off_is_dropped(monkeypatch):
     text = "DATE,OPEN,HIGH,LOW,CLOSE\n10/06/2026,15,16,14,15.1\n10/07/2026,15,16,14,15.2\n10/08/2026,15,16,14,15.3\n"
     out = m.VolComplexExtractor._parse_cboe(text, "VIX")
     assert str(out["date"].max().date()) == "2026-10-07"
+
+
+def test_overnight_vix_never_reads_the_cboe_delayed_quotes_page(monkeypatch, tmp_path):
+    # S3.7 (ACK Q7 27 Nov 2026): Cboe restricts automated reads of its delayed-quotes page; the reference close
+    # comes from the saved Cboe daily history (cboe_vol_history.csv), else the yfinance daily close.
+    import pandas as pd
+    from datetime import datetime, timezone
+    m = _module()
+    (tmp_path / "cboe_vol_history.csv").write_text("date,VIX\n2026-11-24,26.36\n2026-11-25,28.29\n", encoding="utf-8")
+    monkeypatch.setattr(m, "CBOE_HISTORY_DIR", tmp_path, raising=False)
+    urls = []
+
+    def http_get(url, *a, **k):
+        urls.append(url)
+        raise AssertionError("no HTTP call expected")
+
+    idx = pd.date_range("2026-11-25 21:00", periods=3, freq="5min", tz="UTC")
+    history = lambda symbol, period, interval: pd.DataFrame({"Close": [28.29, 28.4, 28.5]}, index=idx)
+    ex = m.OvernightExtractor(now_utc=datetime(2026, 11, 26, 11, 0, tzinfo=timezone.utc), history=history, http_get=http_get)
+    row = ex._volatility("2026-11-25", datetime(2026, 11, 25, 21, 0, tzinfo=timezone.utc))[0]
+    assert not urls and not any("delayed_quotes" in u for u in urls)
+    assert row["reference"] == 28.29 and "Cboe daily close" in row["reference_label"]

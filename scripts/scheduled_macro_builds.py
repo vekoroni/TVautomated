@@ -113,7 +113,7 @@ def main():
     if not args.execute or args.plan:
         return 0
     # A five-minute scheduler check never starts providers alongside another writer.
-    command="Get-CimInstance Win32_Process -Filter \"Name='python.exe' OR Name='powershell.exe'\" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match 'Run-MacroInputs.ps1|build_macro_json.py|intelligent_orchestrator.py|backfill|macro_board' } | Select-Object -ExpandProperty ProcessId"
+    command="Get-CimInstance Win32_Process -Filter \"Name='python.exe' OR Name='powershell.exe'\" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match 'Run-MacroInputs.ps1|build_macro_json.py|intelligent_orchestrator.py|backfill|macro_board|refresh_measured_data' } | Select-Object -ExpandProperty ProcessId"
     probe=subprocess.run(['powershell.exe','-NoProfile','-Command',command],capture_output=True,text=True,**console_creation_options())
     if probe.returncode or probe.stdout.strip():
         print('DEFERRED: writer active or process inspection unavailable');return 0

@@ -1,0 +1,5 @@
+ticker,name,current_price,daily_pct,weekly_pct,monthly_pct,ytd_pct,volume,high_52w,low_52w,pct_from_52w_high,source,obs_date,age_days,data_status,data_flag
+VIX,VIX (CBOE Volatility),28.29,7.322,15.187,61.473,94.969,0,35.89,13.47,-21.18,CBOE,2026-11-25,1,OK,DIRECT
+VIX9D,VIX9D (9-Day VIX),29.61,10.982,23.633,77.838,152.645,0,40.72,9.17,-27.28,CBOE,2026-11-25,1,OK,DIRECT
+VIX3M,VIX3M (3-Month VIX),26.29,3.219,8.234,34.338,45.893,0,30.94,17.42,-15.03,CBOE,2026-11-25,1,OK,DIRECT
+VVIX,VVIX (Vol of Vol),115.38,1.148,-2.526,16.018,28.058,0,140.44,81.97,-17.84,CBOE,2026-11-25,1,OK,DIRECT

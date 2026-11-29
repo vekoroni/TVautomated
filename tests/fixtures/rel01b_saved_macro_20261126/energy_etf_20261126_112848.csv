@@ -1,0 +1,6 @@
+ticker,name,current_price,daily_pct,weekly_pct,monthly_pct,ytd_pct,volume,high_52w,low_52w,pct_from_52w_high,source,obs_date,age_days,data_status,data_flag
+USO,Oil ETF (USO)           [proxy: CL=F],139.89,3.293,2.777,-14.639,102.857,2159314,171.82,65.985,-18.58,POLYGON,2026-11-25,1,OK,DIRECT
+UNG,NatGas ETF (UNG)        [proxy: NG=F],10.3,-0.194,-2.922,6.846,-14.594,17716977,17.025,8.94,-39.5,POLYGON,2026-11-25,1,OK,DIRECT
+XOP,Oil & Gas E&P (XOP),167.93,1.004,-2.122,-16.039,30.219,2271566,206.05,123.16,-18.5,POLYGON,2026-11-25,1,OK,DIRECT
+OIH,Oil Services (OIH),346.83,2.698,-1.196,-15.174,17.176,229744,459.28,277.25,-24.48,POLYGON,2026-11-25,1,OK,DIRECT
+PDBC,Commodity Basket (PDBC),17.45,0.984,-0.739,-13.054,31.401,4550396,20.365,13.225,-14.31,POLYGON,2026-11-25,1,OK,DIRECT

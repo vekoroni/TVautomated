@@ -85,7 +85,14 @@ LOCAL_MARKET_DATA = REPO_ROOT / "dropbox" / "market_data"
 _parser = argparse.ArgumentParser(description="AVSHUNTER FRED economic monitor")
 _parser.add_argument("--output-dir", default=os.environ.get("AVSH_FRED_OUTPUT_DIR"),
                      help="write here instead of dropbox\\market_data (for testing)")
+_parser.add_argument("--fetch-only", action="store_true",
+                     help="S2.3: fetch and archive FRED (and OECD) before the producers run, then stop before the merge")
+_parser.add_argument("--merge-only", action="store_true",
+                     help="S2.3: reuse the archive written by --fetch-only (no FRED call) and merge the producers' outputs")
 _args, _ = _parser.parse_known_args()          # Colab passes its own kernel arguments
+FETCH_ONLY, MERGE_ONLY = bool(_args.fetch_only), bool(_args.merge_only)
+if FETCH_ONLY and MERGE_ONLY:
+    raise SystemExit("--fetch-only and --merge-only are exclusive")
 RUNNING_LOCAL = (not IN_COLAB) and LOCAL_MARKET_DATA.exists()
 OUTPUT_DIR = LOCAL_MARKET_DATA if RUNNING_LOCAL else pathlib.Path("/content")
 INPUT_DIR = OUTPUT_DIR                         # other producers' files (merge step)
@@ -192,6 +199,20 @@ FRED_SERIES = {
     # volatility / dollar
     "VIXCLS":"VIX close","DTWEXBGS":"Broad trade-weighted dollar",
     "DEXJPUS":"JPY per USD","DEXUSEU":"USD per EUR","DEXCHUS":"CNY per USD","DEXUSAL":"USD per AUD",
+    # added 27 Nov 2026 (merged macro design S2.2, ACK D-6): policy, credit, curve, funding, stress, vol, energy
+    "DFEDTARU":"Fed funds target range upper limit","DFEDTARL":"Fed funds target range lower limit","CCSA":"Continuing claims",
+    "BAMLC0A0CM":"US corporate (IG) OAS (%)","BAMLH0A3HYC":"CCC and lower OAS (%)","BAMLHE00EHYIOAS":"Euro HY OAS (%)",
+    "T10Y2Y":"10Y minus 2Y (published spread)","T10Y3M":"10Y minus 3M (published spread)","DTB3":"3M T-bill rate",
+    "DTB4WK":"4W T-bill rate","SOFR30DAYAVG":"30-day average SOFR","OBFR":"Overnight bank funding rate",
+    "RPONTTLD":"Standing repo operations total ($bn)","RPONTSYD":"Standing repo operations Treasuries ($bn)","SRFTSYD":"Standing repo operations rate",
+    "RRPONTSYAWARD":"Overnight RRP award rate","KCPRU":"KC Fed policy rate uncertainty","STLFSI4":"St. Louis Fed financial stress",
+    "ANFCI":"Chicago Fed adjusted financial conditions","VXVCLS":"VIX3M close (FRED)","OVXCLS":"Oil volatility index",
+    "GVZCLS":"Gold volatility index","VXNCLS":"Nasdaq-100 volatility index","DCOILWTICO":"WTI spot (EIA)",
+    "DCOILBRENTEU":"Brent spot (EIA)","DDFUELNYH":"NY Harbor ULSD spot","DGASNYH":"NY Harbor gasoline spot",
+    "DHHNGSP":"Henry Hub natural gas spot","GASDESW":"US retail diesel price","PCEPILFE":"Core PCE price index",
+    "FEDTARMD":"FOMC projection, fed funds median",
+    # added 27 Nov 2026 (S4 growth and inflation pillars)
+    "RSXFS":"Advance retail sales, retail trade (nominal)","PPIACO":"PPI all commodities",
 }
 
 POLYGON_SECTORS = {t: t for t in ["XLF","XLE","XLK","XLV","XLI","XLY","XLP","XLU","XLB","XLRE","XLC"]}
@@ -272,7 +293,11 @@ def fetch_polygon_daily(ticker, start, end, api_key):
     if not api_key:
         errors.append(f"Polygon {ticker}: no key"); return pd.Series(dtype="float64")
     url = f"https://api.polygon.io/v2/aggs/ticker/{ticker}/range/1/day/{start}/{end}"
-    r = requests.get(url, params={"adjusted":"true","sort":"asc","apiKey":api_key}, timeout=30)
+    try:
+        r = requests.get(url, params={"adjusted":"true","sort":"asc","apiKey":api_key}, timeout=30)
+    except requests.RequestException as e:
+        # 27 Nov 2026 (S2.3): a Polygon outage leaves this sector MISSING; it must not stop the FRED merge.
+        errors.append(f"Polygon {ticker}: {type(e).__name__}"); return pd.Series(dtype="float64")
     if r.status_code != 200: errors.append(f"Polygon {ticker} {r.status_code}"); return pd.Series(dtype="float64")
     res = r.json().get("results",[])
     if not res: errors.append(f"Polygon {ticker} empty"); return pd.Series(dtype="float64")
@@ -280,56 +305,83 @@ def fetch_polygon_daily(ticker, start, end, api_key):
     return cut_to_session(df.set_index("t")["c"].sort_index(), session_cutoff())
 
 
-print(f"Fetching {len(FRED_SERIES)} FRED series...")
-data, manifest = {}, []
-for code, label in FRED_SERIES.items():
-    s = safe_fred_get(code, start_date)
-    info = safe_fred_info(code)
-    freq = str(info.get("frequency_short") or info.get("frequency") or "").upper().split(",")[0].strip()
-    freq = {"DAILY":"D", "WEEKLY":"W", "BIWEEKLY":"BW", "MONTHLY":"M", "QUARTERLY":"Q", "ANNUAL":"A"}.get(freq, freq)
-    if not s.empty:
-        data[code] = s
-        last_obs = s.index.max().date()
-        age = (today - last_obs).days
-        limit = MAX_AGE_DAYS.get(freq, 75)
-        assessed=assess_observation({'series':code,'frequency':freq,'last_observation':last_obs.isoformat(),'fred_last_updated':info.get('last_updated'),'last_scheduled_release_date':info.get('last_scheduled_release_date'),**_publication_receipts.get(code,{})},datetime.datetime.now(datetime.timezone.utc))
-        status=assessed['assessed_status']
-        print(f"  {'✅' if status in GOOD else '⏳'} {code:18s} | {label} | last {last_obs} ({age}d, {status})")
-    else:
-        last_obs, age, status = None, None, "MISSING"
-        print(f"  ⚠  {code:18s} | FAILED")
-    manifest.append({"series": code, "label": label, "units": info.get("units"), "frequency": freq or None,
-                     "observations": int(len(s)), "first_observation": None if s.empty else str(s.index.min().date()),
-                     "last_observation": None if last_obs is None else str(last_obs), "age_days": age,
-                     "status": status, **_publication_receipts.get(code,{}), "provider":"FRED", "release_id":info.get("release_id"), "next_release_date":info.get("next_release_date"), "last_scheduled_release_date":info.get("last_scheduled_release_date"), "fred_last_updated": info.get("last_updated"), "fetched_utc":
-                     datetime.datetime.utcnow().isoformat(timespec="seconds") + "Z"})
-# Same normalized US CLI dimensions as the legacy FRED code; separate identity,
-# raw response archive and provenance. Never overwrite the FRED observation history.
-try:
-    import hashlib
-    policy=PUBLICATION_CONFIG['oecd']
-    response=requests.get(policy['url'],params={'startPeriod':start_date[:7],'format':'csvfile'},timeout=policy['timeout_seconds'])
-    response.raise_for_status()
-    if len(response.content)>policy['max_response_bytes']:raise ValueError('OECD response exceeds bound')
-    cutoff=session_cutoff();end=min(today,cutoff.date()) if cutoff is not None else today
-    points=parse_oecd_cli(response.content.decode('utf-8-sig'),end.isoformat())
-    digest=hashlib.sha256(response.content).hexdigest();raw_dir=ARCHIVE_DIR/'raw';raw_dir.mkdir(parents=True,exist_ok=True)
-    raw_path=raw_dir/(digest+'.csv')
-    if not raw_path.exists():raw_path.write_bytes(response.content)
-    code='OECD_CLI_US_NORMALIZED';data[code]=pd.Series([v for d,v in points],index=pd.to_datetime([d for d,v in points]),dtype='float64')
-    item={'series':code,'label':PUBLICATION_CONFIG['series'][code]['label'],'units':'Index (normalized)','frequency':'M','observations':len(points),'first_observation':points[0][0],'last_observation':points[-1][0],'age_days':(today-datetime.date.fromisoformat(points[-1][0])).days,'provider':'OECD','source_url':policy['url'],'source_sha256':digest,'raw_archive':str(raw_path),'fetched_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'attribution':policy['attribution']}
-    item.update(public_latest_observation=points[-1][0],publication_query_end=end.isoformat(),publication_verified_at_utc=item['fetched_utc'],publication_evidence_sha256=digest,publication_evidence_archive=str(raw_path))
-    item['status']=assess_observation(item,datetime.datetime.now(datetime.timezone.utc))['assessed_status'];manifest.append(item)
-    print(f"  OECD direct normalized US CLI: {points[-1][0]} ({item['status']}); raw SHA256 {digest}")
-except Exception as e:
-    errors.append(f'OECD_CLI_US_NORMALIZED: {type(e).__name__}: {redact(e)}')
-    print('  OECD direct CLI unavailable; legacy FRED series remains excluded')
-pd.DataFrame(manifest).to_csv(OUTPUT_DIR/"avshunter_fred_series_manifest.csv", index=False)
-print(f"📁 {OUTPUT_DIR/'avshunter_fred_series_manifest.csv'}")
+if MERGE_ONLY:
+    # S2.3: one FRED vintage per run. Reuse the archive the --fetch-only step wrote minutes earlier; no FRED call.
+    import hashlib as _hashlib
+    from contracts.fred_store import FredStoreUnavailable, load_series, manifest_rows
+    _stored = manifest_rows(OUTPUT_DIR)
+    data, manifest = {}, []
+    for code in list(FRED_SERIES) + ["OECD_CLI_US_NORMALIZED"]:
+        row = _stored.get(code)
+        if row is None:
+            errors.append(f"{code}: not in the fetched manifest (MISSING)")
+            continue
+        manifest.append({k: (None if v == "" else v) for k, v in row.items()})
+        try:
+            if code == "OECD_CLI_US_NORMALIZED":
+                raw_path = pathlib.Path(row["raw_archive"]); content = raw_path.read_bytes()
+                if _hashlib.sha256(content).hexdigest() != row["source_sha256"]:
+                    raise FredStoreUnavailable("OECD archive fails its hash")
+                points = parse_oecd_cli(content.decode("utf-8-sig"), row["publication_query_end"])
+                data[code] = pd.Series([v for d, v in points], index=pd.to_datetime([d for d, v in points]), dtype="float64")
+            else:
+                series = load_series(code, store_dir=OUTPUT_DIR)
+                if not series.empty:
+                    data[code] = series
+        except (FredStoreUnavailable, OSError, KeyError, ValueError) as e:
+            errors.append(f"{code}: archived series unavailable: {type(e).__name__}: {redact(e)}")
+    print(f"Reused the fetched FRED archive: {len(data)} series (merge-only, no FRED call)")
+else:
+    print(f"Fetching {len(FRED_SERIES)} FRED series...")
+    data, manifest = {}, []
+    for code, label in FRED_SERIES.items():
+        s = safe_fred_get(code, start_date)
+        info = safe_fred_info(code)
+        freq = str(info.get("frequency_short") or info.get("frequency") or "").upper().split(",")[0].strip()
+        freq = {"DAILY":"D", "WEEKLY":"W", "BIWEEKLY":"BW", "MONTHLY":"M", "QUARTERLY":"Q", "ANNUAL":"A"}.get(freq, freq)
+        if not s.empty:
+            data[code] = s
+            last_obs = s.index.max().date()
+            age = (today - last_obs).days
+            limit = MAX_AGE_DAYS.get(freq, 75)
+            assessed=assess_observation({'series':code,'frequency':freq,'last_observation':last_obs.isoformat(),'fred_last_updated':info.get('last_updated'),'last_scheduled_release_date':info.get('last_scheduled_release_date'),**_publication_receipts.get(code,{})},datetime.datetime.now(datetime.timezone.utc))
+            status=assessed['assessed_status']
+            print(f"  {'✅' if status in GOOD else '⏳'} {code:18s} | {label} | last {last_obs} ({age}d, {status})")
+        else:
+            last_obs, age, status = None, None, "MISSING"
+            print(f"  ⚠  {code:18s} | FAILED")
+        manifest.append({"series": code, "label": label, "units": info.get("units"), "frequency": freq or None,
+                         "observations": int(len(s)), "first_observation": None if s.empty else str(s.index.min().date()),
+                         "last_observation": None if last_obs is None else str(last_obs), "age_days": age,
+                         "status": status, **_publication_receipts.get(code,{}), "provider":"FRED", "release_id":info.get("release_id"), "next_release_date":info.get("next_release_date"), "last_scheduled_release_date":info.get("last_scheduled_release_date"), "fred_last_updated": info.get("last_updated"), "fetched_utc":
+                         datetime.datetime.utcnow().isoformat(timespec="seconds") + "Z"})
+    # Same normalized US CLI dimensions as the legacy FRED code; separate identity,
+    # raw response archive and provenance. Never overwrite the FRED observation history.
+    try:
+        import hashlib
+        policy=PUBLICATION_CONFIG['oecd']
+        response=requests.get(policy['url'],params={'startPeriod':start_date[:7],'format':'csvfile'},timeout=policy['timeout_seconds'])
+        response.raise_for_status()
+        if len(response.content)>policy['max_response_bytes']:raise ValueError('OECD response exceeds bound')
+        cutoff=session_cutoff();end=min(today,cutoff.date()) if cutoff is not None else today
+        points=parse_oecd_cli(response.content.decode('utf-8-sig'),end.isoformat())
+        digest=hashlib.sha256(response.content).hexdigest();raw_dir=ARCHIVE_DIR/'raw';raw_dir.mkdir(parents=True,exist_ok=True)
+        raw_path=raw_dir/(digest+'.csv')
+        if not raw_path.exists():raw_path.write_bytes(response.content)
+        code='OECD_CLI_US_NORMALIZED';data[code]=pd.Series([v for d,v in points],index=pd.to_datetime([d for d,v in points]),dtype='float64')
+        item={'series':code,'label':PUBLICATION_CONFIG['series'][code]['label'],'units':'Index (normalized)','frequency':'M','observations':len(points),'first_observation':points[0][0],'last_observation':points[-1][0],'age_days':(today-datetime.date.fromisoformat(points[-1][0])).days,'provider':'OECD','source_url':policy['url'],'source_sha256':digest,'raw_archive':str(raw_path),'fetched_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'attribution':policy['attribution']}
+        item.update(public_latest_observation=points[-1][0],publication_query_end=end.isoformat(),publication_verified_at_utc=item['fetched_utc'],publication_evidence_sha256=digest,publication_evidence_archive=str(raw_path))
+        item['status']=assess_observation(item,datetime.datetime.now(datetime.timezone.utc))['assessed_status'];manifest.append(item)
+        print(f"  OECD direct normalized US CLI: {points[-1][0]} ({item['status']}); raw SHA256 {digest}")
+    except Exception as e:
+        errors.append(f'OECD_CLI_US_NORMALIZED: {type(e).__name__}: {redact(e)}')
+        print('  OECD direct CLI unavailable; legacy FRED series remains excluded')
+    pd.DataFrame(manifest).to_csv(OUTPUT_DIR/"avshunter_fred_series_manifest.csv", index=False)
+    print(f"📁 {OUTPUT_DIR/'avshunter_fred_series_manifest.csv'}")
 
 print(f"\nFetching Polygon sector ETFs...")
 sector_data = {}
-for name, ticker in POLYGON_SECTORS.items():
+for name, ticker in ({} if FETCH_ONLY else POLYGON_SECTORS).items():
     s = fetch_polygon_daily(ticker, start_date, end_date, POLYGON_API_KEY)
     if not s.empty: sector_data[name] = s; print(f"  ✅ {name}")
     else: print(f"  ⚠  {name}: MISSING")
@@ -453,6 +505,11 @@ master_df.to_csv(OUTPUT_DIR/"avshunter_fred_master.csv")
 master_df.to_csv(ARCHIVE_DIR/f"avshunter_fred_master_{today:%Y%m%d}.csv")
 print(f"📁 {OUTPUT_DIR/'avshunter_fred_master.csv'}  (+ archive copy in {ARCHIVE_DIR.name}/)")
 
+
+if FETCH_ONLY:
+    with open(OUTPUT_DIR/"avshunter_fred_errors.txt","w",encoding="utf-8") as f: f.write("\n".join(redact(e) for e in errors))
+    print("FRED fetch-only complete: archive, series manifest and FRED master written; the merge runs after the producers.")
+    sys.exit(0)
 
 # ── avsh_macro_master.csv — consolidated single row ───────────────────────────
 print("\n🔄 Building avsh_macro_master.csv...")

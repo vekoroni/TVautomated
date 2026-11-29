@@ -442,21 +442,21 @@ def _get_retried(url, params):
                              attempts=FRED_ATTEMPTS, timeout=FRED_TIMEOUT_S)
 
 
+def dxy_snapshot_row(series, source):
+    """DXY row for vix_term_dxy_snapshot.csv with its own observation date (S3.1, 27 Nov 2026: was None)."""
+    clean = series.dropna()
+    return {"series": "DXY", "value": float(clean.iloc[-1]), "shape": source,
+            "as_of": str(clean.index[-1].date()), "source": source}
+
+
 def fetch_fred_all(series_map, start, fred_key):
-    if not fred_key:
-        errors.append("FRED: no API key — block skipped")
-        return {}
+    # S2.3 (27 Nov 2026): read the FRED monitor's archived observations (one owner per series); no direct call.
+    # ``fred_key`` is kept for the call signature only.
+    from contracts.fred_store import load_series
     out = {}
     for code, label in series_map.items():
         try:
-            # v2.7: FRED series/observations directly (the endpoint fredapi.get_series calls).
-            r = _get_retried("https://api.stlouisfed.org/fred/series/observations",
-                             {"series_id": code, "api_key": fred_key, "file_type": "json",
-                              "observation_start": start})
-            r.raise_for_status()
-            obs = r.json().get("observations", [])
-            s = pd.Series(pd.to_numeric([o["value"] for o in obs], errors="coerce"),
-                          index=pd.to_datetime([o["date"] for o in obs]), dtype="float64").dropna()
+            s = load_series(code, store_dir=INPUT_DIR, start=start).dropna()
             s.index = pd.to_datetime(s.index)
             # Drop future-dated observations (FRED forward-fills some series).
             s = s[s.index <= pd.Timestamp(TODAY)]
@@ -504,6 +504,39 @@ def _parse_cboe(text, key):
     return _normalise(pd.Series(out["close"].values, index=out["date"], dtype="float64")).tail(600)
 
 
+def write_cboe_history(data, meta, out_dir):
+    """S3.2 (27 Nov 2026): keep Cboe's daily VIX-family closes (the primary VIX source) and the exact raw file bytes.
+
+    Writes cboe_vol_history.csv (Cboe-sourced series only; a yfinance fallback is never mixed in), archives each
+    raw Cboe file by content hash under cboe_archive/raw/, and a manifest with each series' hash and latest date.
+    The raw bytes are removed from ``meta`` so later JSON outputs stay unchanged."""
+    import hashlib
+    out_dir = pathlib.Path(out_dir)
+    raw_dir = out_dir / "cboe_archive" / "raw"
+    columns, receipt = {}, {"contract_version": "cboe_vol_history_v1", "series": {}}
+    for key, info in meta.items():
+        raw = info.pop("raw", None)
+        if info.get("source") != "CBOE" or key not in data or raw is None:
+            continue
+        digest = hashlib.sha256(raw).hexdigest()
+        raw_dir.mkdir(parents=True, exist_ok=True)
+        path = raw_dir / f"{digest}.csv"
+        if not path.exists():
+            path.write_bytes(raw)
+        series = data[key].dropna()
+        columns[key] = series
+        receipt["series"][key] = {"file": info.get("file"), "raw_sha256": digest, "raw_archive": str(path),
+                                  "rows": int(len(series)), "latest_date": str(series.index[-1].date())}
+    target = out_dir / "cboe_vol_history.csv"
+    if columns:
+        frame = pd.DataFrame(columns)
+        frame.index = [str(pd.Timestamp(d).date()) for d in frame.index]
+        frame.index.name = "date"
+        frame.sort_index().to_csv(target)
+    (out_dir / "cboe_vol_history_manifest.json").write_text(json.dumps(receipt, indent=1), encoding="utf-8")
+    return target
+
+
 def fetch_vol_complex():
     """
     Cboe primary, yfinance fallback. Returns (data, meta).
@@ -522,7 +555,7 @@ def fetch_vol_complex():
                 if r.status_code == 200 and r.text.strip():
                     got = _parse_cboe(r.text, key)
                     if got is not None and len(got) >= 2:
-                        meta[key] = {"source": "CBOE", "file": url.rsplit("/", 1)[-1]}
+                        meta[key] = {"source": "CBOE", "file": url.rsplit("/", 1)[-1], "raw": r.content}
                         break
                     got = None
             except Exception as e:
@@ -800,6 +833,8 @@ def compute_intraday_breadth(api_key):
     if abs(rsp["chg_pct"]) < 1e-9 and abs(spy["chg_pct"]) < 1e-9:
         out["state"] = "MISSING"
         out["note"] = "both changes zero — market likely closed, snapshot stale"
+        # S3.3 (27 Nov 2026): unavailable is not a true zero.
+        out.update({"spread_pct": None, "rsp_pct": None, "spy_pct": None})
     return out
 
 
@@ -997,6 +1032,7 @@ if __name__ == "__main__":
 
     print("\nFetching vol complex (Cboe primary, yfinance fallback)...")
     vol_data, vol_meta = fetch_vol_complex()
+    write_cboe_history(vol_data, vol_meta, OUTPUT_DIR)
     vix_data = dict(vol_data)
 
     dollar, dxy_source = fetch_dollar_index(
@@ -1341,8 +1377,7 @@ if __name__ == "__main__":
                   "source": vol_meta.get(k, {}).get("source")}
                  for k, v in vix_snap.items()]
     if "DXY" in vix_data and not vix_data["DXY"].empty:
-        snap_rows.append({"series": "DXY", "value": float(vix_data["DXY"].iloc[-1]),
-                          "shape": dxy_source, "as_of": None, "source": dxy_source})
+        snap_rows.append(dxy_snapshot_row(vix_data["DXY"], dxy_source))
     if vvix_val is not None:
         snap_rows.append({"series": "VVIX", "value": vvix_val, "shape": vvix_stress,
                           "as_of": vol_meta.get("VVIX", {}).get("obs_date"),

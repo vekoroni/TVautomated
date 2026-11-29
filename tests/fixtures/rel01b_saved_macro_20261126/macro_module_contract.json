@@ -1,0 +1,388 @@
+{
+  "module": "macro_module",
+  "version": "2.8",
+  "run_id": "20261126_112846",
+  "as_of": "2026-11-26",
+  "breadth_eod": {
+    "spread_pct": 6.69,
+    "z": 2.13,
+    "zwindow": 252,
+    "state": "BROADENING",
+    "note": "OK"
+  },
+  "breadth_intraday": {
+    "spread_pct": 0.0,
+    "rsp_pct": 0.0,
+    "spy_pct": 0.0,
+    "state": "MISSING",
+    "note": "both changes zero \u2014 market likely closed, snapshot stale"
+  },
+  "vix": {
+    "snapshot": {
+      "VIX9D": 29.61,
+      "VIX": 28.29,
+      "VIX3M": 26.29
+    },
+    "shape": "BACKWARDATION",
+    "slope_pct_vs_spot": -7.07,
+    "slope_basis": "(VIX3M - VIX) / VIX * 100",
+    "leg_dates": {
+      "VIX9D": "2026-11-25",
+      "VIX": "2026-11-25",
+      "VIX3M": "2026-11-25"
+    },
+    "leg_sources": {
+      "VIX9D": "CBOE",
+      "VIX": "CBOE",
+      "VIX3M": "CBOE"
+    },
+    "vintage_skew_days": 0,
+    "term_structure_rejected": false,
+    "reconciliation": {
+      "status": "MATCH",
+      "pct": 0.0,
+      "date": "2026-11-24",
+      "source_value": 26.36,
+      "fred_value": 26.36
+    },
+    "vvix": 115.38,
+    "vvix_stress": "ELEVATED"
+  },
+  "gex": {
+    "state": "OK",
+    "regime": "NEGATIVE",
+    "net_gex_bn": -4.832849,
+    "gamma_flip": 740.8765,
+    "spot": 716.7,
+    "as_of": "2026-11-25T20:00:00Z",
+    "age_days": 1,
+    "data_mode": "HISTORICAL",
+    "coverage_pct": null,
+    "flip_vs_spot_pct": -3.263,
+    "quality_flags": "nan",
+    "note": ""
+  },
+  "event_window": {
+    "active": true,
+    "events": [
+      "2026-11-26 7Y"
+    ],
+    "source": "auction_calendar.csv",
+    "note": "OK"
+  },
+  "dxy_source": "YFINANCE_DX_Y_NYB",
+  "dxy_observation_date": "2026-11-25",
+  "sizing": {
+    "multiplier": 0.425,
+    "base": "REDUCE: max 50% normal size, no new longs",
+    "adjustments": [
+      "VVIX elevated x0.85"
+    ],
+    "advisory_only": [
+      "scheduled event in 3d window (2026-11-26 7Y) [EVENT_HAIRCUT_ACTIVE=False \u2014 no sizing impact]",
+      "GEX NEGATIVE (-4.832849B) \u2014 dealer hedging amplifies moves [GEX_AFFECTS_SIZING=False \u2014 no sizing impact]"
+    ],
+    "red_count": 3,
+    "yellow_count": 1,
+    "red_series": [
+      "QQQ",
+      "XLE",
+      "XLK"
+    ],
+    "yellow_series": [
+      "SPY"
+    ],
+    "ignored_wrong_direction": [
+      "GLD(RED/DOWN)",
+      "USO(RED/DOWN)"
+    ]
+  },
+  "escalated_5d": [],
+  "regime_contested": [
+    "USO"
+  ],
+  "regime_contest_affects_sizing": false,
+  "event_haircut_active": false,
+  "gex_affects_sizing": false,
+  "conflicts": [
+    "VIX backwardation \u2014 near-term fear exceeds forward expectation",
+    "VVIX elevated \u2014 vol-of-vol stress, reduce size",
+    "Breadth BROADENING while SPY falls \u2014 mega-cap-led weakness, possible rotation rather than de-risking",
+    "GEX NEGATIVE (-4.83B) \u2014 dealers short gamma, hedging AMPLIFIES moves; short-vol and mean-reversion assumptions do not hold",
+    "Scheduled event inside 3d (2026-11-26 7Y) \u2014 vol-carry and mean-reversion signals are least reliable across a known binary",
+    "Regime contested on USO \u2014 30d flag(s) may describe a reversed driver [ADVISORY, not gating]"
+  ],
+  "flags": {
+    "SPY": {
+      "flag": "YELLOW",
+      "direction": "DOWN",
+      "chg_30d": -6.36,
+      "chg_5d": -1.85,
+      "latest": 716.7,
+      "band": "EQUITY",
+      "regime": "CONFIRMED",
+      "escalated_5d": false,
+      "as_of": "2026-11-25"
+    },
+    "QQQ": {
+      "flag": "RED",
+      "direction": "DOWN",
+      "chg_30d": -10.99,
+      "chg_5d": -3.88,
+      "latest": 633.93,
+      "band": "EQUITY",
+      "regime": "CONFIRMED",
+      "escalated_5d": false,
+      "as_of": "2026-11-25"
+    },
+    "IWM": {
+      "flag": "GREEN",
+      "direction": "DOWN",
+      "chg_30d": -2.93,
+      "chg_5d": -0.46,
+      "latest": 268.87,
+      "band": "EQUITY",
+      "regime": "CONFIRMED",
+      "escalated_5d": false,
+      "as_of": "2026-11-25"
+    },
+    "TLT": {
+      "flag": "GREY",
+      "direction": "UP",
+      "chg_30d": 0.69,
+      "chg_5d": 2.52,
+      "latest": 82.24,
+      "band": "EQUITY",
+      "regime": "CONFIRMED",
+      "escalated_5d": false,
+      "as_of": "2026-11-25"
+    },
+    "HYG": {
+      "flag": "GREY",
+      "direction": "DOWN",
+      "chg_30d": -0.88,
+      "chg_5d": -0.17,
+      "latest": 76.52,
+      "band": "EQUITY",
+      "regime": "CONFIRMED",
+      "escalated_5d": false,
+      "as_of": "2026-11-25"
+    },
+    "GLD": {
+      "flag": "RED",
+      "direction": "DOWN",
+      "chg_30d": -10.98,
+      "chg_5d": -4.03,
+      "latest": 327.45,
+      "band": "EQUITY",
+      "regime": "CONFIRMED",
+      "escalated_5d": false,
+      "as_of": "2026-11-25"
+    },
+    "USO": {
+      "flag": "RED",
+      "direction": "DOWN",
+      "chg_30d": -15.85,
+      "chg_5d": 2.78,
+      "latest": 139.89,
+      "band": "EQUITY",
+      "regime": "CONTESTED",
+      "escalated_5d": false,
+      "as_of": "2026-11-25"
+    },
+    "XLF": {
+      "flag": "GREY",
+      "direction": "UP",
+      "chg_30d": 0.87,
+      "chg_5d": 0.16,
+      "latest": 56.51,
+      "band": "EQUITY",
+      "regime": "CONFIRMED",
+      "escalated_5d": false,
+      "as_of": "2026-11-25"
+    },
+    "XLE": {
+      "flag": "RED",
+      "direction": "DOWN",
+      "chg_30d": -12.55,
+      "chg_5d": -0.64,
+      "latest": 60.9,
+      "band": "EQUITY",
+      "regime": "CONFIRMED",
+      "escalated_5d": false,
+      "as_of": "2026-11-25"
+    },
+    "XLK": {
+      "flag": "RED",
+      "direction": "DOWN",
+      "chg_30d": -16.39,
+      "chg_5d": -4.9,
+      "latest": 155.79,
+      "band": "EQUITY",
+      "regime": "CONFIRMED",
+      "escalated_5d": false,
+      "as_of": "2026-11-25"
+    },
+    "XLV": {
+      "flag": "GREEN",
+      "direction": "UP",
+      "chg_30d": 2.45,
+      "chg_5d": 1.39,
+      "latest": 183.68,
+      "band": "EQUITY",
+      "regime": "CONFIRMED",
+      "escalated_5d": false,
+      "as_of": "2026-11-25"
+    },
+    "XLI": {
+      "flag": "GREEN",
+      "direction": "DOWN",
+      "chg_30d": -2.4,
+      "chg_5d": -1.04,
+      "latest": 162.95,
+      "band": "EQUITY",
+      "regime": "CONFIRMED",
+      "escalated_5d": false,
+      "as_of": "2026-11-25"
+    },
+    "XLY": {
+      "flag": "GREEN",
+      "direction": "UP",
+      "chg_30d": 2.83,
+      "chg_5d": -1.43,
+      "latest": 117.49,
+      "band": "EQUITY",
+      "regime": "CONFIRMED",
+      "escalated_5d": false,
+      "as_of": "2026-11-25"
+    },
+    "XLP": {
+      "flag": "GREEN",
+      "direction": "UP",
+      "chg_30d": 4.93,
+      "chg_5d": 1.23,
+      "latest": 92.3,
+      "band": "EQUITY",
+      "regime": "CONFIRMED",
+      "escalated_5d": false,
+      "as_of": "2026-11-25"
+    },
+    "XLU": {
+      "flag": "GREEN",
+      "direction": "UP",
+      "chg_30d": 2.49,
+      "chg_5d": 0.14,
+      "latest": 43.61,
+      "band": "EQUITY",
+      "regime": "CONFIRMED",
+      "escalated_5d": false,
+      "as_of": "2026-11-25"
+    },
+    "XLB": {
+      "flag": "GREY",
+      "direction": "DOWN",
+      "chg_30d": -0.33,
+      "chg_5d": 1.49,
+      "latest": 51.21,
+      "band": "EQUITY",
+      "regime": "CONFIRMED",
+      "escalated_5d": false,
+      "as_of": "2026-11-25"
+    },
+    "XLRE": {
+      "flag": "GREEN",
+      "direction": "UP",
+      "chg_30d": 2.48,
+      "chg_5d": 0.55,
+      "latest": 43.86,
+      "band": "EQUITY",
+      "regime": "CONFIRMED",
+      "escalated_5d": false,
+      "as_of": "2026-11-25"
+    },
+    "XLC": {
+      "flag": "GREY",
+      "direction": "UP",
+      "chg_30d": 1.47,
+      "chg_5d": -0.19,
+      "latest": 105.38,
+      "band": "EQUITY",
+      "regime": "CONFIRMED",
+      "escalated_5d": false,
+      "as_of": "2026-11-25"
+    },
+    "VIX": {
+      "flag": "RED",
+      "direction": "UP",
+      "chg_30d": 53.83,
+      "chg_5d": 15.19,
+      "latest": 28.29,
+      "band": "VOL",
+      "regime": "CONFIRMED",
+      "escalated_5d": false,
+      "as_of": "2026-11-25"
+    },
+    "VIX9D": {
+      "flag": "RED",
+      "direction": "UP",
+      "chg_30d": 65.23,
+      "chg_5d": 23.63,
+      "latest": 29.61,
+      "band": "VOL",
+      "regime": "CONFIRMED",
+      "escalated_5d": false,
+      "as_of": "2026-11-25"
+    },
+    "VIX3M": {
+      "flag": "YELLOW",
+      "direction": "UP",
+      "chg_30d": 31.85,
+      "chg_5d": 8.23,
+      "latest": 26.29,
+      "band": "VOL",
+      "regime": "CONFIRMED",
+      "escalated_5d": false,
+      "as_of": "2026-11-25"
+    },
+    "VVIX": {
+      "flag": "GREEN",
+      "direction": "UP",
+      "chg_30d": 13.75,
+      "chg_5d": -2.53,
+      "latest": 115.38,
+      "band": "VOL",
+      "regime": "CONTESTED",
+      "escalated_5d": false,
+      "as_of": "2026-11-25"
+    },
+    "DXY": {
+      "flag": "GREEN",
+      "direction": "UP",
+      "chg_30d": 1.68,
+      "chg_5d": -0.18,
+      "latest": 103.67,
+      "band": "FX",
+      "regime": "CONFIRMED",
+      "escalated_5d": false,
+      "as_of": "2026-11-25"
+    }
+  },
+  "data_gaps": [
+    "BTC.D",
+    "COR1M",
+    "COR3M",
+    "DSPX",
+    "MOVE"
+  ],
+  "calibration_stubs": {
+    "breadth_haircut": 0.75,
+    "breadth_z_trigger": 1.0,
+    "vvix_haircut": 0.85,
+    "volgap_haircut": 0.9,
+    "regime_contest_min": 2.0,
+    "event_haircut": 0.85,
+    "gex_negative_haircut": 0.85
+  },
+  "errors": [],
+  "advisory_only": true
+}

@@ -79,7 +79,7 @@ def test_source_folder_cannot_be_overwritten(tmp_path):
 
 
 def test_real_orchestrator_merge_then_discovery_uses_snapshot(tmp_path, monkeypatch):
-    # Archival legacy-mode regression. Current production retirement is tested separately.
+    # Historical compatibility only; current production retirement stays enabled.
     from contracts import macro_feed_lifecycle
     monkeypatch.setattr(macro_feed_lifecycle, 'legacy_feed_enabled', lambda feed: True)
     from scripts.apply_macro_enrichment_to_discovery import enrich_discovery_csv

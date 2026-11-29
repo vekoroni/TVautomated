@@ -1,0 +1,224 @@
+{
+  "calc_version": "rel01b_saved_fixture_v1",
+  "captured_at_utc": "2026-11-26T21:23:49.122Z",
+  "purpose": "Explicit saved-only fixtures; dates retained, no source acquisition",
+  "files": [
+    {
+      "file": "report_20261126_112848.json",
+      "source": "C:/Users/ACKVerissimo/AVSHUNTER-Intelligence/dropbox/market_data/report_20261126_112848.json",
+      "sha256": "2dc98e6140f1256e4630fd914beacc36c1007ea1f3fdec0aa8b9eab86c01ede1",
+      "bytes": 19907,
+      "source_mtime_utc": "2026-11-26T11:30:49.809Z"
+    },
+    {
+      "file": "macro_20261126_112848.csv",
+      "source": "C:/Users/ACKVerissimo/AVSHUNTER-Intelligence/dropbox/market_data/macro_20261126_112848.csv",
+      "sha256": "436f9d72031a910c67cb68e2812cdd002791e419ad726b5f9e8c7b08c7ca754c",
+      "bytes": 2860,
+      "source_mtime_utc": "2026-11-26T11:30:49.813Z"
+    },
+    {
+      "file": "forward_bias_20261126_112848.csv",
+      "source": "C:/Users/ACKVerissimo/AVSHUNTER-Intelligence/dropbox/market_data/forward_bias_20261126_112848.csv",
+      "sha256": "73bb9c1eae7bc6cfc1125c75ad14b3c1e076ba0d4cf42acaafa358a0665aa2aa",
+      "bytes": 233,
+      "source_mtime_utc": "2026-11-26T11:30:49.816Z"
+    },
+    {
+      "file": "avshunter_liquidity_monitor.csv",
+      "source": "C:/Users/ACKVerissimo/AVSHUNTER-Intelligence/dropbox/market_data/avshunter_liquidity_monitor.csv",
+      "sha256": "7a76baec3aa3a76d83fffc500afd83c96a65810f32f7723f7b5cdbcac89445d8",
+      "bytes": 432,
+      "source_mtime_utc": "2026-11-26T11:29:10.708Z"
+    },
+    {
+      "file": "avshunter_macro_filter_summary.csv",
+      "source": "C:/Users/ACKVerissimo/AVSHUNTER-Intelligence/dropbox/market_data/avshunter_macro_filter_summary.csv",
+      "sha256": "d01a348833c7f459eed9c84def02c06b5fb6ee02d016da3ae62fab51f5a0ac5b",
+      "bytes": 153,
+      "source_mtime_utc": "2026-11-26T11:29:02.788Z"
+    },
+    {
+      "file": "avshunter_daily_macro_regime.csv",
+      "source": "C:/Users/ACKVerissimo/AVSHUNTER-Intelligence/dropbox/market_data/avshunter_daily_macro_regime.csv",
+      "sha256": "bc6eb9bd36c3fffc03b526d78af81b8d53ebc00be9f1f19b951f24c13d2349ce",
+      "bytes": 5433,
+      "source_mtime_utc": "2026-11-26T11:29:05.314Z"
+    },
+    {
+      "file": "avshunter_vix_engine_v3.csv",
+      "source": "C:/Users/ACKVerissimo/AVSHUNTER-Intelligence/dropbox/market_data/avshunter_vix_engine_v3.csv",
+      "sha256": "41dbead128090f0e90cc3e079edb65408c7d3ad0b0f51bab506c3858b6dc91d1",
+      "bytes": 989,
+      "source_mtime_utc": "2026-11-26T11:29:15.973Z"
+    },
+    {
+      "file": "avsh_macro_master.csv",
+      "source": "C:/Users/ACKVerissimo/AVSHUNTER-Intelligence/dropbox/market_data/avsh_macro_master.csv",
+      "sha256": "8d3032dace899646c211e3db35fc9c8f10decfb92577781b04357125cbf84a47",
+      "bytes": 5364,
+      "source_mtime_utc": "2026-11-26T11:33:09.600Z"
+    },
+    {
+      "file": "avshunter_fred_master.csv",
+      "source": "C:/Users/ACKVerissimo/AVSHUNTER-Intelligence/dropbox/market_data/avshunter_fred_master.csv",
+      "sha256": "5e4945e683b8ae2da2325de9a2ff28bd96abdc382f7d48488be102ee5887efdd",
+      "bytes": 501328,
+      "source_mtime_utc": "2026-11-26T11:33:09.352Z"
+    },
+    {
+      "file": "macro_series_threshold_flags.csv",
+      "source": "C:/Users/ACKVerissimo/AVSHUNTER-Intelligence/dropbox/market_data/macro_series_threshold_flags.csv",
+      "sha256": "1d8305283443e8f06c348fa0acf19354a1e2ebefe3f5b33a97c2e4fc3df3a689",
+      "bytes": 1784,
+      "source_mtime_utc": "2026-11-26T11:29:29.202Z"
+    },
+    {
+      "file": "avshunter_regime.json",
+      "source": "C:/Users/ACKVerissimo/AVSHUNTER-Intelligence/dropbox/market_data/avshunter_regime.json",
+      "sha256": "f760e0bf3ba72f8eacc2de614cdef862f8b00b5061b05e626de2f25633d32cb3",
+      "bytes": 652,
+      "source_mtime_utc": "2026-11-26T11:33:08.953Z"
+    },
+    {
+      "file": "us_indices_cash_20261126_112848.csv",
+      "source": "C:/Users/ACKVerissimo/AVSHUNTER-Intelligence/dropbox/market_data/us_indices_cash_20261126_112848.csv",
+      "sha256": "489b0407b5c1d9330aa5e25f0441192858139c1659af3ca33617bd9456c2866f",
+      "bytes": 705,
+      "source_mtime_utc": "2026-11-26T11:30:49.853Z"
+    },
+    {
+      "file": "global_indices_20261126_112848.csv",
+      "source": "C:/Users/ACKVerissimo/AVSHUNTER-Intelligence/dropbox/market_data/global_indices_20261126_112848.csv",
+      "sha256": "6c69b7a65ec0f873302a684b01ebc1a060a79df217f3a3577df1295a4967369f",
+      "bytes": 751,
+      "source_mtime_utc": "2026-11-26T11:30:49.848Z"
+    },
+    {
+      "file": "sectors_20261126_112848.csv",
+      "source": "C:/Users/ACKVerissimo/AVSHUNTER-Intelligence/dropbox/market_data/sectors_20261126_112848.csv",
+      "sha256": "18dd13b5079969d432d8588ec70870f3bf11e85c34b1155bb341d917786bc56c",
+      "bytes": 1409,
+      "source_mtime_utc": "2026-11-26T11:30:49.824Z"
+    },
+    {
+      "file": "vol_dollar_20261126_112848.csv",
+      "source": "C:/Users/ACKVerissimo/AVSHUNTER-Intelligence/dropbox/market_data/vol_dollar_20261126_112848.csv",
+      "sha256": "2439c84f14fd80b06a606e251a8e30ddadeb527f48e03ace4665418605bbe669",
+      "bytes": 643,
+      "source_mtime_utc": "2026-11-26T11:30:49.839Z"
+    },
+    {
+      "file": "fx_spot_20261126_112848.csv",
+      "source": "C:/Users/ACKVerissimo/AVSHUNTER-Intelligence/dropbox/market_data/fx_spot_20261126_112848.csv",
+      "sha256": "5f4ace717438d5e4511ff3f525ee77504ef063306529fd951c25fb4922b4720f",
+      "bytes": 785,
+      "source_mtime_utc": "2026-11-26T11:30:49.842Z"
+    },
+    {
+      "file": "bonds_etf_20261126_112848.csv",
+      "source": "C:/Users/ACKVerissimo/AVSHUNTER-Intelligence/dropbox/market_data/bonds_etf_20261126_112848.csv",
+      "sha256": "77335927bf7b53fdb0bc9d87675dc51aabf533d1c3a1b47567f0f41f5d9db244",
+      "bytes": 788,
+      "source_mtime_utc": "2026-11-26T11:30:49.835Z"
+    },
+    {
+      "file": "metals_etf_20261126_112848.csv",
+      "source": "C:/Users/ACKVerissimo/AVSHUNTER-Intelligence/dropbox/market_data/metals_etf_20261126_112848.csv",
+      "sha256": "5a776b6f29bcff57fb5a420d517273915271f7f51fdb0516a8cd951c0888fc3c",
+      "bytes": 948,
+      "source_mtime_utc": "2026-11-26T11:30:49.826Z"
+    },
+    {
+      "file": "energy_etf_20261126_112848.csv",
+      "source": "C:/Users/ACKVerissimo/AVSHUNTER-Intelligence/dropbox/market_data/energy_etf_20261126_112848.csv",
+      "sha256": "f3f05777dc15bf0ba097db607c8054e648aea658d93590c0742e9ff070031c2d",
+      "bytes": 790,
+      "source_mtime_utc": "2026-11-26T11:30:49.830Z"
+    },
+    {
+      "file": "equity_etf_20261126_112848.csv",
+      "source": "C:/Users/ACKVerissimo/AVSHUNTER-Intelligence/dropbox/market_data/equity_etf_20261126_112848.csv",
+      "sha256": "321e3fef1f9f9f09a42884a9fd5450681d767234f6531c38ea93bcc167947979",
+      "bytes": 948,
+      "source_mtime_utc": "2026-11-26T11:30:49.822Z"
+    },
+    {
+      "file": "agriculture_etf_20261126_112848.csv",
+      "source": "C:/Users/ACKVerissimo/AVSHUNTER-Intelligence/dropbox/market_data/agriculture_etf_20261126_112848.csv",
+      "sha256": "2b5d260280b78811e43ee6551528794ec5f3f18dc6abf36ad89da937368a1736",
+      "bytes": 668,
+      "source_mtime_utc": "2026-11-26T11:30:49.837Z"
+    },
+    {
+      "file": "breadth_rsp_spy.csv",
+      "source": "C:/Users/ACKVerissimo/AVSHUNTER-Intelligence/dropbox/market_data/breadth_rsp_spy.csv",
+      "sha256": "54619d9c5d98cc078fb6f292774ab061eae6c2e63f4cfeaf7d8ce38ae11f6f5f",
+      "bytes": 222,
+      "source_mtime_utc": "2026-11-26T11:29:29.211Z"
+    },
+    {
+      "file": "collection_validation_20261126_112848.csv",
+      "source": "C:/Users/ACKVerissimo/AVSHUNTER-Intelligence/dropbox/market_data/collection_validation_20261126_112848.csv",
+      "sha256": "723d03cb206ac2dfb816a54f28ba7b2627763073a791a9d9ce0e2f1598b0a375",
+      "bytes": 334,
+      "source_mtime_utc": "2026-11-26T11:30:49.818Z"
+    },
+    {
+      "file": "vix_term_dxy_snapshot.csv",
+      "source": "C:/Users/ACKVerissimo/AVSHUNTER-Intelligence/dropbox/market_data/vix_term_dxy_snapshot.csv",
+      "sha256": "4701b910a17642a0575235e18f60e7ba67dad366ecf88df8efa7c044ed6b3b8c",
+      "bytes": 444,
+      "source_mtime_utc": "2026-11-26T11:29:29.206Z"
+    },
+    {
+      "file": "vol_complex_20261126_112848.csv",
+      "source": "C:/Users/ACKVerissimo/AVSHUNTER-Intelligence/dropbox/market_data/vol_complex_20261126_112848.csv",
+      "sha256": "b8f91c2cf680f74e8c9894a4006a3b8b575636141de2d13cbe9930e8c07a8993",
+      "bytes": 590,
+      "source_mtime_utc": "2026-11-26T11:30:49.844Z"
+    },
+    {
+      "file": "overnight_20261126_113323.json",
+      "source": "C:/Users/ACKVerissimo/AVSHUNTER-Intelligence/dropbox/market_data/overnight_20261126_113323.json",
+      "sha256": "b3bf7f713cb580c3e60551fb93e6e8cb557ddc84596fb55c03ffacc5b603f0a7",
+      "bytes": 21859,
+      "source_mtime_utc": "2026-11-26T11:33:23.156Z"
+    },
+    {
+      "file": "macro_module_contract.json",
+      "source": "C:/Users/ACKVerissimo/AVSHUNTER-Intelligence/dropbox/market_data/macro_module_contract.json",
+      "sha256": "0e0d1abf21907ff654746a4bade0823cff4101f8321b480e289c6e38454c6110",
+      "bytes": 9575,
+      "source_mtime_utc": "2026-11-26T11:29:29.214Z"
+    },
+    {
+      "file": "avshunter_fred_series_manifest.csv",
+      "source": "C:/Users/ACKVerissimo/AVSHUNTER-Intelligence/dropbox/market_data/avshunter_fred_series_manifest.csv",
+      "sha256": "e08410655282192865e35bece369f31d8f221a766b026e5cebbf746b0cc95c45",
+      "bytes": 22008,
+      "source_mtime_utc": "2026-11-26T11:32:56.289Z"
+    },
+    {
+      "file": "avshunter_gex_proxy.csv",
+      "source": "C:/Users/ACKVerissimo/AVSHUNTER-Intelligence/dropbox/market_data/avshunter_gex_proxy.csv",
+      "sha256": "c0e5e40ddadb4a00a4d9fd4bf1c9ba2936a37e1703aca0a2f2d9787af85849e7",
+      "bytes": 1112,
+      "source_mtime_utc": "2026-11-26T11:28:46.095Z"
+    },
+    {
+      "file": "avshunter_gex_by_strike.csv",
+      "source": "C:/Users/ACKVerissimo/AVSHUNTER-Intelligence/dropbox/market_data/avshunter_gex_by_strike.csv",
+      "sha256": "5fef29636889a60f669fa56130b6c2ba5eba7778092044c8817cf9ff177c2a65",
+      "bytes": 210112,
+      "source_mtime_utc": "2026-11-26T11:28:46.112Z"
+    },
+    {
+      "file": "avshunter_gex_run_manifest.json",
+      "source": "C:/Users/ACKVerissimo/AVSHUNTER-Intelligence/dropbox/market_data/avshunter_gex_run_manifest.json",
+      "sha256": "fca7a6ebd09060b89f984c1d8d8dc193b1573bae74e72f94086f67eede0c51e9",
+      "bytes": 1298,
+      "source_mtime_utc": "2026-11-26T11:28:46.148Z"
+    }
+  ]
+}

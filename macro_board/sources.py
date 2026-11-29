@@ -199,7 +199,7 @@ def latest_glob(pattern: str) -> Path | None:
     return Path(matches[-1]) if matches else None
 
 
-def read_json(name: str, path: Path | None, stamp_keys: Sequence[str], max_age_hours: float, now: datetime) -> SourceRead:
+def read_json(name: str, path: Path | None, stamp_keys: Sequence[str], max_age_hours: float, now: datetime, *, source_feed: str | None = None) -> SourceRead:
     if path is None or not path.exists():
         return SourceRead(name, str(path), "MISSING", note="file not found")
     try:
@@ -214,6 +214,25 @@ def read_json(name: str, path: Path | None, stamp_keys: Sequence[str], max_age_h
         if node:
             stamp = str(node)
             break
+    if source_feed is not None:
+        from contracts.macro_feed_delivery import source_observation_time, _stamp
+        try:
+            if source_feed == "events" and path.resolve() == resolve("dropbox/macro/economic_events_latest.json").resolve():
+                # A ledger union contains older event versions with heterogeneous clocks.
+                # Use its verified accepted-packet clock, never the latest file write.
+                from contracts.macro_intake_integrity import verify_feed
+                policy = json.loads(resolve("config/macro_delivery_v1.json").read_text(encoding="utf-8-sig"))
+                stamp = verify_feed(ROOT, policy, "events")["source_observation_at_utc"]
+            else:
+                stamp = source_observation_time(source_feed, data)
+            if stamp:
+                _stamp(stamp)
+        except (ValueError, TypeError, AttributeError, KeyError, OSError) as exc:
+            return SourceRead(name, str(path), "INVALID", data=data,
+                              note="invalid source observation clock: " + str(exc))
+        if not stamp:
+            return SourceRead(name, str(path), "STALE", data=data,
+                              note="SOURCE_OBSERVATION_TIMESTAMP_MISSING; report date and file time are not evidence cutoffs")
     as_of, age = _age_hours(stamp, now, path)
     status, why = freshness(as_of, now, max_age_hours) if as_of else ("STALE", "")
     note = "; ".join(x for x in ("" if stamp else "as-of taken from file time", why) if x)
@@ -225,8 +244,8 @@ def read_json(name: str, path: Path | None, stamp_keys: Sequence[str], max_age_h
                 note = "; ".join(filter(None, (note, "PARTIAL_UNVERIFIED: " + "; ".join(checked["quality_issues"])) ))
         except ValueError as error:
             status, note = "INVALID", str(error)
-    if isinstance(data, dict) and data.get("macro_health", {}).get("status") == "DEGRADED":
-        note = "; ".join(filter(None, (note, "DEGRADED: " + ",".join(data["macro_health"]["issues"]))))
+    if isinstance(data, dict) and data.get("macro_health", {}).get("status") in {"DEGRADED", "AVAILABLE_WITH_LIMITATIONS"}:
+        note = "; ".join(filter(None, (note, data["macro_health"]["status"] + ": " + ",".join(data["macro_health"]["issues"]))))
     return SourceRead(name, str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else str(path), status, as_of, age, data, note)
 
 
@@ -267,9 +286,16 @@ def load_external(config: Mapping, now: datetime) -> dict[str, SourceRead]:
                                     float(fresh["us_money_index_max_age_hours"]), now),
         "enrichment": read_json("News enrichment delta", resolve(src["enrichment_delta"]), ["as_of_utc"], file_age, now),
         "event_payload": read_json("US economic event payload", latest_glob(src["event_payload_glob"]),
-                                   ["run_context.generated_utc", "generated_from_report_date"], 48.0, now),
+                                   [], 48.0, now, source_feed="events"),
         "bond_state": read_json("Bond macro state", resolve(src["bond_state"]), ["generated_at"], file_age, now),
         "vix_engine": read_csv("VIX engine v3", resolve(src["vix_engine"]), "Date", file_age, now),
+        # S5.3 (27 Nov 2026): Cboe VIX-family legs with their own dates, captured for the typed tripwires.
+        "vix_term_snapshot": read_csv("Cboe VIX term legs (VIX9D/VIX/VIX3M)", resolve(src["vix_term_snapshot"]) if src.get("vix_term_snapshot") else None,
+                                      "as_of", file_age, now),
+        # S6 (28 Nov 2026): tastytrade futures rows, each with its own provider quote time and Final settlement.
+        "futures_snapshot": read_json("tastytrade futures snapshot (/ES /NQ /RTY /ZN /CL /HG /VX /SR3)",
+                                      resolve(src["futures_snapshot"]) if src.get("futures_snapshot") else None,
+                                      ["captured_at_utc"], file_age, now),
         "gex": read_csv("Dealer gamma (GEX) SPY/QQQ", resolve(src["gex_proxy"]), "Date", file_age, now),
         "liquidity_monitor": read_csv("Liquidity monitor", resolve(src["liquidity_monitor"]), "Date", file_age, now),
         "macro_filter": read_csv("Fung-Hsieh macro filter", resolve(src["macro_filter_summary"]), "Week", 24 * 8, now),
@@ -284,7 +310,7 @@ def load_external(config: Mapping, now: datetime) -> dict[str, SourceRead]:
     event_view = resolve("dropbox/macro/economic_events_latest.json")
     if event_view.is_file():
         reads["event_payload"] = read_json("US economic event payload", event_view,
-            ["run_context.generated_utc", "generated_from_report_date"], 48.0, now)
+            [], 48.0, now, source_feed="events")
     overlay = resolve("dropbox/macro/macro_advisory_latest.json")
     if overlay.is_file():
         reads["research_delivery"] = read_json("Research feed delivery (observation clocks per feed)", overlay,

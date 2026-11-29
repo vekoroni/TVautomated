@@ -26,7 +26,6 @@ from contracts.lab_review_display import display_sector, display_policy, valuati
 from contracts.handoff_reliability import RELIABILITY_FIELDS, reliability_fields
 from contracts.monetisation_clock import MONETISATION_FIELDS, clock_fields
 from contracts.lab_publication_disclosures import FIELDS as PUBLICATION_DISCLOSURE_FIELDS, VERSION as PUBLICATION_DISCLOSURE_VERSION
-from contracts.required_research_monitor import coverage_records, disclosure as monitoring_disclosure
 from domain.evening_assessment import FIELDS as EVENING_ASSESSMENT_FIELDS, HOME_FIELDS as EVENING_HOME_FIELDS
 from domain.lab_convexity import HANDOFF_FIELDS as CONVEXITY_HANDOFF_FIELDS
 from contracts.actuarial_evidence import FIELDS as ACTUARIAL_EVIDENCE_FIELDS
@@ -48,6 +47,11 @@ HOME_FIELDS = (*HOME_FIELDS, 'instrument_type', 'instrument_identity_state', 'in
 CARD_FIELDS = tuple(dict.fromkeys((*CARD_FIELDS, *IDENTITY_FIELDS)))
 from contracts.lab_control import CROSSING_BOOK_FIELDS
 CARD_FIELDS = tuple(dict.fromkeys((*CARD_FIELDS, *CROSSING_BOOK_FIELDS)))
+
+
+from contracts.required_research_monitor import MONITOR_FIELDS, write_coverage, coverage_records, disclosure as monitoring_disclosure
+HOME_FIELDS = tuple(dict.fromkeys((*HOME_FIELDS, *MONITOR_FIELDS, "ranking_score_source", "ranking_score_100", "ranking_score_eod_50")))
+CARD_FIELDS = tuple(dict.fromkeys((*CARD_FIELDS, *HOME_FIELDS)))
 HOME_FIELDS = tuple(dict.fromkeys((*HOME_FIELDS, *EVENING_HOME_FIELDS)))
 CARD_FIELDS = tuple(dict.fromkeys((*CARD_FIELDS, *EVENING_ASSESSMENT_FIELDS, *CONVEXITY_HANDOFF_FIELDS)))
 HOME_FIELDS = tuple(dict.fromkeys((*HOME_FIELDS, *PUBLICATION_DISCLOSURE_FIELDS)))
@@ -56,7 +60,7 @@ CARD_FIELDS = tuple(dict.fromkeys((*CARD_FIELDS, *PUBLICATION_DISCLOSURE_FIELDS)
 
 CARD_FIELDS = tuple(dict.fromkeys((*CARD_FIELDS, *VOL_COST_FIELDS,
     'iv_rank', 'iv_percentile', 'ivp_source', 'iv_rank_window_sessions', 'iv_history_state',
-    'iv_median_252', 'iv_median_252_samples', 'iv_median_252_state')))
+    'iv_median_252', 'iv_median_252_samples', 'iv_median_252_state', 'saved_ladder_disclosure', 'lane_b_strategy_plans')))
 
 
 def vol_cost_disclosure(row):
@@ -193,6 +197,7 @@ def publish_review_projection(book: Mapping[str, Any], runs_dir: Path | str, *,
     convexity = build_watchlist(rows)
     rows = annotate_handoff(rows, convexity)
     folder.mkdir(parents=True, exist_ok=True)
+    write_coverage(folder, rows, stage="OPPORTUNITY_BOOK_REVIEW")
     revision = uuid4().hex
     database = folder / f"review-{revision}.sqlite"
     distribution: dict[str, dict[str, Any]] = {}
@@ -385,15 +390,15 @@ def _connect(path: Path) -> sqlite3.Connection:
 
 def read_review_summary(runs_dir: Path | str, run_id: str) -> dict:
     manifest, path = _read_manifest(runs_dir, run_id)
-    # Current, dated notice is separate from the immutable saved fields.
-    required = coverage_records([], stage='SAVED_REVIEW')['rows']
+    # Bounded current policy overlay; immutable saved analysis remains unchanged.
+    required = coverage_records([], stage="SAVED_REVIEW")["rows"]
     records = []
     with closing(_connect(path)) as conn:
         for item in required:
             records.extend(json.loads(r[0]) for r in conn.execute(
                 "SELECT home_json FROM rows WHERE UPPER(json_extract(home_json, '$.ticker'))=?",
-                (item['ticker'],)))
-    return {**manifest, 'current_required_monitoring':coverage_records(records, stage='SAVED_REVIEW')}
+                (item["ticker"],)))
+    return {**manifest, "current_required_monitoring": coverage_records(records, stage="SAVED_REVIEW")}
 
 
 def _published_rank(value):
@@ -406,9 +411,16 @@ def _published_rank(value):
 
 def read_review_rows(runs_dir: Path | str, run_id: str, *, revision: str | None = None,
                      sector: str | None = None, page: int = 1, page_size: int = 50,
-                     tickers: list[str] | None = None) -> dict:
+                     tickers: list[str] | None = None, lane: str | None = None,
+                     readiness: str | None = None) -> dict:
     if not (isinstance(page, int) and page >= 1 and isinstance(page_size, int) and 1 <= page_size <= 200):
         raise ValueError("Invalid page or page size")
+    if lane is not None:
+        lane = lane.strip().upper()
+        if lane not in ("A", "B", "C", "UNASSIGNED"):
+            raise ValueError("Lane must be A, B, C or UNASSIGNED")
+    if readiness is not None and readiness != "READY_FOR_HUMAN_REVIEW":
+        raise ValueError("Readiness filter must be READY_FOR_HUMAN_REVIEW")
     ticker_filter = None
     if tickers is not None:
         if not isinstance(tickers, list) or not tickers or any(not isinstance(t, str) for t in tickers):
@@ -418,6 +430,12 @@ def read_review_rows(runs_dir: Path | str, run_id: str, *, revision: str | None 
             raise ValueError("Provide up to five valid ticker symbols")
     manifest, path = _read_manifest(runs_dir, run_id, revision)
     conditions, args = [], []
+    if readiness is not None:
+        conditions.append("json_extract(home_json, '$.thesis__readiness')=?")
+        args.append(readiness)
+    if lane is not None:
+        conditions.append("COALESCE(NULLIF(UPPER(TRIM(json_extract(home_json, '$.trade_lane'))), ''), 'UNASSIGNED')=?")
+        args.append(lane)
     if sector is not None:
         conditions.append("sector=?")
         args.append(display_sector(sector))
@@ -448,11 +466,12 @@ def read_review_rows(runs_dir: Path | str, run_id: str, *, revision: str | None 
         for field in ("contract_ask", "selected_quote_timestamp_utc", "quote_provider_timestamp_utc",
                       "live_price", "live_price_as_of", "live_price_state", "signal_price", "bar_data_asof"):
             home[field] = values[published_fields.index(field)] if field in published_fields else None
-        home['current_monitoring'] = {**monitoring_disclosure(home), 'authority':'DISPLAY_ONLY_CURRENT_NOTICE'}
+        home["current_monitoring"] = {**monitoring_disclosure(home), "authority": "DISPLAY_ONLY_CURRENT_NOTICE"}
         rows.append(home)
     return {"run_id": run_id, "revision": manifest["revision"], "rows": rows,
             "total_rows": manifest["row_count"], "filtered_rows": count, "page": page,
-            "page_size": page_size, "ticker_filter": ticker_filter,
+            "page_size": page_size, "ticker_filter": ticker_filter, "lane_filter": lane,
+            "readiness_filter": readiness,
             "order_basis": "GO_THEN_LIMIT_PUBLISHED_RANK", "authority": "DISPLAY_ONLY"}
 
 
@@ -486,7 +505,7 @@ def _record(runs_dir, run_id, row_key, revision, family=None):
         record["field_states"] = {published_fields[i]: "NOT_RECORDED" for i in missing}
         from contracts.lab_contract_display import saved_contract_details
         record["contract_details"] = saved_contract_details(record["fields"])
-        record['current_monitoring'] = {**monitoring_disclosure(record['fields']), 'authority':'DISPLAY_ONLY_CURRENT_NOTICE'}
+        record["current_monitoring"] = {**monitoring_disclosure(record["fields"]), "authority": "DISPLAY_ONLY_CURRENT_NOTICE"}
     return {**record, "run_id": run_id, "revision": manifest["revision"],
             "row_key": row_key, "authority": "DISPLAY_ONLY"}
 
@@ -502,15 +521,17 @@ def read_review_evidence(runs_dir, run_id, row_key, family, revision=None):
 def register_review_routes(app, runs_dir, coverage_overlay=None):
     """Additive routes: never call _load_run or launch a background build."""
     from flask import jsonify, request
+    from contracts.lab_manual_selection import register_basket_routes
+    register_basket_routes(app, runs_dir)
 
     def answer(function, *args, **kwargs):
         try:
             root = runs_dir() if callable(runs_dir) else runs_dir
             payload = function(root, *args, **kwargs)
-            if coverage_overlay and function in (read_review_summary,read_review_rows,read_review_card):
-                # Current assessment is a read-only overlay, never a revision
-                # of frozen fields, verdicts, rank or publication identity.
-                payload=coverage_overlay(payload)
+            if coverage_overlay and function in (read_review_summary, read_review_rows, read_review_card):
+                # Separate current coverage disclosure, never part of the frozen
+                # review artifact, its fields, verdicts, ranking or revision.
+                payload = coverage_overlay(payload)
             response = jsonify(payload)
             response.headers["Cache-Control"] = "no-store"
             return response
@@ -541,7 +562,8 @@ def register_review_routes(app, runs_dir, coverage_overlay=None):
         except ValueError:
             return jsonify(state="INVALID_REQUEST", reason="Page parameters must be integers"), 400
         return answer(read_review_rows, run_id, revision=request.args.get("revision"),
-                      sector=request.args.get("sector"), page=page, page_size=size,
+                      sector=request.args.get("sector"), lane=request.args.get("lane"),
+                      readiness=request.args.get("readiness"), page=page, page_size=size,
                       tickers=request.args.get("tickers").split(",") if "tickers" in request.args else None)
 
     @app.get("/api/lab/<run_id>/rows/<row_key>", endpoint="lab_review_card")

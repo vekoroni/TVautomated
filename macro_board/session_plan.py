@@ -826,6 +826,18 @@ def candidate_rows(payload: Mapping, tp: Mapping, cfg: Mapping) -> list:
 
 # -- the plan ---------------------------------------------------------------------------------------------------
 
+def instruments_status(instruments: Mapping, current: Mapping, focus) -> dict:
+    """S3.6 (27 Nov 2026): why the plan mapped the levels it did, so an empty section is never unexplained."""
+    if instruments:
+        return {"status": "MAPPED", "mapped": len(instruments), "focus": len(list(focus)), "reason": None}
+    state = current.get("status")
+    if state != "HISTORICAL" and not current.get("rows"):
+        reason = (f"current market {state} with no live quotes; levels are mapped only from live quotes in this state")
+    else:
+        reason = "no focus ETF had both board metrics and room levels"
+    return {"status": "NONE_MAPPED", "mapped": 0, "focus": len(list(focus)), "reason": reason}
+
+
 def build(payload: Mapping, cfg: Mapping) -> dict:
     review = payload.get("review") or {}
     tp = tape(review.get("instruments") or {}, cfg["focus"], majority=int(cfg["tape_majority"]))
@@ -858,6 +870,7 @@ def build(payload: Mapping, cfg: Mapping) -> dict:
     return {"as_of_session": payload.get("as_of_session"),
             "next_session": (payload.get("decision_points") or {}).get("next_session"),
             "call": call, "historical_tape": historical_tape, "instruments": instruments,
+            "instruments_status": instruments_status(instruments, current, cfg["focus"]),
             "checklist": checklist(payload, instruments, tp, cfg),
             "opportunity": opportunity(payload, tp, cfg),
             "change_view": change_view(payload, instruments, tp, cfg),

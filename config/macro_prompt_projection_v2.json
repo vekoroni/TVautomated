@@ -1,0 +1,7 @@
+{
+  "contract_version": "macro_prompt_projection_v2",
+  "completed_session_lookback": 5,
+  "request_size_owner": "config/macro_api_cost_v1.json max_request_bytes (ACK Q9 27 Nov 2026: one standing limit of 750,000 bytes plus dated one-off grants; the projection keeps no separate cap)",
+  "max_inline_omission_paths": 8,
+  "policy": "Preserve recent, future, explicitly active and undated evidence. Archive only dated historical event context and explicit superseded revision containers. Never truncate current evidence to fit."
+}

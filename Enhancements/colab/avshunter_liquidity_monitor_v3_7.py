@@ -228,16 +228,10 @@ def _get_retried(url, params):
 
 
 def _fred_series(series: str, start: str) -> pd.Series:
-    """FRED series/observations (the endpoint fredapi.get_series calls); '.' = missing."""
-    if not FRED_API_KEY:
-        raise RuntimeError("no FRED_API_KEY")
-    r = _get_retried("https://api.stlouisfed.org/fred/series/observations",
-                     {"series_id": series, "api_key": FRED_API_KEY, "file_type": "json",
-                      "observation_start": start})
-    r.raise_for_status()
-    obs = r.json().get("observations", [])
-    return pd.Series(pd.to_numeric([o["value"] for o in obs], errors="coerce"),
-                     index=pd.to_datetime([o["date"] for o in obs]), dtype="float64")
+    """S2.3 (27 Nov 2026): the FRED monitor's archived observations (one owner per series); no direct FRED call.
+    An unavailable series raises and is reported as missing by safe_fred_get."""
+    from contracts.fred_store import load_series
+    return load_series(series, store_dir=REPO_ROOT / "dropbox" / "market_data", start=start)
 
 
 class _TooManyRequests(Exception):

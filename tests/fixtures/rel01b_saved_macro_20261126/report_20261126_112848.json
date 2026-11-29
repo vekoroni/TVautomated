@@ -1,0 +1,782 @@
+{
+  "version": "5.4.3",
+  "run_id": "20261126_112848",
+  "timestamp": "2026-11-26T11:30:49.807740+00:00",
+  "sources": [
+    "Polygon",
+    "Cboe",
+    "yfinance",
+    "FRED"
+  ],
+  "collection_validation": [
+    {
+      "category": "Equity_ETF",
+      "total": 6,
+      "populated": 6,
+      "stale": 0,
+      "null_rate": 0.0,
+      "status": "OK"
+    },
+    {
+      "category": "Sectors",
+      "total": 11,
+      "populated": 11,
+      "stale": 0,
+      "null_rate": 0.0,
+      "status": "OK"
+    },
+    {
+      "category": "Metals_ETF",
+      "total": 6,
+      "populated": 6,
+      "stale": 0,
+      "null_rate": 0.0,
+      "status": "OK"
+    },
+    {
+      "category": "Energy_ETF",
+      "total": 5,
+      "populated": 5,
+      "stale": 0,
+      "null_rate": 0.0,
+      "status": "OK"
+    },
+    {
+      "category": "Bonds_ETF",
+      "total": 5,
+      "populated": 5,
+      "stale": 0,
+      "null_rate": 0.0,
+      "status": "OK"
+    },
+    {
+      "category": "Agriculture_ETF",
+      "total": 4,
+      "populated": 4,
+      "stale": 0,
+      "null_rate": 0.0,
+      "status": "OK"
+    },
+    {
+      "category": "Vol_Dollar",
+      "total": 4,
+      "populated": 4,
+      "stale": 0,
+      "null_rate": 0.0,
+      "status": "OK"
+    },
+    {
+      "category": "FX_Spot",
+      "total": 5,
+      "populated": 5,
+      "stale": 0,
+      "null_rate": 0.0,
+      "status": "OK"
+    },
+    {
+      "category": "Vol_Complex",
+      "total": 4,
+      "populated": 4,
+      "stale": 0,
+      "null_rate": 0.0,
+      "status": "OK"
+    },
+    {
+      "category": "Global_Indices",
+      "total": 5,
+      "populated": 5,
+      "stale": 0,
+      "null_rate": 0.0,
+      "status": "OK"
+    },
+    {
+      "category": "US_Indices_Cash",
+      "total": 4,
+      "populated": 4,
+      "stale": 0,
+      "null_rate": 0.0,
+      "status": "OK"
+    }
+  ],
+  "collection_errors": [
+    "FRED IORB: dropped 1 future-dated obs (latest 2026-11-27)",
+    "Curve vintage skew: T10Y2Y 0.24 @2026-11-25 vs DGS-derived 0.28 @2026-11-24 (1d apart)",
+    "USSLIND quarantined: observation 2020-02-01 is 2490 days old"
+  ],
+  "data_quality": {
+    "layer_coverage": 1.0,
+    "vix_source": "CBOE",
+    "vix_leg_sources": {
+      "VIX": "CBOE",
+      "VIX9D": "CBOE",
+      "VIX3M": "CBOE",
+      "VVIX": "CBOE"
+    },
+    "vix_leg_dates": {
+      "VIX": "2026-11-25",
+      "VIX9D": "2026-11-25",
+      "VIX3M": "2026-11-25",
+      "VVIX": "2026-11-25"
+    },
+    "vix_term_vintage_skew_days": 0,
+    "vix_term_accepted": true,
+    "vix_reconcile_status": "MATCH",
+    "vix_pct_rank_1y": 97.6,
+    "vix9d_pct_rank_1y": 97.6,
+    "curve_slope_consistent": false,
+    "curve_vintage_skew_days": 1,
+    "categories_failed": [],
+    "fred_series_retrieved": 31
+  },
+  "risk_assessment": {
+    "market_favourability": 0.7273,
+    "macro_favourability": 0.5,
+    "curve_favourability": 0.75,
+    "signal_favourability": 0.75,
+    "liquidity_favourability": 0.6,
+    "combined_score": 0.6593,
+    "polarity_note": "higher = more favourable, not more risky",
+    "recommendation": "NEUTRAL",
+    "confidence": "MODERATE"
+  },
+  "risk_signals": {
+    "gold_signal": "NEUTRAL",
+    "credit_signal": "NEUTRAL",
+    "treasury_signal": "FLIGHT_SAFETY",
+    "vix_signal": "FEAR_SPIKE",
+    "dollar_signal": "NEUTRAL",
+    "copper_signal": "NEUTRAL",
+    "crude_signal": "DEMAND_STR",
+    "risk_off_count": 1,
+    "risk_on_count": 3
+  },
+  "macro_regime": {
+    "growth": "MODERATE",
+    "inflation": "HIGH_RISING",
+    "policy": "NEUTRAL",
+    "overall": "TRANSITIONAL",
+    "confidence": 0.7,
+    "real_fed_funds": 0.619,
+    "real_fed_funds_basis": "core_pce"
+  },
+  "inflation": {
+    "level": "HIGH",
+    "trend": "RISING",
+    "regime": "HIGH_RISING",
+    "level_basis": "headline_cpi",
+    "tiers": {
+      "headline_cpi": "HIGH",
+      "core_cpi": "MODERATE",
+      "core_pce": "MODERATE"
+    },
+    "headline_yoy": 4.081,
+    "core_cpi_yoy": 2.87,
+    "core_pce_yoy": 3.261,
+    "real_fed_funds": 0.619,
+    "energy_driven_flag": false,
+    "components": {
+      "CPIAUCSL": {
+        "value": 337.476,
+        "mom_pct": 0.35028456904293137,
+        "yoy_pct": 4.081,
+        "date": "2026-10-01"
+      },
+      "CPILFESL": {
+        "value": 339.9,
+        "mom_pct": 0.2962560785609633,
+        "yoy_pct": 2.87,
+        "date": "2026-10-01"
+      },
+      "PPIACO": {
+        "value": 293.921,
+        "mom_pct": -0.18745351865876358,
+        "yoy_pct": 12.79,
+        "date": "2026-10-01"
+      },
+      "PCEPILFE": {
+        "value": 131.312,
+        "mom_pct": 0.29252495627401853,
+        "yoy_pct": 3.261,
+        "date": "2026-10-01"
+      }
+    },
+    "level_selection": "most cautious of headline CPI / core CPI / core PCE",
+    "mom_avg": 0.1879,
+    "real_fed_funds_basis": "core_pce"
+  },
+  "momentum": {
+    "score": 0.6,
+    "direction": "STABLE",
+    "strength": "MODERATE",
+    "signals": [
+      "Payrolls +165k \u2014 expanding",
+      "Industrial production contracting",
+      "Consumer sentiment 48.0 [DEPRESSED], -0.2% m/m"
+    ],
+    "payrolls_change_k": 165.0,
+    "sentiment_level": 48.0,
+    "sentiment_tier": "DEPRESSED"
+  },
+  "liquidity": {
+    "level": "MODERATE",
+    "trend": "STABLE",
+    "signals": [
+      "Fed balance sheet flat (-0.26%)",
+      "RRP exhausted ($0.3bn) \u2014 settlement drains reserves directly",
+      "SOFR-FF spread +0.060% \u2014 overnight funding stable"
+    ],
+    "walcl_change_pct": -0.2577,
+    "rrp_usd_bn": 0.3,
+    "rrp_exhausted": true,
+    "reserves_usd_mn": 2979656.0,
+    "m1_m2_velocity_ratio": 0.857,
+    "sofr_ff_spread": 0.06
+  },
+  "yield_curve": {
+    "yield_2y": 4.63,
+    "yield_10y": 4.91,
+    "yield_30y": 5.3,
+    "slope_2s10s_derived": 0.28,
+    "slope_2s10s_published": 0.24,
+    "slope_2s10s": 0.24,
+    "slope_source": "T10Y2Y",
+    "slope_as_of": "2026-11-25",
+    "slope_vintage_skew_days": 1,
+    "slope_consistent": false,
+    "slope_3m10s": 0.51,
+    "slope_10s30s": 0.39,
+    "inverted": false,
+    "signal": "FLATTENING",
+    "recession_probability": 0.25,
+    "curve_move_1d": "TWIST",
+    "curve_move_5d": "BULL_FLATTENING",
+    "dgs_as_of": "2026-11-24",
+    "published_as_of": "2026-11-25",
+    "curve_move_1d_detail": {
+      "d2y_bp": 0.0,
+      "d10y_bp": -1.0,
+      "as_of": "2026-11-24"
+    },
+    "curve_move_5d_detail": {
+      "d2y_bp": -17.0,
+      "d10y_bp": -19.0,
+      "as_of": "2026-11-24"
+    }
+  },
+  "vix_term_structure": {
+    "regime": "BACKWARDATION_FRONT_END_HUMP",
+    "signal": "EVENT_PREMIUM_PRICED",
+    "vix_spot": 28.29,
+    "vix9d": 29.61,
+    "vix3m": 26.29,
+    "vvix": 115.38,
+    "contango_ratio": 0.9293,
+    "contango_pts": -2.0,
+    "front_end_slope": 1.32,
+    "front_end_inverted": true,
+    "source": "CBOE",
+    "obs_date": "2026-11-25",
+    "leg_sources": {
+      "VIX": "CBOE",
+      "VIX9D": "CBOE",
+      "VIX3M": "CBOE",
+      "VVIX": "CBOE"
+    },
+    "leg_dates": {
+      "VIX": "2026-11-25",
+      "VIX9D": "2026-11-25",
+      "VIX3M": "2026-11-25",
+      "VVIX": "2026-11-25"
+    },
+    "term_vintage_skew_days": 0,
+    "mixed_source": false,
+    "vix_pct_rank_1y": 97.6,
+    "vix9d_pct_rank_1y": 97.6,
+    "reconcile_pct": 0.0,
+    "reconcile_status": "MATCH",
+    "reconcile_date": "2026-11-24",
+    "reconcile_source_value": 26.36,
+    "fred_vixcls": 26.36,
+    "fred_vixcls_date": "2026-11-24"
+  },
+  "forward_bias": {
+    "horizons": {
+      "short_1_5d": {
+        "score": -0.4719,
+        "direction": "BEARISH",
+        "bullish_prob_pct": 26.4,
+        "drivers": [
+          "tech",
+          "mean_rev",
+          "vix_term"
+        ],
+        "layer_coverage": 1.0
+      },
+      "medium_6_10d": {
+        "score": -0.3766,
+        "direction": "BEARISH",
+        "bullish_prob_pct": 31.2,
+        "drivers": [
+          "cross_asset",
+          "vol_regime",
+          "trend"
+        ],
+        "layer_coverage": 1.0
+      },
+      "long_11_20d": {
+        "score": -0.1935,
+        "direction": "MILDLY_BEARISH",
+        "bullish_prob_pct": 40.3,
+        "drivers": [
+          "macro",
+          "trend",
+          "cross_asset"
+        ],
+        "layer_coverage": 1.0
+      }
+    },
+    "layer_coverage": 1.0,
+    "layers": {
+      "tech": {
+        "score": -0.7553,
+        "direction": "BEARISH",
+        "inputs_used": 2
+      },
+      "vix_term": {
+        "score": -0.6,
+        "direction": "BEARISH",
+        "inputs_used": 3
+      },
+      "cross_asset": {
+        "score": -0.25,
+        "direction": "RISK_OFF",
+        "inputs_used": 4
+      },
+      "vol_regime": {
+        "score": -0.5,
+        "direction": "BEARISH",
+        "inputs_used": 2
+      },
+      "mean_rev": {
+        "score": 0.0,
+        "direction": "NEUTRAL",
+        "inputs_used": 2
+      },
+      "trend": {
+        "score": -0.25,
+        "direction": "CONSOLIDATING",
+        "inputs_used": 2
+      },
+      "macro": {
+        "score": 0.18,
+        "direction": "NEUTRAL",
+        "inputs_used": 5
+      }
+    }
+  },
+  "fred_indicators": {
+    "PAYEMS": {
+      "name": "Nonfarm Payrolls",
+      "category": "Employment",
+      "value": 159293.0,
+      "date": "2026-10-01",
+      "change_pct": 0.10369011110552512,
+      "prev_value": 159128.0,
+      "abs_change": 165.0,
+      "yoy_pct": null,
+      "obs_count": 400,
+      "age_days": 56,
+      "source": "FRED"
+    },
+    "UNRATE": {
+      "name": "Unemployment Rate",
+      "category": "Employment",
+      "value": 4.1,
+      "date": "2026-10-01",
+      "change_pct": -2.380952380952394,
+      "prev_value": 4.2,
+      "abs_change": -0.1,
+      "yoy_pct": null,
+      "obs_count": 399,
+      "age_days": 56,
+      "source": "FRED"
+    },
+    "ICSA": {
+      "name": "Initial Jobless Claims",
+      "category": "Employment",
+      "value": 189000.0,
+      "date": "2026-11-21",
+      "change_pct": -6.435643564356436,
+      "prev_value": 202000.0,
+      "abs_change": -13000.0,
+      "yoy_pct": null,
+      "obs_count": 400,
+      "age_days": 5,
+      "source": "FRED"
+    },
+    "CPIAUCSL": {
+      "name": "CPI (Headline)",
+      "category": "Inflation",
+      "value": 337.476,
+      "date": "2026-10-01",
+      "change_pct": 0.35028456904293137,
+      "prev_value": 336.298,
+      "abs_change": 1.178,
+      "yoy_pct": 4.081,
+      "obs_count": 399,
+      "age_days": 56,
+      "source": "FRED"
+    },
+    "CPILFESL": {
+      "name": "CPI (Core)",
+      "category": "Inflation",
+      "value": 339.9,
+      "date": "2026-10-01",
+      "change_pct": 0.2962560785609633,
+      "prev_value": 338.896,
+      "abs_change": 1.004,
+      "yoy_pct": 2.87,
+      "obs_count": 399,
+      "age_days": 56,
+      "source": "FRED"
+    },
+    "PPIACO": {
+      "name": "PPI (Producer Prices)",
+      "category": "Inflation",
+      "value": 293.921,
+      "date": "2026-10-01",
+      "change_pct": -0.18745351865876358,
+      "prev_value": 294.473,
+      "abs_change": -0.552,
+      "yoy_pct": 12.79,
+      "obs_count": 400,
+      "age_days": 56,
+      "source": "FRED"
+    },
+    "PCEPILFE": {
+      "name": "PCE Core Inflation",
+      "category": "Inflation",
+      "value": 131.312,
+      "date": "2026-10-01",
+      "change_pct": 0.29252495627401853,
+      "prev_value": 130.929,
+      "abs_change": 0.383,
+      "yoy_pct": 3.261,
+      "obs_count": 400,
+      "age_days": 56,
+      "source": "FRED"
+    },
+    "FEDFUNDS": {
+      "name": "Fed Funds Rate",
+      "category": "Policy",
+      "value": 3.88,
+      "date": "2026-10-01",
+      "change_pct": 3.4666666666666637,
+      "prev_value": 3.75,
+      "abs_change": 0.13,
+      "yoy_pct": null,
+      "obs_count": 400,
+      "age_days": 56,
+      "source": "FRED"
+    },
+    "SOFR": {
+      "name": "SOFR (Overnight Funding)",
+      "category": "Policy",
+      "value": 3.94,
+      "date": "2026-11-24",
+      "change_pct": 0.5102040816326535,
+      "prev_value": 3.92,
+      "abs_change": 0.02,
+      "yoy_pct": null,
+      "obs_count": 382,
+      "age_days": 2,
+      "source": "FRED"
+    },
+    "IORB": {
+      "name": "Interest on Reserve Balances",
+      "category": "Policy",
+      "value": 3.9,
+      "date": "2026-11-26",
+      "change_pct": 0.0,
+      "prev_value": 3.9,
+      "abs_change": 0.0,
+      "yoy_pct": null,
+      "obs_count": 399,
+      "age_days": 0,
+      "source": "FRED"
+    },
+    "DGS3MO": {
+      "name": "3M Treasury Yield",
+      "category": "Policy",
+      "value": 4.36,
+      "date": "2026-11-24",
+      "change_pct": -0.2288329519450752,
+      "prev_value": 4.37,
+      "abs_change": -0.01,
+      "yoy_pct": null,
+      "obs_count": 383,
+      "age_days": 2,
+      "source": "FRED"
+    },
+    "DGS2": {
+      "name": "2Y Treasury Yield",
+      "category": "Policy",
+      "value": 4.63,
+      "date": "2026-11-24",
+      "change_pct": 0.0,
+      "prev_value": 4.63,
+      "abs_change": 0.0,
+      "yoy_pct": null,
+      "obs_count": 383,
+      "age_days": 2,
+      "source": "FRED"
+    },
+    "DGS10": {
+      "name": "10Y Treasury Yield",
+      "category": "Policy",
+      "value": 4.91,
+      "date": "2026-11-24",
+      "change_pct": -0.2032520325203209,
+      "prev_value": 4.92,
+      "abs_change": -0.01,
+      "yoy_pct": null,
+      "obs_count": 383,
+      "age_days": 2,
+      "source": "FRED"
+    },
+    "DGS30": {
+      "name": "30Y Treasury Yield",
+      "category": "Policy",
+      "value": 5.3,
+      "date": "2026-11-24",
+      "change_pct": 0.18903591682419257,
+      "prev_value": 5.29,
+      "abs_change": 0.01,
+      "yoy_pct": null,
+      "obs_count": 383,
+      "age_days": 2,
+      "source": "FRED"
+    },
+    "T10Y2Y": {
+      "name": "Yield Curve (10Y-2Y)",
+      "category": "Policy",
+      "value": 0.24,
+      "date": "2026-11-25",
+      "change_pct": -14.285714285714295,
+      "prev_value": 0.28,
+      "abs_change": -0.04,
+      "yoy_pct": null,
+      "obs_count": 383,
+      "age_days": 1,
+      "source": "FRED"
+    },
+    "T10Y3M": {
+      "name": "Yield Curve (10Y-3M)",
+      "category": "Policy",
+      "value": 0.51,
+      "date": "2026-11-25",
+      "change_pct": -7.272727272727278,
+      "prev_value": 0.55,
+      "abs_change": -0.04,
+      "yoy_pct": null,
+      "obs_count": 383,
+      "age_days": 1,
+      "source": "FRED"
+    },
+    "INDPRO": {
+      "name": "Industrial Production",
+      "category": "Activity",
+      "value": 102.2421,
+      "date": "2026-10-01",
+      "change_pct": -0.42501594783718705,
+      "prev_value": 102.6785,
+      "abs_change": -0.436,
+      "yoy_pct": 1.659,
+      "obs_count": 400,
+      "age_days": 56,
+      "source": "FRED"
+    },
+    "RSXFS": {
+      "name": "Retail Sales",
+      "category": "Activity",
+      "value": 655299.0,
+      "date": "2026-10-01",
+      "change_pct": 0.20735752198586116,
+      "prev_value": 653943.0,
+      "abs_change": 1356.0,
+      "yoy_pct": 6.792,
+      "obs_count": 400,
+      "age_days": 56,
+      "source": "FRED"
+    },
+    "NEWORDER": {
+      "name": "Durable Goods / Mfg Orders",
+      "category": "Activity",
+      "value": 89383.0,
+      "date": "2026-10-01",
+      "change_pct": 1.1772296616596674,
+      "prev_value": 88343.0,
+      "abs_change": 1040.0,
+      "yoy_pct": 14.67,
+      "obs_count": 400,
+      "age_days": 56,
+      "source": "FRED"
+    },
+    "UMCSENT": {
+      "name": "Consumer Sentiment",
+      "category": "Sentiment",
+      "value": 48.0,
+      "date": "2026-10-01",
+      "change_pct": -0.20790020790021085,
+      "prev_value": 48.1,
+      "abs_change": -0.1,
+      "yoy_pct": null,
+      "obs_count": 400,
+      "age_days": 56,
+      "source": "FRED"
+    },
+    "USSLIND": {
+      "name": "Leading Economic Index (LEI)",
+      "category": "Leading",
+      "value": 1.72,
+      "date": "2020-02-01",
+      "change_pct": 9.554140127388528,
+      "prev_value": 1.57,
+      "abs_change": 0.15,
+      "yoy_pct": null,
+      "obs_count": 400,
+      "age_days": 2490,
+      "source": "FRED"
+    },
+    "M1SL": {
+      "name": "M1 Money Supply",
+      "category": "Liquidity",
+      "value": 20166.9,
+      "date": "2026-10-01",
+      "change_pct": 0.5243822806641547,
+      "prev_value": 20061.7,
+      "abs_change": 105.2,
+      "yoy_pct": 6.339,
+      "obs_count": 400,
+      "age_days": 56,
+      "source": "FRED"
+    },
+    "M2SL": {
+      "name": "M2 Money Supply",
+      "category": "Liquidity",
+      "value": 23532.8,
+      "date": "2026-10-01",
+      "change_pct": 0.5061009724826282,
+      "prev_value": 23414.3,
+      "abs_change": 118.5,
+      "yoy_pct": 5.893,
+      "obs_count": 400,
+      "age_days": 56,
+      "source": "FRED"
+    },
+    "WALCL": {
+      "name": "Fed Balance Sheet (WALCL)",
+      "category": "Liquidity",
+      "value": 6741452.0,
+      "date": "2026-11-18",
+      "change_pct": -0.25766152818216426,
+      "prev_value": 6758867.0,
+      "abs_change": -17415.0,
+      "yoy_pct": null,
+      "obs_count": 400,
+      "age_days": 8,
+      "source": "FRED"
+    },
+    "WTREGEN": {
+      "name": "Treasury General Account",
+      "category": "Liquidity",
+      "value": 916613.0,
+      "date": "2026-11-18",
+      "change_pct": 0.24530551089821406,
+      "prev_value": 914370.0,
+      "abs_change": 2243.0,
+      "yoy_pct": null,
+      "obs_count": 400,
+      "age_days": 8,
+      "source": "FRED"
+    },
+    "WRESBAL": {
+      "name": "Reserve Balances",
+      "category": "Liquidity",
+      "value": 2979656.0,
+      "date": "2026-11-18",
+      "change_pct": 0.6435513305904237,
+      "prev_value": 2960603.0,
+      "abs_change": 19053.0,
+      "yoy_pct": null,
+      "obs_count": 400,
+      "age_days": 8,
+      "source": "FRED"
+    },
+    "RRPONTSYD": {
+      "name": "Overnight Reverse Repo",
+      "category": "Liquidity",
+      "value": 0.3,
+      "date": "2026-11-25",
+      "change_pct": -0.33222591362126275,
+      "prev_value": 0.301,
+      "abs_change": -0.001,
+      "yoy_pct": null,
+      "obs_count": 382,
+      "age_days": 1,
+      "source": "FRED"
+    },
+    "TOTLL": {
+      "name": "Total Loans & Leases",
+      "category": "Liquidity",
+      "value": 14264.2085,
+      "date": "2026-11-11",
+      "change_pct": 0.26866463822411374,
+      "prev_value": 14225.9883,
+      "abs_change": 38.22,
+      "yoy_pct": null,
+      "obs_count": 400,
+      "age_days": 15,
+      "source": "FRED"
+    },
+    "DTWEXBGS": {
+      "name": "Dollar Index (Trade-Wtd)",
+      "category": "Currency",
+      "value": 123.5978,
+      "date": "2026-11-20",
+      "change_pct": 0.05869242980992972,
+      "prev_value": 123.5253,
+      "abs_change": 0.073,
+      "yoy_pct": null,
+      "obs_count": 383,
+      "age_days": 6,
+      "source": "FRED"
+    },
+    "DEXJPUS": {
+      "name": "USD/JPY",
+      "category": "Currency",
+      "value": 158.76,
+      "date": "2026-11-20",
+      "change_pct": -0.6259389083625438,
+      "prev_value": 159.76,
+      "abs_change": -1.0,
+      "yoy_pct": null,
+      "obs_count": 383,
+      "age_days": 6,
+      "source": "FRED"
+    },
+    "VIXCLS": {
+      "name": "VIX (FRED Daily)",
+      "category": "Volatility",
+      "value": 26.36,
+      "date": "2026-11-24",
+      "change_pct": -0.9767092411720569,
+      "prev_value": 26.62,
+      "abs_change": -0.26,
+      "yoy_pct": null,
+      "obs_count": 397,
+      "age_days": 2,
+      "source": "FRED"
+    }
+  }
+}

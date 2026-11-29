@@ -21,14 +21,17 @@ def _init(db):
 
 def _policy(root):
     policy=json.loads((Path(root)/'config/macro_build_schedule_v1.json').read_text())
-    if policy['max_full_builds_per_et_day']!=4:raise ValueError('Approved daily cap must remain four')
+    # S1.9 (ACK 27 Nov 2026): the approved cap lives in config/macro_build_schedule_v1.json; it must be a positive whole number.
+    cap=policy.get('max_full_builds_per_et_day')
+    if type(cap) is not int or cap<1:raise ValueError('Daily full-build cap must be a positive whole number')
     return policy
 
 def _check(db,day,reason,policy,*,postclose_exception=False):
     paid=db.execute('SELECT a.reason FROM attempts a WHERE a.day=? AND '+CHARGED,(day,)).fetchall()
     post=any(r[0]=='POST_CLOSE' for r in paid)
-    extra = postclose_exception and reason=='POST_CLOSE' and len(paid)==4
-    if (len(paid)>=4 and not extra) or (reason!='POST_CLOSE' and not post and len(paid)>=3):
+    cap=policy['max_full_builds_per_et_day']  # one slot stays reserved for the post-close record
+    extra = postclose_exception and reason=='POST_CLOSE' and len(paid)==cap
+    if (len(paid)>=cap and not extra) or (reason!='POST_CLOSE' and not post and len(paid)>=cap-1):
         raise ValueError('DAILY_FULL_BUILD_LIMIT_REACHED')
     if reason in ('OPEN_CHECK','MATERIAL_CHANGE') and sum(r[0] in ('OPEN_CHECK','MATERIAL_CHANGE') for r in paid)>=policy['max_intraday_builds']:
         raise ValueError('INTRADAY_BUILD_LIMIT_REACHED')
@@ -104,14 +107,27 @@ def budget_status(root,day):
     return {'paid_attempts':len(rows),'preflight_only_reservations':total-len(rows),
             'last_paid_started':rows[-1][1] if rows else None,'completed_reasons':[r[0] for r in completed]}
 
+def _measured_identity(root,day):
+    """S7.4: hash of the measured values the intake overlay uses (value, date, status); never capture times."""
+    try:
+        from canonical_data.session_clock import session_snapshot
+        from macro_board.intake_overlay import measure_for_intake, measured_identity
+        session=session_snapshot().last_completed_session.isoformat()
+        measurements,_=measure_for_intake(Path(root)/'dropbox/market_data',session)
+        return measured_identity(measurements)
+    except Exception as exc:  # named, never neutral: an unavailable identity is its own fingerprint value
+        return 'UNAVAILABLE:'+type(exc).__name__
+
 def build_fingerprint(root,reason,day):
     """Stable input/code identity: capture-time-only changes do not buy retries."""
-    root=Path(root);identity={'reason':reason,'day':day,'files':{},'market_groups':{}}
+    root=Path(root);identity={'reason':reason,'day':day,'files':{},'market_groups':{},
+        'measured':_measured_identity(root,day)}
     for name in ('config/macro_build_schedule_v1.json','contracts/macro_market_refresh_gate.py',
                  'contracts/macro_health.py','contracts/macro_source_sessions.py',
                  'contracts/macro_build_budget.py','scripts/scheduled_macro_builds.py',
                  'contracts/macro_api_cost.py','contracts/macro_prompt_projection.py',
-                 'config/macro_api_cost_v1.json','build_macro_json.py',
+                 'contracts/macro_prompt_policy.py','config/macro_prompt_projection_v2.json',
+                 'config/macro_api_cost_v1.json','domain/macro_input_governance.py','build_macro_json.py',
                  'Enhancements/colab/avshunter_market_intelligence_v5_4_3.py',
                  'dropbox/macro/avshunter_us_money_index.json',
                  'dropbox/macro/avshunter_macro_enrichment_delta.json',

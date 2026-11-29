@@ -42,6 +42,7 @@ function harness(respond = () => ({ fields: {} })) {
     LabSnapshotDisclosure: { render: () => '' }
   };
   const context = vm.createContext({ window, document, location: { search: '' }, URLSearchParams,
+    CustomEvent: class CustomEvent { constructor(type, options = {}) { this.type = type; this.detail = options.detail; } },
     AbortController, setTimeout, clearTimeout, setInterval() {}, console,
     fetch: async (url, options) => {
       calls.push({ url, options });
@@ -69,6 +70,7 @@ test('current cards expose exactly the five canonical drawers and no retired pai
   await h.api.openCard('row-one');
   const markup = h.document.getElementById('review-card').innerHTML;
   assert.ok(markup.includes('<article class="trade-card">'), markup);
+  assert.ok(markup.includes('Volatility cost'), 'The actual card keeps the Codex volatility disclosure');
   assert.deepEqual([...markup.matchAll(/data-family="([^"]+)"/g)].map(m => m[1]), families);
   assert.equal((markup.match(/<details\b/g) || []).length, 5);
   assert.doesNotMatch(markup, /data-reports|Interpreter|interpreter-panel|paid report/i);

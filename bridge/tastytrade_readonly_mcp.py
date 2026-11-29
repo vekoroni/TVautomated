@@ -30,14 +30,16 @@ class BrokerCredentialUnavailable(BrokerMcpError):
 _QUOTE_TOOL = "tastytrade_get_quote"
 # Read-only volatility/liquidity metrics for the standalone ETF macro board (ACK, 6 Oct 2026).
 _METRICS_TOOL = "tastytrade_get_market_metrics"
-_ALLOWED_TOOLS = frozenset({_QUOTE_TOOL, _METRICS_TOOL})
+# Read-only futures contract listing for the macro futures snapshot (S6, ACK 27 Nov 2026).
+_FUTURES_TOOL = "tastytrade_get_futures"
+_ALLOWED_TOOLS = frozenset({_QUOTE_TOOL, _METRICS_TOOL, _FUTURES_TOOL})
 _PROVENANCE_META_FIELD = "tastytrade/provenance"
 _CREDENTIAL_NAMES = (
     "TASTYTRADE_CLIENT_ID",
     "TASTYTRADE_CLIENT_SECRET",
     "TASTYTRADE_REFRESH_TOKEN",
 )
-_INSTRUMENT_TYPES = frozenset({"Equity", "Equity Option"})
+_INSTRUMENT_TYPES = frozenset({"Equity", "Equity Option", "Future"})
 _MAX_LINE_BYTES = 4 * 1024 * 1024
 
 
@@ -63,7 +65,7 @@ def _default_command(environment: Mapping[str, str]) -> list[str]:
 
 
 class ReadOnlyTastytradeMcp:
-    """One-shot read session; the only callable remote tools are get_quote and get_market_metrics."""
+    """One-shot read session; the only callable remote tools are get_quote, get_market_metrics and get_futures."""
 
     def __init__(
         self, *, command: Sequence[str] | None = None,
@@ -257,3 +259,16 @@ class ReadOnlyTastytradeMcp:
         if missing:
             raise BrokerCredentialUnavailable("missing broker OAuth environment: " + ", ".join(missing))
         return self.call_tool(_METRICS_TOOL, {"symbols": list(symbols)})
+
+    def futures(self, product_codes: Sequence[str], per_page: int = 500) -> Mapping[str, Any] | list[Any]:
+        """Listed outright futures contracts (symbol, last-trade date) for product codes (read-only)."""
+        if not 1 <= len(product_codes) <= 20:
+            raise ValueError("futures listing needs 1-20 product codes")
+        if any(not isinstance(c, str) or not c or c.strip() != c for c in product_codes):
+            raise ValueError("product codes must be exact nonblank strings")
+        if not 1 <= int(per_page) <= 2000:
+            raise ValueError("per_page must be 1-2000")
+        missing = [name for name in _CREDENTIAL_NAMES if not self._environment.get(name)]
+        if missing:
+            raise BrokerCredentialUnavailable("missing broker OAuth environment: " + ", ".join(missing))
+        return self.call_tool(_FUTURES_TOOL, {"product_code": list(product_codes), "per_page": int(per_page)})

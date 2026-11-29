@@ -1,0 +1,5 @@
+ticker,name,current_price,daily_pct,weekly_pct,monthly_pct,ytd_pct,volume,high_52w,low_52w,pct_from_52w_high,source,obs_date,age_days,data_status,data_flag
+GSPC,S&P 500 cash index,7182.7798,-0.254,-1.923,-6.99,4.729,5520150000,7844.52,6316.9102,-8.44,YFINANCE,2026-11-25,1,OK,DIRECT
+NDX,Nasdaq 100 cash index,26046.9004,-0.638,-3.944,-12.156,3.335,11362660000,31361.3691,22841.4199,-16.95,YFINANCE,2026-11-25,1,OK,DIRECT
+RUT,Russell 2000 cash index,2704.0601,0.712,-0.378,-4.073,7.808,5520150000,3069.71,2404.99,-11.91,YFINANCE,2026-11-25,1,OK,DIRECT
+DJI,Dow Jones Industrial Average cash index,50182.9492,0.328,-0.03,-4.19,3.722,754710000,54744.3281,45057.2812,-8.33,YFINANCE,2026-11-25,1,OK,DIRECT

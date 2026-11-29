@@ -1,0 +1,2 @@
+run_id,as_of,eod_spread_pct,eod_z,eod_zwindow,eod_state,eod_note,lookback,intraday_spread_pp,intraday_rsp_pct,intraday_spy_pct,intraday_state
+20261126_112846,2026-11-26,6.69,2.13,252,BROADENING,OK,20,0.0,0.0,0.0,MISSING

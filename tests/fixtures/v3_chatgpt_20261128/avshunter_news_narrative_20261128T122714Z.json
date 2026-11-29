@@ -1,0 +1,426 @@
+{
+  "contract_version": "avshunter_news_narrative_v3_0",
+  "producer": {
+    "name": "AVSHUNTER_NEWS_NARRATIVE",
+    "platform": "CHATGPT",
+    "slot": "PRE_US_OPEN"
+  },
+  "run_id": "NN_20261128T122714Z_PRE_US_OPEN",
+  "previous_run_id": null,
+  "generated_at_utc": "2026-11-28T12:27:14Z",
+  "evidence_cutoff_utc": "2026-11-28T12:25:22Z",
+  "session": {
+    "us_session_date": "2026-11-30",
+    "market_state": "CLOSED_WEEKEND"
+  },
+  "authority": "ADVISORY_ONLY",
+  "manual_review_required": true,
+  "automatic_execution": false,
+  "source_kind": "LLM",
+  "developments": [
+    {
+      "item_id": "DEV_20261128_GULF_OF_ADEN_BOARDING",
+      "category": "GEOPOLITICS",
+      "change": "NEW",
+      "headline": "UKMTO issues a warning after a cargo ship reports a boarding off Yemen",
+      "summary": "The master reported a loss of control. UKMTO advised caution in the area. Reuters also reported the UKMTO warning and drew on the same account.",
+      "status": "CONFIRMED_OFFICIAL",
+      "first_reported_at_utc": null,
+      "sources": [
+        {
+          "publisher": "UK Maritime Trade Operations",
+          "url": "https://www.ukmto.org/-/media/ukmto/products/20261128-ukmto_warning_225_26.pdf",
+          "source_class": "OFFICIAL",
+          "published_at_utc": null,
+          "retrieved_at_utc": "2026-11-28T12:25:22Z"
+        },
+        {
+          "publisher": "Reuters",
+          "url": "https://www.reuters.com/world/middle-east/armed-group-boards-cargo-ship-off-yemen-takes-control-ukmto-says-2026-11-28/",
+          "source_class": "WIRE",
+          "published_at_utc": "2026-11-28T08:00:02Z",
+          "retrieved_at_utc": "2026-11-28T12:25:22Z"
+        }
+      ],
+      "independent_source_count": 1,
+      "affected": {
+        "etfs": [
+          "XLE",
+          "XLI",
+          "USO"
+        ],
+        "sectors": [
+          "ENERGY",
+          "INDUSTRIALS"
+        ],
+        "tickers": []
+      },
+      "direction_hypothesis": {
+        "bias": "MIXED",
+        "mechanism": "If commercial operators reroute, insurance or freight costs could rise.",
+        "contradicting_evidence": "This warning concerns one vessel in the Gulf of Aden. It does not establish interruptions at Hormuz.",
+        "what_would_change_this": "Operator notices of diversions or a verified return to normal operations."
+      },
+      "related_measured_series": [
+        "/CL",
+        "USO",
+        "XLE"
+      ]
+    },
+    {
+      "item_id": "DEV_20261127_IRAN_BLOCKADE_ENFORCEMENT",
+      "category": "GEOPOLITICS",
+      "change": "NEW",
+      "headline": "US military reports disabling a ship that left an Iranian port",
+      "summary": "Reuters reported the US military account and competing Iranian statements about maintaining maritime access.",
+      "status": "REPORTED_SINGLE_SOURCE",
+      "first_reported_at_utc": "2026-11-27T17:56:11Z",
+      "sources": [
+        {
+          "publisher": "Reuters",
+          "url": "https://www.reuters.com/world/middle-east/us-disables-ship-trying-leave-iran-tehran-vows-confront-blockade-2026-11-27/",
+          "source_class": "WIRE",
+          "published_at_utc": "2026-11-27T17:56:11Z",
+          "retrieved_at_utc": "2026-11-28T12:25:22Z"
+        }
+      ],
+      "independent_source_count": 1,
+      "affected": {
+        "etfs": [
+          "XLE",
+          "USO",
+          "SPY"
+        ],
+        "sectors": [
+          "ENERGY",
+          "BROAD_MARKET"
+        ],
+        "tickers": []
+      },
+      "direction_hypothesis": {
+        "bias": "MIXED",
+        "mechanism": "Enforcement could make energy deliveries less predictable.",
+        "contradicting_evidence": "Iranian officials report that escorts are operating. The incident does not quantify cargo delays.",
+        "what_would_change_this": "Independent shipping evidence of sustained disruption or restored movement."
+      },
+      "related_measured_series": [
+        "/CL",
+        "USO",
+        "VIX"
+      ]
+    },
+    {
+      "item_id": "DEV_20261127_IRAQ_OPEC_QUOTA",
+      "category": "ENERGY_SUPPLY",
+      "change": "NEW",
+      "headline": "Iraq seeks a higher production ceiling ahead of the OPEC+ meeting",
+      "summary": "Iraq's minister described talks. Reuters sources indicated an agreement in principle to maintain group targets, with capacity estimates still disputed.",
+      "status": "REPORTED_SINGLE_SOURCE",
+      "first_reported_at_utc": "2026-11-27T09:26:22Z",
+      "sources": [
+        {
+          "publisher": "Reuters",
+          "url": "https://www.reuters.com/business/energy/opec-set-keep-oil-production-targets-steady-first-quarter-sources-say-2026-11-27/",
+          "source_class": "WIRE",
+          "published_at_utc": "2026-11-27T09:26:22Z",
+          "retrieved_at_utc": "2026-11-28T12:25:22Z"
+        }
+      ],
+      "independent_source_count": 1,
+      "affected": {
+        "etfs": [
+          "USO",
+          "XLE"
+        ],
+        "sectors": [
+          "ENERGY"
+        ],
+        "tickers": []
+      },
+      "direction_hypothesis": {
+        "bias": "UNCLEAR",
+        "mechanism": "The decision can alter expectations of future supply.",
+        "contradicting_evidence": "An agreed quota can differ from barrels delivered, particularly when shipping is disrupted.",
+        "what_would_change_this": "An official decision and evidence that producers can deliver the additional supply."
+      },
+      "related_measured_series": [
+        "/CL",
+        "USO"
+      ]
+    },
+    {
+      "item_id": "DEV_20261124_CHINA_MATERIALS_SUSPENSION",
+      "category": "TRADE_TARIFFS",
+      "change": "NEW",
+      "headline": "China extends relief from selected US-bound materials export restrictions",
+      "summary": "Reuters reported that China's commerce ministry extended the suspension into January. The relief covers specified materials used by industrial and technology businesses.",
+      "status": "REPORTED_SINGLE_SOURCE",
+      "first_reported_at_utc": "2026-11-24T14:41:00Z",
+      "sources": [
+        {
+          "publisher": "Reuters",
+          "url": "https://www.reuters.com/markets/commodities/china-extends-suspension-ban-us-bound-gallium-germanium-antimony-exports-2026-11-24/",
+          "source_class": "WIRE",
+          "published_at_utc": "2026-11-24T14:41:00Z",
+          "retrieved_at_utc": "2026-11-28T12:25:22Z"
+        }
+      ],
+      "independent_source_count": 1,
+      "affected": {
+        "etfs": [
+          "SMH",
+          "XLI"
+        ],
+        "sectors": [
+          "SEMICONDUCTORS",
+          "INDUSTRIALS"
+        ],
+        "tickers": []
+      },
+      "direction_hypothesis": {
+        "bias": "SECTOR_POSITIVE",
+        "mechanism": "Purchasers gain more time to obtain affected inputs.",
+        "contradicting_evidence": "Extending an existing pause need not increase actual shipments.",
+        "what_would_change_this": "Evidence of shipment delays or revised licensing terms."
+      },
+      "related_measured_series": [
+        "SMH",
+        "XLI"
+      ]
+    },
+    {
+      "item_id": "DEV_20261123_NVIDIA_CEO_REINSTATED",
+      "category": "CORPORATE",
+      "change": "NEW",
+      "headline": "NVIDIA reinstates Jensen Huang as chief executive",
+      "summary": "NVIDIA announced the board decision on Monday. Its independent committee will continue its investigation.",
+      "status": "CONFIRMED_OFFICIAL",
+      "first_reported_at_utc": null,
+      "sources": [
+        {
+          "publisher": "NVIDIA",
+          "url": "https://investor.nvidia.com/news/press-release-details/2026/NVIDIA-Board-Reinstates-Jensen-Huang-as-President-CEO-and-Board-Director/",
+          "source_class": "OFFICIAL",
+          "published_at_utc": null,
+          "retrieved_at_utc": "2026-11-28T12:25:22Z"
+        }
+      ],
+      "independent_source_count": 1,
+      "affected": {
+        "etfs": [
+          "SMH",
+          "QQQ"
+        ],
+        "sectors": [
+          "SEMICONDUCTORS"
+        ],
+        "tickers": [
+          "NVDA"
+        ]
+      },
+      "direction_hypothesis": {
+        "bias": "MIXED",
+        "mechanism": "Clearer leadership can ease uncertainty around investment plans.",
+        "contradicting_evidence": "The board inquiry remains open. Customer demand and capital costs may outweigh the leadership change.",
+        "what_would_change_this": "A new board disclosure or customer guidance that changes the earnings outlook."
+      },
+      "related_measured_series": [
+        "SMH",
+        "QQQ"
+      ]
+    }
+  ],
+  "event_guards": [
+    {
+      "guard_id": "GRD_20261127_OPEC_WEEKEND",
+      "change": "NEW",
+      "name": "OPEC+ decision window",
+      "reason": "Sunday's discussions could change the energy outlook before US cash equities reopen. The window covers the UTC calendar day; the announcement time is unverified.",
+      "window_start_utc": "2026-11-29T00:00:00Z",
+      "window_end_utc": "2026-11-29T23:59:59Z",
+      "affected_etfs": [
+        "XLE",
+        "USO",
+        "SPY"
+      ],
+      "linked_item_ids": [
+        "DEV_20261127_IRAQ_OPEC_QUOTA"
+      ]
+    }
+  ],
+  "candidate_tickers": [
+    {
+      "ticker": "NVDA",
+      "catalyst": "Board reinstatement of the chief executive while its investigation continues.",
+      "catalyst_date": "2026-11-23",
+      "direction_hypothesis": "UNCLEAR",
+      "linked_item_ids": [
+        "DEV_20261123_NVIDIA_CEO_REINSTATED"
+      ]
+    }
+  ],
+  "narrative": {
+    "house_view": "Treat the Gulf of Aden warning as a new shipping risk. How far it spreads depends on operator responses and the OPEC+ decision. For QQQ, the competing issue is whether last week's technology rebound survives a full US session.",
+    "what_is_priced_in": "Reuters reported renewed buying of previously weak technology names. The shortened session makes the durability of that interest uncertain. The weekend shipping warning came after that session.",
+    "key_uncertainties": [
+      "Commercial rerouting and physical delivery impacts",
+      "The official OPEC+ decision",
+      "Whether broader equity participation confirms the technology rebound"
+    ],
+    "shared_deadline_utc": "2026-11-30T21:00:00Z",
+    "scenarios": [
+      {
+        "scenario_id": "SCN_20261128_WAIT_FOR_FULL_SESSION",
+        "rank": 1,
+        "type": "STAND_ASIDE",
+        "description": "The shortened US session and conflicting sector catalysts leave the broad index without a reliable directional signal. Reassess at Monday's close.",
+        "evidence_for": [
+          "Weekly equity fund withdrawals and reports of tactical technology buying point in different directions."
+        ],
+        "evidence_against": [
+          "The OPEC+ decision or a broader shipping disruption could produce a common market driver."
+        ],
+        "invalidation": [
+          {
+            "series": "VIX_TERM_RATIO_3M_SPOT",
+            "operator": "CLOSES_BELOW",
+            "level": 1,
+            "unit": "RATIO"
+          }
+        ],
+        "linked_item_ids": [
+          "DEV_20261128_GULF_OF_ADEN_BOARDING",
+          "DEV_20261127_IRAQ_OPEC_QUOTA",
+          "DEV_20261123_NVIDIA_CEO_REINSTATED"
+        ]
+      },
+      {
+        "scenario_id": "SCN_20261128_TECH_RECOVERY",
+        "rank": 2,
+        "type": "CONTINUATION",
+        "description": "Tech relief could persist if leadership clarity and less immediate input disruption draw investors back. A renewed near-term volatility premium would undermine that reading.",
+        "evidence_for": [
+          "NVIDIA restored its chief executive and the materials relief has been extended."
+        ],
+        "evidence_against": [
+          "A board investigation remains open and weekly fund flows show recent withdrawals."
+        ],
+        "invalidation": [
+          {
+            "series": "VIX_TERM_SLOPE_3M_9D",
+            "operator": "CLOSES_BELOW",
+            "level": 0,
+            "unit": "INDEX_POINTS"
+          }
+        ],
+        "linked_item_ids": [
+          "DEV_20261123_NVIDIA_CEO_REINSTATED",
+          "DEV_20261124_CHINA_MATERIALS_SUSPENSION"
+        ]
+      },
+      {
+        "scenario_id": "SCN_20261128_ENERGY_RISK_BROADENS",
+        "rank": 3,
+        "type": "ALTERNATIVE_EXPLANATION",
+        "description": "If shipping risk spreads to broad equities, near-term implied volatility could exceed longer-dated volatility. An upward slope at Monday's close would undermine that cross-market interpretation.",
+        "evidence_for": [
+          "A fresh maritime warning and reported enforcement leave several possible sources of disruption."
+        ],
+        "evidence_against": [
+          "The incidents involve different waterways and neither establishes an aggregate loss of supply."
+        ],
+        "invalidation": [
+          {
+            "series": "VIX_TERM_SLOPE_3M_9D",
+            "operator": "CLOSES_ABOVE",
+            "level": 0,
+            "unit": "INDEX_POINTS"
+          }
+        ],
+        "linked_item_ids": [
+          "DEV_20261128_GULF_OF_ADEN_BOARDING",
+          "DEV_20261127_IRAN_BLOCKADE_ENFORCEMENT",
+          "DEV_20261127_IRAQ_OPEC_QUOTA"
+        ]
+      }
+    ],
+    "residual_description": "A new policy announcement or company disclosure could displace both the shipping and technology narratives.",
+    "event_calls": [],
+    "etf_expressions": [
+      {
+        "etf": "QQQ",
+        "scenario_id": "SCN_20261128_WAIT_FOR_FULL_SESSION",
+        "expression": "NO_EXPRESSION",
+        "rationale": "Weekend news and a holiday-shortened close leave Monday's demand untested.",
+        "confirmation_required": [
+          "Review full-session breadth and semiconductor participation alongside the volatility term structure."
+        ]
+      }
+    ]
+  },
+  "unmeasured_context": {
+    "fund_flows": [
+      {
+        "scope": "EQUITY",
+        "region": "US",
+        "label": "LSEG Lipper weekly net US equity fund flows",
+        "net_flow_usd_bn": -30.57,
+        "week_ending": "2026-11-25",
+        "source": {
+          "publisher": "Reuters",
+          "url": "https://www.reuters.com/business/us-equity-funds-post-biggest-outflows-11-weeks-tech-rout-weighs-2026-11-27/",
+          "source_class": "WIRE",
+          "published_at_utc": "2026-11-27T11:16:35Z",
+          "retrieved_at_utc": "2026-11-28T12:25:22Z"
+        }
+      }
+    ],
+    "geopolitical_assessment": {
+      "state": "ELEVATED",
+      "hormuz_shipping_state": "DISRUPTION_REPORTED",
+      "evidence": "Reuters reported conflicting accounts of passage near Iran. The separate UKMTO warning concerns the Gulf of Aden and cannot establish Hormuz throughput.",
+      "sources": [
+        {
+          "publisher": "Reuters",
+          "url": "https://www.reuters.com/world/middle-east/us-disables-ship-trying-leave-iran-tehran-vows-confront-blockade-2026-11-27/",
+          "source_class": "WIRE",
+          "published_at_utc": "2026-11-27T17:56:11Z",
+          "retrieved_at_utc": "2026-11-28T12:25:22Z"
+        },
+        {
+          "publisher": "UK Maritime Trade Operations",
+          "url": "https://www.ukmto.org/-/media/ukmto/products/20261128-ukmto_warning_225_26.pdf",
+          "source_class": "OFFICIAL",
+          "published_at_utc": null,
+          "retrieved_at_utc": "2026-11-28T12:25:22Z"
+        }
+      ]
+    },
+    "positioning_commentary": [
+      {
+        "summary": "A portfolio manager quoted by Reuters attributed part of the technology rebound to investors reducing exposure earlier and potentially having to rebuild it.",
+        "source": {
+          "publisher": "Reuters",
+          "url": "https://www.reuters.com/business/wall-st-futures-surge-investors-return-holiday-2026-11-27/",
+          "source_class": "WIRE",
+          "published_at_utc": "2026-11-27T07:34:16Z",
+          "retrieved_at_utc": "2026-11-28T12:25:22Z"
+        }
+      }
+    ]
+  },
+  "unknowns": [
+    {
+      "topic": "Previous v3 snapshot",
+      "reason": "No earlier delivered v3 file was located in the available searches. This snapshot reconstructs relevant developments from opened sources."
+    },
+    {
+      "topic": "Physical export effect",
+      "reason": "The opened shipping reports do not establish the net change in energy deliveries."
+    },
+    {
+      "topic": "OPEC+ decision time",
+      "reason": "Opened sources establish the meeting date but do not give a verified decision time."
+    }
+  ]
+}

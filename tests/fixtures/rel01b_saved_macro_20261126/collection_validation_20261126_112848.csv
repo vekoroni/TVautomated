@@ -1,0 +1,12 @@
+category,total,populated,stale,null_rate,status
+Equity_ETF,6,6,0,0.0,OK
+Sectors,11,11,0,0.0,OK
+Metals_ETF,6,6,0,0.0,OK
+Energy_ETF,5,5,0,0.0,OK
+Bonds_ETF,5,5,0,0.0,OK
+Agriculture_ETF,4,4,0,0.0,OK
+Vol_Dollar,4,4,0,0.0,OK
+FX_Spot,5,5,0,0.0,OK
+Vol_Complex,4,4,0,0.0,OK
+Global_Indices,5,5,0,0.0,OK
+US_Indices_Cash,4,4,0,0.0,OK

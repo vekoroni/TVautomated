@@ -15,6 +15,14 @@ from urllib.request import Request, build_opener, HTTPRedirectHandler
 FILES = {'usmi': 'avshunter_us_money_index.json', 'news': 'avshunter_macro_enrichment_delta.json',
          'events': 'economic_events_latest.json'}
 
+
+def materialize_event_union(packet, events):
+    """The union is a view, not the single original covered by adapter lineage."""
+    result = dict(packet, events=events)
+    if 'source_export_lineage' in result:
+        result['latest_source_export_lineage'] = result.pop('source_export_lineage')
+    return result
+
 def _reject_constant(value):
     raise ValueError('non-finite JSON constant is not allowed')
 
@@ -45,6 +53,8 @@ def validate_event_packet(packet):
     if packet.get('schema_version') != 'avshunter_us_economic_event_impact_v1_0':
         raise ValueError('unsupported event schema')
     context = packet.get('run_context') or {}
+    if not isinstance(context, dict):
+        raise ValueError('event run_context must be an object')
     if context.get('automatic_execution_enabled') is not False or context.get('manual_review_required') is not True:
         raise ValueError('events must remain manual-review advisory only')
     events = packet.get('events')
@@ -57,6 +67,9 @@ def validate_event_packet(packet):
         identities.append(event['event_id'])
     if len(set(identities)) != len(identities):
         raise ValueError('duplicate event identity in packet')
+    if packet.get('source_export_lineage') is not None:
+        from contracts.macro_event_export_adapter import validate_lineage
+        validate_lineage(packet)
 
 def validate_feed(feed, packet):
     if not isinstance(packet, dict):
@@ -102,7 +115,10 @@ def source_observation_time(feed, packet):
         # Native Bowman export places the source cutoff in the observation window.
         # Read only this explicit alias; never substitute release/receipt clocks.
         perception=event.get('market_perception') or {}
+        if not isinstance(perception,dict):perception={}
         window=perception.get('observation_window') or {}
+        # A prose observation window carries no machine cutoff: use the event's information_cutoff_utc.
+        if not isinstance(window,dict):window={}
         direct=event.get('information_cutoff_utc')
         nested=window.get('information_cutoff_utc')
         if direct:direct=_event_cutoff(direct)
@@ -202,7 +218,11 @@ def _deliver(manifest, *, root, config, now=None):
                         raise ValueError('retained packet does not match accepted identity')
                     if generated < _stamp(previous['generated_at_utc']) or envelope.get('revision') != previous['revision']:
                         raise ValueError('retained packet revision/time does not match accepted identity')
-                    receipt['feeds'][feed] = {'status': 'RETAINED', 'sha256': previous['sha256']}
+                    from contracts.macro_intake_integrity import verify_feed
+                    verified = verify_feed(root, config, feed, previous)
+                    receipt['feeds'][feed] = {'status': 'RETAINED', 'sha256': previous['sha256'],
+                                            'published_sha256': verified['published_sha256'],
+                                            'revision': previous['revision']}
                     continue
                 if type(envelope.get('material_change')) is not bool: raise ValueError('material_change must be boolean')
                 if not isinstance(envelope.get('revision'), int) or isinstance(envelope.get('revision'), bool) or envelope['revision'] < 0:
@@ -240,7 +260,7 @@ def _deliver(manifest, *, root, config, now=None):
                         ledger[event['event_id']] = {'event': event, 'source_sha256': digest,
                                                     'generated_at_utc': generated.isoformat()}
                     atomic_json(ledger_path, ledger)
-                    published = dict(packet, events=[item['event'] for item in ledger.values()])
+                    published = materialize_event_union(packet, [item['event'] for item in ledger.values()])
                 # Event view is intentionally materialised; raw exact bytes remain in archive.
                 if feed == 'events': atomic_json(macro / FILES[feed], published)
                 else:
@@ -251,6 +271,8 @@ def _deliver(manifest, *, root, config, now=None):
                 registry[feed] = {k: envelope[k] for k in ('revision', 'generated_at_utc', 'sha256')}
                 registry[feed]['published_path'] = str(macro / FILES[feed])
                 if source_time: registry[feed]['source_observation_at_utc']=source_time
+                registry[feed]['published_sha256'] = hashlib.sha256((macro / FILES[feed]).read_bytes()).hexdigest()
+                registry[feed]['producer_checked_at_utc'] = None  # A transport receipt is not a producer check.
                 atomic_json(registry_path, registry)
                 changed = not previous or digest != previous['sha256']
                 receipt['material_change'] |= changed and envelope['material_change']

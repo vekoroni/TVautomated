@@ -1,0 +1,29 @@
+{
+  "by_strike_path": "C:\\Users\\ACKVerissimo\\AVSHUNTER-Intelligence\\dropbox\\market_data\\avshunter_gex_by_strike.csv",
+  "by_strike_sha256": "5fef29636889a60f669fa56130b6c2ba5eba7778092044c8817cf9ff177c2a65",
+  "contract_version": "avshunter_local_gex_manifest_v1",
+  "dataset_ids": [
+    "23fc455c8cab97f0bc981aa7a62b10b7b0d7cadcb56ddfaeed6c43ea17414bfc",
+    "857d1b2738735678b6486a81c97ddec6872cf152e15c5a42896e02a07277ea97"
+  ],
+  "fallback_direction": "EXACT",
+  "fallback_used": false,
+  "provider_requests": 0,
+  "proxy_path": "C:\\Users\\ACKVerissimo\\AVSHUNTER-Intelligence\\dropbox\\market_data\\avshunter_gex_proxy.csv",
+  "proxy_sha256": "c0e5e40ddadb4a00a4d9fd4bf1c9ba2936a37e1703aca0a2f2d9787af85849e7",
+  "requested_session_date": "2026-11-25",
+  "run_id": "MACRO_REFERENCE_20261126_112840:completed-gex",
+  "scope": "SWING_GEX_7_56D",
+  "session_date": "2026-11-25",
+  "sessions_rolled": 0,
+  "source": "C:\\Users\\ACKVerissimo\\AVSHUNTER-Intelligence\\data\\phantom\\phantom_history.db",
+  "source_option_dataset_ids": {
+    "QQQ": "ea3b315582e5dfaf448b65c2f2368192e46cb192c2e1d2f8e58282d14938582e",
+    "SPY": "24c1aad0a0908ccbb9870faa9fcd1e7e3e0a326e8df778c5a13edba2e532f589"
+  },
+  "status": "COMPLETE",
+  "tickers": [
+    "SPY",
+    "QQQ"
+  ]
+}

@@ -919,7 +919,8 @@ def measure_since_us_close(symbol, name, bars, us_close_utc, now_utc, reference=
         row.update(state='FUTURE_QUOTE', stale=True, last=None, change_pct=None)
     elif row['stale']:
         row['state'] = 'STALE'
-    if symbol in {'ES=F', 'NQ=F', 'YM=F', 'RTY=F', 'ZN=F', 'CL=F', 'GC=F'} and age >= 0:
+    from contracts.tastytrade_futures import provider_futures_symbols  # S6.2: one owner of the symbol set
+    if symbol in provider_futures_symbols('yfinance') and age >= 0:
         from contracts.futures_freshness import classify_futures_quote
         row.update(classify_futures_quote(now_utc, last_ts.to_pydatetime(), stale_after_minutes))
     return row
@@ -1017,11 +1018,26 @@ def _yf_history(symbol, period, interval):
     return yf.Ticker(symbol).history(period=period, interval=interval, prepost=True, auto_adjust=False)
 
 
+from pathlib import Path
+CBOE_HISTORY_DIR = Path(os.environ.get("AVSH_CBOE_HISTORY_DIR") or Path(REPO_ROOT) / "dropbox" / "market_data")
+
+
+def _cboe_close(session):
+    """Cboe's official VIX close for ``session`` from the saved daily history, or None (S3.7)."""
+    path = Path(CBOE_HISTORY_DIR) / "cboe_vol_history.csv"
+    try:
+        frame = pd.read_csv(path)
+        row = frame.loc[frame["date"].astype(str) == str(session), "VIX"]
+        value = float(row.iloc[-1]) if len(row) else None
+        return value if value is not None and value == value else None
+    except (OSError, ValueError, KeyError):
+        return None
+
+
 class OvernightExtractor:
     """What happened since the last US close, measured and labelled for the morning run.
     history and http_get are injectable so tests run without the network."""
     FRED = "https://api.stlouisfed.org/fred"
-    CBOE_VIX = "https://cdn.cboe.com/api/global/delayed_quotes/quotes/_VIX.json"
     MD = "https://api.marketdata.app/v1"
 
     def __init__(self, marketdata_key=None, fred_key=None, now_utc=None, history=None, http_get=None,
@@ -1064,23 +1080,24 @@ class OvernightExtractor:
             return None
 
     def _volatility(self, session, close_utc):
+        """Overnight VIX move from the completed session's close. S3.7 (ACK Q7 27 Nov 2026): the Cboe delayed-quotes
+        page is no longer read (Cboe restricts automated reads). The reference is Cboe's own daily close from the
+        saved history (cboe_vol_history.csv, written by the macro module), else the yfinance daily close."""
         bars = self._closes('^VIX', '5d', '5m')
-        q = (self._json(self.CBOE_VIX, headers={'User-Agent': 'AVSHUNTER/5.4.3'}) or {}).get('data') or {}
-        last, prev = q.get('current_price'), q.get('prev_day_close')
-        if last is not None and prev:
-            row = measure_since_us_close('VIX', 'VIX (overnight, Cboe delayed)', bars, close_utc, self.now,
-                                         reference=float(prev), reference_label="Cboe previous close")
-            row.update({'source': 'CBOE_DELAYED', 'last': float(last), 'reference': float(prev),
-                        'change_pct': round((float(last) / float(prev) - 1) * 100, 6), 'state': 'OK'})
-            row['note'] = "timing from the yfinance ^VIX 5-minute bars" if row['last_bar_utc'] else "no bar timing"
+        ref, label = _cboe_close(session), None
+        if ref is not None:
+            label = f"Cboe daily close {session}"
         else:
             daily = self._closes('^VIX', '10d', '1d')
-            ref = None
             if not daily.empty:
                 days = [d.date().isoformat() for d in pd.DatetimeIndex(daily.index)]
                 ref = float(daily.iloc[days.index(session)]) if session in days else None
-            row = measure_since_us_close('VIX', 'VIX (overnight, yfinance)', bars, close_utc, self.now,
-                                         reference=ref, reference_label=f"VIX close {session}" if ref else None)
+            label = f"VIX close {session}" if ref else None
+        # The official Cboe close makes this the primary reading; a yfinance-only reading stays labelled YFINANCE,
+        # which the collection health validates as a fallback.
+        source = 'YFINANCE_BARS_CBOE_REFERENCE' if label and label.startswith('Cboe') else 'YFINANCE'
+        row = measure_since_us_close('VIX', 'VIX (overnight, yfinance bars)', bars, close_utc, self.now,
+                                     reference=ref, reference_label=label, source=source)
         return [row]
 
     def _premarket(self, session, close_utc):

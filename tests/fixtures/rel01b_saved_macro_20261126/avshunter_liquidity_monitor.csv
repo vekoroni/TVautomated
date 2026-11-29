@@ -1,0 +1,2 @@
+Date,Liquidity_Regime,Repo_Stress_Score,Credit_Stress,HY_OAS,IG_BBB_OAS,HY_Z,SOFR_Z,Spread_Z,RRP_Z,DGS10_daily,DGS2_daily,Spread_10y2y,Spread_Signal,VIX_Term_Shape,VVIX,VVIX_Stress,Corr_WALCL_QQQ,Corr_WALCL_ARKK,Corr_WALCL_BTC,WALCL_Change_Pct,Latest_RRP_Trillions
+2026-11-26,Draining (STALE - 8d old),20,WIDE,3.7,1.2,2.23,1.41,-1.08,-0.34,4.910,4.630,0.280,NORMAL,BACKWARDATION,115.38,ELEVATED,-0.311,-0.465,-0.315,-0.258%,0.00T

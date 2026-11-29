@@ -333,15 +333,10 @@ def fetch_fred_vix():
     Official CBOE VIX published via FRED. Roughly one day behind, headline index only —
     so not a primary source, but a completely independent check on yfinance.
     """
-    if not FRED_API_KEY:
-        print("\n⚠️  No FRED key — VIX reconciliation skipped")
-        return None
+    # S2.3 (27 Nov 2026): the FRED monitor's archived VIXCLS (one owner per series); no direct FRED call.
     try:
-        resp = get_fred_response("https://api.stlouisfed.org/fred/series/observations",
-            {"series_id": "VIXCLS", "api_key": FRED_API_KEY}, get=requests.get, sleep=time.sleep)
-        obs = resp.json()["observations"]
-        s = pd.Series(pd.to_numeric([o["value"] for o in obs], errors="coerce"),
-                      index=pd.to_datetime([o["date"] for o in obs])).dropna()
+        from contracts.fred_store import load_series
+        s = load_series("VIXCLS", store_dir=REPO_ROOT / "dropbox" / "market_data").dropna()
         s = _normalise_index(pd.Series(s.values, index=pd.to_datetime(s.index), dtype="float64"))
         s = cut_to_session(s, session_cutoff())
         val, obs = _clean_last(s)

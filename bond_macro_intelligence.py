@@ -14,7 +14,7 @@ curriculum (Days 1-6) mapped against AVSHUNTER pipeline gaps:
   Signal 2 — Yield Curve State (2Y/10Y spread)
     Classifies curve as STEEP / NORMAL / FLAT / INVERTED / DISINVERTING.
     DISINVERTING = earliest signal of rate-cut cycle = Russell/small-cap tailwind.
-    Source: FRED API (free, no key required).
+    Source: the FRED monitor's archived observations (contracts/fred_store.py, single FRED owner, S2.3).
 
   Signal 3 — ZN Futures Direction (10Y Treasury Note Futures)
     Real-time rate regime proxy. ZN rising = yields falling = easing bias.
@@ -98,7 +98,7 @@ Integration with pipeline:
 Dependencies:
   pip install requests pandas numpy  (all already in AVSHUNTER environment)
 
-FRED API:   Free. No key required for CSV endpoint used here.
+FRED:       read from the FRED monitor's archive (contracts/fred_store.py); this module makes no FRED call.
 Polygon:    Uses POLYGON_API_KEY env var (already configured in AVSHUNTER).
 
 Session cut-off (9 Oct 2026): with AVSH_SESSION_CUTOFF set (Run-MacroInputs.ps1), the Polygon
@@ -134,7 +134,6 @@ log = logging.getLogger("bond_macro_intelligence")
 # ---------------------------------------------------------------------------
 POLYGON_API_KEY = os.environ.get("POLYGON_API_KEY", "").strip()
 
-FRED_CSV_URL    = "https://fred.stlouisfed.org/graph/fredgraph.csv"
 POLYGON_AGG_URL = "https://api.polygon.io/v2/aggs/ticker/{ticker}/range/1/day/{from_date}/{to_date}"
 
 DEFAULT_OUTPUT_PATH = os.path.join(
@@ -267,14 +266,29 @@ def _normalise_tenor(term: str) -> Optional[str]:
     return None
 
 
+def _auction_day(item: dict) -> Optional[date]:
+    """The auction day. TreasuryDirect TA_WS leaves auctionDate empty on auctioned securities and gives the day in
+    competitiveAuctionCloseDate; Fiscal Data uses auction_date. The issue date is never an auction day (S3.4)."""
+    for key in ("auctionDate", "competitiveAuctionCloseDate", "auction_date"):
+        raw = item.get(key)
+        if raw:
+            try:
+                return pd.to_datetime(raw).date()
+            except Exception:
+                return None
+    return None
+
+
 def fetch_treasury_calendar(timeout: int = TREASURY_TIMEOUT) -> Tuple[list, str]:
     """
-    Upcoming coupon auctions. Walks TREASURY_ENDPOINTS in order.
-
-    Returns (rows, source). rows: [{"date": date, "tenor": "10Y",
-    "type": str, "offering_usd_bn": float|None}]
+    Coupon auctions, recent and upcoming. S3.4 (27 Nov 2026): every TreasuryDirect endpoint that answers is used and
+    the rows are combined (upcoming + recently auctioned, de-duplicated by CUSIP or tenor and day); Fiscal Data is a
+    fallback. Returns (rows, source). rows: [{"date": date, "tenor": "10Y", "type": str, "offering_usd_bn": float|None}]
     """
+    rows, sources, seen = [], [], set()
     for name, url, params in TREASURY_ENDPOINTS:
+        if name == "FISCALDATA" and rows:
+            break                                 # Fiscal Data only when TreasuryDirect gave nothing
         try:
             r = requests.get(url, params=params, timeout=timeout,
                              headers={"User-Agent": "Mozilla/5.0 (AVSHUNTER bond-macro/2.1)"})
@@ -285,42 +299,37 @@ def fetch_treasury_calendar(timeout: int = TREASURY_TIMEOUT) -> Tuple[list, str]
         except Exception as e:
             log.warning(f"{name} unreachable ({type(e).__name__}: {str(e)[:120]})")
             continue
-
-        # TreasuryDirect returns a bare list; Fiscal Data wraps it in {"data": [...]}
         items = payload.get("data") if isinstance(payload, dict) else payload
         if not isinstance(items, list) or not items:
             log.warning(f"{name}: no rows in payload")
             continue
-
-        rows = []
+        added = 0
         for it in items:
             tenor = _normalise_tenor(it.get("securityTerm") or it.get("security_term"))
             if tenor is None:
                 continue                      # bills and TIPS are not the supply risk we gate on
-            raw = (it.get("auctionDate") or it.get("auction_date")
-                   or it.get("issueDate") or it.get("issue_date"))
-            if not raw:
+            adate = _auction_day(it)
+            if adate is None:
                 continue
-            try:
-                adate = pd.to_datetime(raw).date()
-            except Exception:
+            key = it.get("cusip") or (tenor, adate)
+            if key in seen:
                 continue
-            amt = (it.get("offeringAmount") or it.get("offering_amt")
-                   or it.get("offering_amount"))
+            seen.add(key)
+            amt = (it.get("offeringAmount") or it.get("offering_amt") or it.get("offering_amount"))
             try:
                 amt = float(amt) / 1e9 if amt not in (None, "", "null") else None
             except (TypeError, ValueError):
                 amt = None
             rows.append({"date": adate, "tenor": tenor,
-                         "type": it.get("securityType") or it.get("security_type"),
-                         "offering_usd_bn": amt})
-        if rows:
-            log.info(f"Auction calendar from {name}: {len(rows)} coupon auctions")
-            return sorted(rows, key=lambda x: x["date"]), name
-
+                         "type": it.get("securityType") or it.get("security_type"), "offering_usd_bn": amt})
+            added += 1
+        if added:
+            sources.append(name)
+    if rows:
+        log.info(f"Auction calendar from {'+'.join(sources)}: {len(rows)} coupon auctions")
+        return sorted(rows, key=lambda x: x["date"]), "+".join(sources)
     log.warning("All TreasuryDirect endpoints failed — heuristic fallback")
     return [], "HEURISTIC_FALLBACK"
-
 
 
 def _staleness(as_of: Optional[str]) -> Optional[int]:
@@ -345,6 +354,12 @@ def get_week_of_month(d: date) -> int:
     """Calendar week within the month (1 = first). Retained for compatibility."""
     first_weekday = d.replace(day=1).weekday()
     return (d.day + first_weekday - 1) // 7 + 1
+
+
+def _is_session(d: date) -> bool:
+    """No auction is placed on a market holiday or weekend (S3.4: the guess put the 7Y on Thanksgiving)."""
+    from avshunter.shared.xnys_calendar import is_xnys_session
+    return bool(is_xnys_session(d))
 
 
 def nth_weekday_of_month(d: date, weekday: int, n: int) -> bool:
@@ -379,7 +394,9 @@ def check_treasury_auction(target_date: Optional[date] = None) -> dict:
     rows, source = fetch_treasury_calendar()
     horizon = target_date + timedelta(days=AUCTION_WINDOW_DAYS)
 
-    if source == "TREASURYDIRECT":
+    if source != "HEURISTIC_FALLBACK":
+        # S3.4: the source names are TREASURYDIRECT_WS / _WS_ALT / FISCALDATA (combined with "+"); the old test for
+        # "TREASURYDIRECT" never matched, so the fetched calendar was always discarded for the weekday guess.
         today_rows  = [r for r in rows if r["date"] == target_date]
         window_rows = [r for r in rows if target_date < r["date"] <= horizon]
     else:
@@ -392,7 +409,7 @@ def check_treasury_auction(target_date: Optional[date] = None) -> dict:
                 months = a["months"]
                 if months != "all" and d.month not in months:
                     continue
-                if nth_weekday_of_month(d, a["weekday"], a["week_of_month"]):
+                if nth_weekday_of_month(d, a["weekday"], a["week_of_month"]) and _is_session(d):
                     row = {"date": d, "tenor": a["tenor"], "type": "Note/Bond",
                            "offering_usd_bn": None}
                     (today_rows if offset == 0 else window_rows).append(row)
@@ -452,37 +469,16 @@ def check_treasury_auction(target_date: Optional[date] = None) -> dict:
 
 def fetch_fred_series(series_id: str, lookback_days: int = 30) -> Optional[pd.Series]:
     """
-    Fetch a FRED time series as a pandas Series (date index, float values).
-    Uses FRED's free CSV endpoint — no API key required.
-    Returns None on any fetch or parse failure.
+    A FRED series from the FRED monitor's archive (S2.3, 27 Nov 2026: one owner per series, so the bond
+    state, the packet and the board use the same vintage). Returns None when the archive cannot provide it.
     """
     start = (date.today() - timedelta(days=lookback_days)).strftime("%Y-%m-%d")
-    end   = date.today().strftime("%Y-%m-%d")
-    url   = f"{FRED_CSV_URL}?id={series_id}&vintage_date={end}"
-
     try:
-        resp = requests.get(url, timeout=15)
-        resp.raise_for_status()
-        # Read without assuming column names — FRED occasionally changes header casing
-        df = pd.read_csv(StringIO(resp.text), na_values=[".", ""])
-        # Normalise column names to upper
-        df.columns = [c.strip().upper() for c in df.columns]
-        # Find date column (DATE, Unnamed, or first string-like column)
-        date_col = None
-        for c in df.columns:
-            if "DATE" in c or c == df.columns[0]:
-                date_col = c
-                break
-        if date_col is None:
-            raise ValueError("Cannot identify date column in FRED response")
-        df[date_col] = pd.to_datetime(df[date_col], errors="coerce")
-        df = df.dropna(subset=[date_col]).set_index(date_col)
-        series = df.iloc[:, 0].dropna().astype(float)
-        # Return only recent window
-        cutoff = pd.Timestamp(date.today() - timedelta(days=lookback_days))
-        return series[series.index >= cutoff]
+        from contracts.fred_store import load_series
+        series = load_series(series_id, start=start).dropna().astype(float)
+        return series if len(series) else None
     except Exception as exc:
-        log.warning(f"FRED fetch failed for {series_id}: {exc}")
+        log.warning(f"FRED archive unavailable for {series_id}: {exc}")
         return None
 
 
@@ -519,14 +515,91 @@ def classify_curve(spread_bps: float, delta_7d_bps: float) -> tuple:
     return state, disinverting, impl, russell_tailwind
 
 
+TREASURY_PAR_URL = "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml"
+TREASURY_ARCHIVE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dropbox", "market_data", "treasury_archive")
+_PAR_FIELDS = {"2Y": "BC_2YEAR", "10Y": "BC_10YEAR", "30Y": "BC_30YEAR"}
+
+
+def fetch_treasury_par_yields(archive_dir=None, today: Optional[date] = None):
+    """
+    S3.5 (27 Nov 2026): Treasury's own daily par yield curve (official, same evening as the session) for this month
+    and last month. Each raw XML response is archived by content hash. The session cut-off (AVSH_SESSION_CUTOFF) is
+    applied. Returns (frame indexed by date with columns 2Y/10Y/30Y, receipt); an empty frame when unavailable.
+    """
+    import hashlib
+    import re as _re
+    today = today or date.today()
+    archive = os.path.join(archive_dir or TREASURY_ARCHIVE_DIR, "raw")
+    months = [today.strftime("%Y%m"), (today.replace(day=1) - timedelta(days=1)).strftime("%Y%m")]
+    rows, hashes = {}, []
+    for month in months:
+        try:
+            r = requests.get(TREASURY_PAR_URL, params={"data": "daily_treasury_yield_curve",
+                             "field_tdr_date_value_month": month}, timeout=TREASURY_TIMEOUT,
+                             headers={"User-Agent": "Mozilla/5.0 (AVSHUNTER bond-macro/2.1)"})
+            if r.status_code != 200:
+                log.warning(f"Treasury par yields {month}: HTTP {r.status_code}")
+                continue
+        except Exception as e:
+            log.warning(f"Treasury par yields {month} unreachable ({type(e).__name__})")
+            continue
+        digest = hashlib.sha256(r.content).hexdigest()
+        os.makedirs(archive, exist_ok=True)
+        path = os.path.join(archive, f"{digest}.xml")
+        if not os.path.exists(path):
+            with open(path, "wb") as fh:
+                fh.write(r.content)
+        if digest not in hashes:
+            hashes.append(digest)
+        for block in _re.findall(r"<m:properties>(.*?)</m:properties>", r.text, _re.S):
+            day = _re.search(r"<d:NEW_DATE[^>]*>([0-9-]{10})", block)
+            if not day:
+                continue
+            values = {}
+            for tenor, field in _PAR_FIELDS.items():
+                m = _re.search(rf"<d:{field}[^>]*>([^<]+)<", block)
+                try:
+                    values[tenor] = float(m.group(1)) if m else np.nan
+                except ValueError:
+                    values[tenor] = np.nan
+            rows[pd.Timestamp(day.group(1))] = values
+    frame = pd.DataFrame.from_dict(rows, orient="index", columns=list(_PAR_FIELDS)).sort_index()
+    cutoff = os.environ.get("AVSH_SESSION_CUTOFF", "").strip()
+    if cutoff and len(frame):
+        frame = frame[frame.index <= pd.Timestamp(cutoff)]
+    return frame, {"source": "US_TREASURY_PAR_YIELD", "raw_sha256": hashes, "archive_dir": archive}
+
+
+def _fred_cross_check(treasury: pd.DataFrame, s_2y, s_10y) -> dict:
+    """Same-date comparison of Treasury's 10Y with FRED DGS10 (FRED republishes Treasury the next day)."""
+    if s_10y is None or s_10y.empty or treasury.empty:
+        return {"status": "NOT_COMPARABLE", "date": None}
+    shared = treasury.index.intersection(s_10y.index)
+    if not len(shared):
+        return {"status": "NOT_COMPARABLE", "date": None}
+    d = shared[-1]
+    gap_bp = round((float(treasury.loc[d, "10Y"]) - float(s_10y.loc[d])) * 100, 2)
+    return {"status": "MATCH" if abs(gap_bp) <= 1.0 else "MISMATCH", "date": d.strftime("%Y-%m-%d"),
+            "treasury_10y": float(treasury.loc[d, "10Y"]), "fred_10y": float(s_10y.loc[d]), "gap_bp": gap_bp,
+            "tolerance_bp": 1.0}
+
+
 def get_yield_curve_state(verbose: bool = False) -> dict:
     """
-    Fetch 2Y and 10Y yields from FRED, compute spread, classify curve state.
-    Returns yield curve dict for bond_macro_state.json.
+    2Y and 10Y yields, spread and curve state for bond_macro_state.json. S3.5 (27 Nov 2026): Treasury's own daily
+    par yields are primary (same-day, archived by hash); FRED (one session behind) is the fallback and a same-date
+    cross-check, never mixed into the Treasury curve.
     """
-    log.info("Fetching yield curve data from FRED...")
-    s_2y  = fetch_fred_series(FRED_YIELD_2Y,  lookback_days=30)
-    s_10y = fetch_fred_series(FRED_YIELD_10Y, lookback_days=30)
+    log.info("Fetching yield curve data (Treasury par yields, FRED fallback)...")
+    fred_2y  = fetch_fred_series(FRED_YIELD_2Y,  lookback_days=30)
+    fred_10y = fetch_fred_series(FRED_YIELD_10Y, lookback_days=30)
+    treasury, treasury_receipt = fetch_treasury_par_yields()
+    treasury = treasury.dropna(subset=["2Y", "10Y"]) if len(treasury) else treasury
+    if len(treasury) >= 2:
+        s_2y, s_10y, curve_source = treasury["2Y"], treasury["10Y"], "US_TREASURY_PAR_YIELD"
+    else:
+        s_2y, s_10y, curve_source = fred_2y, fred_10y, "FRED"
+    cross_check = _fred_cross_check(treasury, fred_2y, fred_10y) if curve_source == "US_TREASURY_PAR_YIELD" else {"status": "NOT_APPLICABLE_FRED_PRIMARY", "date": None}
 
     if s_2y is None or s_10y is None or s_2y.empty or s_10y.empty:
         # Attempt fallback: read t2y/t10y from macro_intelligence_latest.json
@@ -602,7 +675,7 @@ def get_yield_curve_state(verbose: bool = False) -> dict:
     # "term premium / supply shock" (bear steepening). They imply opposite trades.
     yield_30y_now, spread_10s30s = None, None
     try:
-        s_30y = fetch_fred_series("DGS30", lookback_days=30)
+        s_30y = treasury["30Y"].dropna() if curve_source == "US_TREASURY_PAR_YIELD" else fetch_fred_series("DGS30", lookback_days=30)
         if s_30y is not None and len(s_30y):
             yield_30y_now = round(float(s_30y.reindex(common).ffill().iloc[-1]), 3)
             spread_10s30s = round((yield_30y_now - yield_10y_now) * 100, 1)
@@ -654,7 +727,9 @@ def get_yield_curve_state(verbose: bool = False) -> dict:
         "staleness_sessions": _staleness(as_of),
         "stale_flag":         (_staleness(as_of) or 0) > 1,
         "data_quality":       _quality(as_of),
-        "data_source":        "FRED",
+        "data_source":        curve_source,
+        "fred_cross_check":   cross_check,
+        "treasury_receipt":   treasury_receipt if curve_source == "US_TREASURY_PAR_YIELD" else None,
         "fetch_error":        False,      # call succeeded; see stale_flag for freshness
     }
 

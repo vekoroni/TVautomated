@@ -37,7 +37,7 @@ def test_importing_the_module_fetches_and_prints_nothing(capsys):
 
 
 @pytest.mark.parametrize("call", ["polygon", "snapshot", "fred"])
-def test_an_api_key_never_reaches_the_console_or_the_errors_list(call, monkeypatch, capsys):
+def test_an_api_key_never_reaches_the_console_or_the_errors_list(call, monkeypatch, capsys, tmp_path):
     m = _module()
     monkeypatch.setattr(m.requests, "get", _refuse)
     m.errors.clear()
@@ -46,6 +46,8 @@ def test_an_api_key_never_reaches_the_console_or_the_errors_list(call, monkeypat
     elif call == "snapshot":
         m.fetch_polygon_snapshot("SPY", SECRET)
     else:
+        # S2.3: FRED comes from the monitor's archive; an empty store is a recorded failure, never a key leak.
+        monkeypatch.setattr(m, "INPUT_DIR", tmp_path)
         m.fetch_fred_all({"DGS10": "10Y"}, "2026-01-01", SECRET)
     printed = capsys.readouterr().out
     assert m.errors, "the failure itself must still be recorded"
@@ -129,20 +131,22 @@ class _Resp:
             raise requests.exceptions.HTTPError(f"HTTP {self.status_code}", response=self)
 
 
-def test_a_slow_fred_answer_is_retried_not_turned_into_a_missing_series(monkeypatch):
+def test_fred_series_come_from_the_monitor_archive_never_a_direct_call(monkeypatch, tmp_path):
+    # S2.3 (27 Nov 2026): one FRED owner. Retries belong to the FRED monitor; this module only reads its archive.
     m = _module()
+    monkeypatch.setattr(m.requests, "get", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no FRED call")))
+    import pandas as pd
+    from contracts import fred_store
     calls = []
-    def get(url, params=None, timeout=None, **kw):
-        calls.append(timeout)
-        if len(calls) < 3:
-            raise requests.exceptions.ReadTimeout("read timed out")
-        return _Resp(200, {"observations": [{"date": "2026-10-06", "value": "4.13"}]})
-    monkeypatch.setattr(m.requests, "get", get)
-    monkeypatch.setattr(m.time, "sleep", lambda s: None)
+    def fake_load(series, store_dir=None, start=None):
+        calls.append((series, store_dir, start))
+        return pd.Series([4.13], index=pd.to_datetime(["2026-10-06"]))
+    monkeypatch.setattr(fred_store, "load_series", fake_load)
+    monkeypatch.setattr(m, "INPUT_DIR", tmp_path)
     m.errors.clear()
     out = m.fetch_fred_all({"DGS10": "10Y"}, "2026-10-01", "k")
-    assert "DGS10" in out and out["DGS10"].iloc[-1] == 4.13
-    assert len(calls) == 3 and all(t >= 60 for t in calls)
+    assert out["DGS10"].iloc[-1] == 4.13
+    assert calls == [("DGS10", tmp_path, "2026-10-01")]
     assert not m.errors
 
 
@@ -163,3 +167,44 @@ def test_pre_open_intraday_breadth_is_skipped_without_a_snapshot_call(monkeypatc
     monkeypatch.setattr(m.requests, "get", no_call)
     out = m.compute_intraday_breadth("k")
     assert out["state"] == "SKIPPED"
+
+
+def test_the_dxy_snapshot_row_carries_its_own_observation_date():
+    # S3.1 (merged macro design, 27 Nov 2026): the row was written with as_of None although the date is known.
+    import pandas as pd
+    m = _module()
+    series = pd.Series([103.4, 103.67], index=pd.to_datetime(["2026-11-24", "2026-11-25"]))
+    row = m.dxy_snapshot_row(series, "YFINANCE_DX_Y_NYB")
+    assert row == {"series": "DXY", "value": 103.67, "shape": "YFINANCE_DX_Y_NYB", "as_of": "2026-11-25",
+                   "source": "YFINANCE_DX_Y_NYB"}
+
+
+def test_cboe_vol_history_is_saved_with_its_raw_files_archived(tmp_path):
+    # S3.2 (27 Nov 2026): Cboe is the primary VIX source, so its daily history and the exact raw file bytes are kept.
+    import hashlib
+    import pandas as pd
+    m = _module()
+    vix = pd.Series([26.36, 28.29], index=pd.to_datetime(["2026-11-24", "2026-11-25"]))
+    v3m = pd.Series([25.47, 26.29], index=pd.to_datetime(["2026-11-24", "2026-11-25"]))
+    raw = b"DATE,OPEN,HIGH,LOW,CLOSE\n11/25/2026,27,29,26,28.29\n"
+    data = {"VIX": vix, "VIX3M": v3m, "VVIX": pd.Series([115.38], index=pd.to_datetime(["2026-11-25"]))}
+    meta = {"VIX": {"source": "CBOE", "raw": raw}, "VIX3M": {"source": "CBOE", "raw": raw},
+            "VVIX": {"source": "YFINANCE"}}
+    path = m.write_cboe_history(data, meta, tmp_path)
+    frame = pd.read_csv(path)
+    assert list(frame.columns) == ["date", "VIX", "VIX3M"], "only Cboe-sourced series are written"
+    assert frame["VIX"].iloc[-1] == 28.29 and frame["date"].iloc[-1] == "2026-11-25"
+    digest = hashlib.sha256(raw).hexdigest()
+    assert (tmp_path / "cboe_archive" / "raw" / f"{digest}.csv").read_bytes() == raw
+    receipt = __import__("json").loads((tmp_path / "cboe_vol_history_manifest.json").read_text(encoding="utf-8"))
+    assert receipt["series"]["VIX"]["raw_sha256"] == digest and receipt["series"]["VIX"]["latest_date"] == "2026-11-25"
+
+
+def test_a_stale_intraday_breadth_snapshot_is_missing_not_zero(monkeypatch):
+    # S3.3 (27 Nov 2026): on a closed market both snapshot changes are 0; the spread must be None, not 0.0.
+    m = _module()
+    monkeypatch.delenv("AVSH_RUN_SESSION", raising=False)
+    monkeypatch.setattr(m, "fetch_polygon_snapshot", lambda t, k: {"chg_pct": 0.0})
+    out = m.compute_intraday_breadth("k")
+    assert out["state"] == "MISSING"
+    assert out["spread_pct"] is None and out["rsp_pct"] is None and out["spy_pct"] is None

@@ -93,37 +93,30 @@ class _Resp:
 OBS = {"observations": [{"date": "2026-10-05", "value": "3.10"}, {"date": "2026-10-06", "value": "3.12"}]}
 
 
-def test_a_slow_fred_answer_is_retried_not_turned_into_a_missing_series(monkeypatch):
-    # 8 Oct 2026: FRED answered in 8-11 s per request; a single 30 s attempt lost series.
-    import requests
+def test_fred_series_come_from_the_monitor_archive_never_a_direct_call(monkeypatch):
+    # S2.3 (27 Nov 2026): one FRED owner. The FRED monitor fetches (with its 60 s, three-attempt retry);
+    # this module reads the monitor's archive and never calls FRED itself.
     m = _module()
-    calls = []
-    def get(url, params=None, timeout=None, **kw):
-        calls.append(timeout)
-        if len(calls) < 3:
-            raise requests.exceptions.Timeout("read timed out")
-        return _Resp(200, OBS)
-    monkeypatch.setattr(m.requests, "get", get)
-    monkeypatch.setattr(m.time, "sleep", lambda s: None)
-    monkeypatch.setattr(m, "FRED_API_KEY", "k")
+    monkeypatch.setattr(m.requests, "get", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no FRED call")))
+    from contracts import fred_store
+    seen = []
+    def fake_load(series, store_dir=None, start=None):
+        seen.append((series, start))
+        return pd.Series([3.12], index=pd.to_datetime(["2026-10-06"]))
+    monkeypatch.setattr(fred_store, "load_series", fake_load)
     s = m._fred_series("BAMLH0A0HYM2", "2026-10-01")
-    assert len(calls) == 3 and s.iloc[-1] == 3.12
-    assert all(t >= 60 for t in calls)
+    assert s.iloc[-1] == 3.12 and seen == [("BAMLH0A0HYM2", "2026-10-01")]
 
 
-def test_a_rejected_fred_request_is_not_retried(monkeypatch):
-    import requests
+def test_a_series_the_archive_cannot_provide_is_missing_not_zero(monkeypatch):
     m = _module()
-    calls = []
-    def get(url, params=None, timeout=None, **kw):
-        calls.append(1)
-        return _Resp(400, {"error_message": "Bad Request"})
-    monkeypatch.setattr(m.requests, "get", get)
-    monkeypatch.setattr(m.time, "sleep", lambda s: None)
-    monkeypatch.setattr(m, "FRED_API_KEY", "k")
-    with pytest.raises(requests.exceptions.HTTPError):
+    from contracts import fred_store
+    def unavailable(series, store_dir=None, start=None):
+        raise fred_store.FredStoreUnavailable(f"{series}: not collected by the FRED monitor")
+    monkeypatch.setattr(fred_store, "load_series", unavailable)
+    with pytest.raises(fred_store.FredStoreUnavailable):
         m._fred_series("NOT_A_SERIES", "2026-10-01")
-    assert len(calls) == 1
+    assert m.safe_fred_get("NOT_A_SERIES", "2026-10-01").empty
 
 
 def test_a_bar_dated_after_the_last_completed_us_session_is_not_used(monkeypatch):

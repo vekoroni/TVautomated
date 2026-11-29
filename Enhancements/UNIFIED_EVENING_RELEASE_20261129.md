@@ -120,3 +120,13 @@ quote qualification, invalid spreads, daily/planned-hold shadow clocks and
 durable-ledger/runtime bindings | 572 + 32 subtests PASS, eight frontend harnesses
 PASS; two explicit skips; G9 deferred by ACK | saved all-chain and full-candidate
 replays PASS | promotions blocked, schedules disabled | production run AWAITING_RUN.
+
+## 29 November dated superseding note — approved Macro/Lab reconciliation
+
+The standalone Macro/Lab deferral above describes the earlier f0620aa release.
+It is superseded by `MACRO_LAB_RECONCILIATION_20261129.md`: approved Macro/Lab
+sources are now reconciled into this same cumulative release. ACK retained the
+existing timing/fail-closed freshness policy and approved the Lab-only service
+switch after tests. No saved facts, Lane B decisions or ticker scoring changed.
+No Macro build or pipeline was run. Controlled production evidence remains
+AWAITING_RUN; promotions blocked and schedules disabled.

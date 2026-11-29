@@ -1,7 +1,7 @@
 """Run-MacroInputs.ps1 steps (ACK 19 Oct 2026: "how can we incorporate rapid_rotation_flag.py,
 scripts\\build_local_gex.py and bond_macro_intelligence.py --verbose into the automation", then "build it all").
 
-GEX and the bond state run by default before the producers; the rapid rotation flag runs after the macro packet
+GEX and the single-owner FRED fetch run before the producers; bonds and the FRED merge run afterward. The rapid rotation flag runs after the macro packet
 is rebuilt (it patches the packet) and before the board; its exit codes 1 and 2 are flag levels, not failures.
 -Now runs a manual run straight away after a readiness report. Exercised with -PlanOnly and a simulated clock:
 nothing is run or written."""
@@ -36,9 +36,12 @@ def test_gex_runs_first_and_bonds_run_after_the_producers_and_bonds_is_verbose()
     # 19 Oct 2026: bonds' Polygon calls seconds before the six producers coincided with HTTP 429s that wiped
     # out market intelligence; bonds now run once the producers have finished (only the board reads its state).
     text = _plan("-Session", "PreOpen")
-    gex, vix, bonds, fred = _order(text, ["GEX (exact completed reference chains)", "VIX engine v4.1", "Bond macro + calendar",
-                                          "FRED monitor v2.6"])
-    assert gex < vix < bonds < fred
+    # The 27 Nov single-owner repair splits FRED into fetch and merge. Matching
+    # the generic label finds the fetch and incorrectly calls the merge early.
+    gex, fetch, vix, bonds, merge = _order(text, ["GEX (exact completed reference chains)",
+        "FRED monitor v2.6 (fetch)", "VIX engine v4.1", "Bond macro + calendar",
+        "FRED monitor v2.6 (merge; reuses the fetched archive)"])
+    assert gex < fetch < vix < bonds < merge
     assert "bond_macro_intelligence.py --verbose" in text
 
 

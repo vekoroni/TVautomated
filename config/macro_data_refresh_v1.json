@@ -1,0 +1,30 @@
+{
+  "contract_version": "macro_data_refresh_v1",
+  "calc_version": "s8_data_refresh_20261128_v1",
+  "authority": "DATA_ONLY_NO_MODEL_NO_BUDGET",
+  "scope": "ACK 28 Nov 2026 (S8 scope question): board and operating cycle only. The pipeline macro packet (dropbox/macro/macro_intelligence_latest.json) is not written; it stays as the last FULL build left it. The global publication_mode switch is unchanged.",
+  "timezone": "America/New_York",
+  "slots_et": ["09:45", "14:30", "17:15"],
+  "slots_basis": "ACK Q8 (27 Nov 2026): 14:45, 19:30 and 22:15 UK, after FRED publication (S2.4 clock on the 26 Nov manifest: SOFR about 13:02 UK, EFFR 14:02, VIX close 14:37, HY OAS 15:13, oil 18:17). Stated in ET, so the UK time moves by an hour in the weeks the UK and US clocks differ, the same handling as the existing macro schedule.",
+  "slot_window_minutes": 40,
+  "weekdays_only": true,
+  "weekdays_basis": "FRED, Treasury, Cboe and CME publish on US business days. The reference session comes from the XNYS session clock, never from AVSH_RUN_SESSION.",
+  "build_kind": "DATA_REFRESH",
+  "run_session": "DataRefresh",
+  "step_timeout_seconds": 900,
+  "steps": [
+    {"key": "fred_fetch", "name": "FRED monitor v2.6 (fetch)", "script": "Enhancements/colab/avshunter_fred_monitor_v2_6.py", "args": ["--fetch-only"], "ok_codes": [0]},
+    {"key": "macro_module", "name": "Macro module v2.8 (Cboe VIX legs, DXY)", "script": "Enhancements/colab/avshunter_macro_module_v2_8.py", "args": [], "ok_codes": [0]},
+    {"key": "bonds", "name": "Bond macro (Treasury par yields)", "script": "bond_macro_intelligence.py", "args": [], "ok_codes": [0]},
+    {"key": "fred_merge", "name": "FRED monitor v2.6 (merge)", "script": "Enhancements/colab/avshunter_fred_monitor_v2_6.py", "args": ["--merge-only"], "ok_codes": [0]},
+    {"key": "futures", "name": "Market snapshot + tastytrade futures", "script": "scripts/refresh_futures_snapshot.py", "args": ["--all-market-data"], "ok_codes": [0, 2]}
+  ],
+  "board": {"module": "macro_board", "args": ["--refresh"]},
+  "forbidden_scripts": ["build_macro_json.py", "scripts/publish_macro_data_only.py", "scripts/sync_macro_feeds.py", "Run-MacroInputs.ps1"],
+  "scrubbed_environment": ["AVSH_FULL_BUILD_ID", "AVSH_BUILD_REASON", "AVSH_BUILD_FINGERPRINT", "AVSH_BUILD_OWNER", "AVSH_RUN_FORCED"],
+  "receipt_path": "data/macro/delivery/data_refresh_receipt.json",
+  "lock_path": "data/macro/delivery/data_refresh.lock",
+  "lock_stale_after_minutes": 120,
+  "writer_process_pattern": "Run-MacroInputs.ps1|build_macro_json.py|intelligent_orchestrator.py|backfill|macro_board|scheduled_macro_builds.py",
+  "fred_manifest": "dropbox/market_data/avshunter_fred_series_manifest.csv"
+}

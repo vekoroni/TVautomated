@@ -1,0 +1,1070 @@
+{
+  "contract_version": "avshunter_event_calendar_v3_0",
+  "producer": {
+    "name": "AVSHUNTER_EVENT_CALENDAR",
+    "platform": "CHATGPT",
+    "slot": "EARLY_UK"
+  },
+  "run_id": "EC_20261128T123749Z_EARLY_UK",
+  "previous_run_id": null,
+  "generated_at_utc": "2026-11-28T12:37:49Z",
+  "evidence_cutoff_utc": "2026-11-28T12:37:49Z",
+  "session": {
+    "us_session_date": "2026-11-30",
+    "market_state": "CLOSED_WEEKEND"
+  },
+  "calendar_window": {
+    "from_date": "2026-11-30",
+    "to_date": "2026-12-07"
+  },
+  "authority": "ADVISORY_ONLY",
+  "manual_review_required": true,
+  "automatic_execution": false,
+  "source_kind": "LLM",
+  "releases": [
+    {
+      "event_id": "CA_GDP_MOM_2026_M09",
+      "change": "NEW",
+      "region": "CA",
+      "currency": "CAD",
+      "producer_agency": "Statistics Canada",
+      "indicator_code": "GDP_MOM",
+      "indicator_name": "Monthly real GDP",
+      "reference_period": "2026-M09",
+      "unit": "PERCENT_MOM",
+      "importance": "HIGH",
+      "scheduled_release_utc": "2026-11-30T13:30:00Z",
+      "status": "SCHEDULED",
+      "consensus": {
+        "value": -0.1,
+        "range_low": null,
+        "range_high": null,
+        "source": {
+          "publisher": "TD Economics, citing Bloomberg",
+          "url": "https://economics.td.com/domains/economics.td.com/documents/reports/bottom-line/USBottomLine_20261127.pdf",
+          "source_class": "SECONDARY",
+          "published_at_utc": null,
+          "retrieved_at_utc": "2026-11-28T12:37:49Z"
+        }
+      },
+      "actual": null,
+      "prior": null,
+      "us_reported_vs_consensus": "NOT_APPLICABLE",
+      "interpretation": {
+        "transmission": "A stronger Canadian reading could lift demand expectations for US exporters and industrial suppliers.",
+        "counter_case": "Local factors could limit the read-through to US demand.",
+        "assets_to_watch": [
+          "XLI",
+          "RSP",
+          "DXY"
+        ]
+      },
+      "affected_etfs": [
+        "XLI",
+        "RSP"
+      ]
+    },
+    {
+      "event_id": "CA_GDP_QOQ_SAAR_2026_Q3",
+      "change": "NEW",
+      "region": "CA",
+      "currency": "CAD",
+      "producer_agency": "Statistics Canada",
+      "indicator_code": "GDP_QOQ_SAAR",
+      "indicator_name": "Quarterly real GDP, annualised",
+      "reference_period": "2026-Q3",
+      "unit": "PERCENT_QOQ_SAAR",
+      "importance": "HIGH",
+      "scheduled_release_utc": "2026-11-30T13:30:00Z",
+      "status": "SCHEDULED",
+      "consensus": {
+        "value": 1.5,
+        "range_low": null,
+        "range_high": null,
+        "source": {
+          "publisher": "TD Economics, citing Bloomberg",
+          "url": "https://economics.td.com/domains/economics.td.com/documents/reports/bottom-line/USBottomLine_20261127.pdf",
+          "source_class": "SECONDARY",
+          "published_at_utc": null,
+          "retrieved_at_utc": "2026-11-28T12:37:49Z"
+        }
+      },
+      "actual": null,
+      "prior": null,
+      "us_reported_vs_consensus": "NOT_APPLICABLE",
+      "interpretation": {
+        "transmission": "A stronger Canadian reading could lift demand expectations for US exporters and industrial suppliers.",
+        "counter_case": "Local factors could limit the read-through to US demand.",
+        "assets_to_watch": [
+          "XLI",
+          "RSP",
+          "DXY"
+        ]
+      },
+      "affected_etfs": [
+        "XLI",
+        "RSP"
+      ]
+    },
+    {
+      "event_id": "JP_UNEMPLOYMENT_RATE_2026_M10",
+      "change": "NEW",
+      "region": "JP",
+      "currency": "JPY",
+      "producer_agency": "Statistics Bureau of Japan",
+      "indicator_code": "UNEMPLOYMENT_RATE",
+      "indicator_name": "Unemployment rate",
+      "reference_period": "2026-M10",
+      "unit": "PERCENT_LEVEL",
+      "importance": "HIGH",
+      "scheduled_release_utc": "2026-11-30T23:30:00Z",
+      "status": "SCHEDULED",
+      "consensus": {
+        "value": 2.4,
+        "range_low": null,
+        "range_high": null,
+        "source": {
+          "publisher": "TD Economics, citing Bloomberg",
+          "url": "https://economics.td.com/domains/economics.td.com/documents/reports/bottom-line/USBottomLine_20261127.pdf",
+          "source_class": "SECONDARY",
+          "published_at_utc": null,
+          "retrieved_at_utc": "2026-11-28T12:37:49Z"
+        }
+      },
+      "actual": null,
+      "prior": null,
+      "us_reported_vs_consensus": "NOT_APPLICABLE",
+      "interpretation": {
+        "transmission": "Tighter Japanese labour conditions could influence rate expectations and the yen.",
+        "counter_case": "Domestic labour changes may have little effect on US yields.",
+        "assets_to_watch": [
+          "USDJPY",
+          "DGS10"
+        ]
+      },
+      "affected_etfs": []
+    },
+    {
+      "event_id": "CN_RATINGDOG_MANUFACTURING_PMI_2026_M11",
+      "change": "NEW",
+      "region": "CN",
+      "currency": "CNY",
+      "producer_agency": "RatingDog / S&P Global",
+      "indicator_code": "RATINGDOG_MANUFACTURING_PMI",
+      "indicator_name": "RatingDog China General Manufacturing PMI",
+      "reference_period": "2026-M11",
+      "unit": "INDEX_LEVEL",
+      "importance": "HIGH",
+      "scheduled_release_utc": "2026-12-01T01:45:00Z",
+      "status": "SCHEDULED",
+      "consensus": {
+        "value": 51.5,
+        "range_low": null,
+        "range_high": null,
+        "source": {
+          "publisher": "TD Economics, citing Bloomberg",
+          "url": "https://economics.td.com/domains/economics.td.com/documents/reports/bottom-line/USBottomLine_20261127.pdf",
+          "source_class": "SECONDARY",
+          "published_at_utc": null,
+          "retrieved_at_utc": "2026-11-28T12:37:49Z"
+        }
+      },
+      "actual": null,
+      "prior": null,
+      "us_reported_vs_consensus": "NOT_APPLICABLE",
+      "interpretation": {
+        "transmission": "Stronger Chinese factory demand could support US materials and industrial suppliers.",
+        "counter_case": "Export orders and domestic activity could diverge.",
+        "assets_to_watch": [
+          "XLB",
+          "XLI",
+          "/HG"
+        ]
+      },
+      "affected_etfs": [
+        "XLB",
+        "XLI"
+      ]
+    },
+    {
+      "event_id": "EA_HICP_FLASH_YOY_2026_M11",
+      "change": "NEW",
+      "region": "EA",
+      "currency": "EUR",
+      "producer_agency": "Eurostat",
+      "indicator_code": "HICP_FLASH_YOY",
+      "indicator_name": "Flash euro area inflation",
+      "reference_period": "2026-M11",
+      "unit": "PERCENT_YOY",
+      "importance": "HIGH",
+      "scheduled_release_utc": "2026-12-01T10:00:00Z",
+      "status": "SCHEDULED",
+      "consensus": {
+        "value": 3.8,
+        "range_low": null,
+        "range_high": null,
+        "source": {
+          "publisher": "TD Economics, citing Bloomberg",
+          "url": "https://economics.td.com/domains/economics.td.com/documents/reports/bottom-line/USBottomLine_20261127.pdf",
+          "source_class": "SECONDARY",
+          "published_at_utc": null,
+          "retrieved_at_utc": "2026-11-28T12:37:49Z"
+        }
+      },
+      "actual": null,
+      "prior": null,
+      "us_reported_vs_consensus": "NOT_APPLICABLE",
+      "interpretation": {
+        "transmission": "Firmer inflation could lift European rate expectations and influence US yields through global bond markets.",
+        "counter_case": "A regional energy shock could produce a smaller US rates response.",
+        "assets_to_watch": [
+          "EURUSD",
+          "DGS10",
+          "TLT"
+        ]
+      },
+      "affected_etfs": [
+        "TLT"
+      ]
+    },
+    {
+      "event_id": "US_SP_GLOBAL_MANUFACTURING_PMI_2026_M11",
+      "change": "NEW",
+      "region": "US",
+      "currency": "USD",
+      "producer_agency": "S&P Global",
+      "indicator_code": "SP_GLOBAL_MANUFACTURING_PMI",
+      "indicator_name": "Final manufacturing PMI",
+      "reference_period": "2026-M11",
+      "unit": "INDEX_LEVEL",
+      "importance": "MEDIUM",
+      "scheduled_release_utc": "2026-12-01T14:45:00Z",
+      "status": "SCHEDULED",
+      "consensus": null,
+      "actual": null,
+      "prior": null,
+      "us_reported_vs_consensus": "NOT_RELEASED",
+      "interpretation": {
+        "transmission": "Stronger activity could support US cyclical earnings if demand is broad.",
+        "counter_case": "Higher input costs could lift yields and offset the growth signal.",
+        "assets_to_watch": [
+          "XLI",
+          "RSP",
+          "DGS2"
+        ]
+      },
+      "affected_etfs": [
+        "XLI",
+        "RSP"
+      ]
+    },
+    {
+      "event_id": "US_ISM_MANUFACTURING_PMI_2026_M11",
+      "change": "NEW",
+      "region": "US",
+      "currency": "USD",
+      "producer_agency": "Institute for Supply Management",
+      "indicator_code": "ISM_MANUFACTURING_PMI",
+      "indicator_name": "ISM manufacturing PMI",
+      "reference_period": "2026-M11",
+      "unit": "INDEX_LEVEL",
+      "importance": "HIGH",
+      "scheduled_release_utc": "2026-12-01T15:00:00Z",
+      "status": "SCHEDULED",
+      "consensus": {
+        "value": 55,
+        "range_low": null,
+        "range_high": null,
+        "source": {
+          "publisher": "TD Economics, citing Bloomberg",
+          "url": "https://economics.td.com/domains/economics.td.com/documents/reports/bottom-line/USBottomLine_20261127.pdf",
+          "source_class": "SECONDARY",
+          "published_at_utc": null,
+          "retrieved_at_utc": "2026-11-28T12:37:49Z"
+        }
+      },
+      "actual": null,
+      "prior": null,
+      "us_reported_vs_consensus": "NOT_RELEASED",
+      "interpretation": {
+        "transmission": "Stronger activity could support US cyclical earnings if demand is broad.",
+        "counter_case": "Higher input costs could lift yields and offset the growth signal.",
+        "assets_to_watch": [
+          "XLI",
+          "RSP",
+          "DGS2"
+        ]
+      },
+      "affected_etfs": [
+        "XLI",
+        "RSP"
+      ]
+    },
+    {
+      "event_id": "US_JOLTS_JOB_OPENINGS_2026_M10",
+      "change": "NEW",
+      "region": "US",
+      "currency": "USD",
+      "producer_agency": "US Bureau of Labor Statistics",
+      "indicator_code": "JOLTS_JOB_OPENINGS",
+      "indicator_name": "Job openings",
+      "reference_period": "2026-M10",
+      "unit": "MILLIONS",
+      "importance": "MEDIUM",
+      "scheduled_release_utc": "2026-12-01T15:00:00Z",
+      "status": "SCHEDULED",
+      "consensus": {
+        "value": 7.45,
+        "range_low": null,
+        "range_high": null,
+        "source": {
+          "publisher": "TD Economics, citing Bloomberg",
+          "url": "https://economics.td.com/domains/economics.td.com/documents/reports/bottom-line/USBottomLine_20261127.pdf",
+          "source_class": "SECONDARY",
+          "published_at_utc": null,
+          "retrieved_at_utc": "2026-11-28T12:37:49Z"
+        }
+      },
+      "actual": null,
+      "prior": null,
+      "us_reported_vs_consensus": "NOT_RELEASED",
+      "interpretation": {
+        "transmission": "A stronger labour reading could raise expected US policy rates and weigh on rate-sensitive shares.",
+        "counter_case": "Stronger demand could support earnings if wage pressures ease.",
+        "assets_to_watch": [
+          "DGS2",
+          "QQQ",
+          "IWM"
+        ]
+      },
+      "affected_etfs": [
+        "QQQ",
+        "IWM"
+      ]
+    },
+    {
+      "event_id": "AU_GDP_QOQ_2026_Q3",
+      "change": "NEW",
+      "region": "AU",
+      "currency": "AUD",
+      "producer_agency": "Australian Bureau of Statistics",
+      "indicator_code": "GDP_QOQ",
+      "indicator_name": "Quarterly real GDP",
+      "reference_period": "2026-Q3",
+      "unit": "PERCENT_QOQ",
+      "importance": "HIGH",
+      "scheduled_release_utc": "2026-12-02T00:30:00Z",
+      "status": "SCHEDULED",
+      "consensus": null,
+      "actual": null,
+      "prior": null,
+      "us_reported_vs_consensus": "NOT_APPLICABLE",
+      "interpretation": {
+        "transmission": "Stronger Australian activity could support sentiment towards commodity-sensitive US sectors.",
+        "counter_case": "A rise driven by domestic services would carry less information for US materials producers.",
+        "assets_to_watch": [
+          "AUDUSD",
+          "XLB",
+          "/HG"
+        ]
+      },
+      "affected_etfs": [
+        "XLB"
+      ]
+    },
+    {
+      "event_id": "EA_UNEMPLOYMENT_RATE_2026_M10",
+      "change": "NEW",
+      "region": "EA",
+      "currency": "EUR",
+      "producer_agency": "Eurostat",
+      "indicator_code": "UNEMPLOYMENT_RATE",
+      "indicator_name": "Euro area unemployment rate",
+      "reference_period": "2026-M10",
+      "unit": "PERCENT_LEVEL",
+      "importance": "HIGH",
+      "scheduled_release_utc": "2026-12-02T10:00:00Z",
+      "status": "SCHEDULED",
+      "consensus": {
+        "value": 6.5,
+        "range_low": null,
+        "range_high": null,
+        "source": {
+          "publisher": "TD Economics, citing Bloomberg",
+          "url": "https://economics.td.com/domains/economics.td.com/documents/reports/bottom-line/USBottomLine_20261127.pdf",
+          "source_class": "SECONDARY",
+          "published_at_utc": null,
+          "retrieved_at_utc": "2026-11-28T12:37:49Z"
+        }
+      },
+      "actual": null,
+      "prior": null,
+      "us_reported_vs_consensus": "NOT_APPLICABLE",
+      "interpretation": {
+        "transmission": "Tighter European labour markets could influence global rates through ECB expectations.",
+        "counter_case": "Weak activity could outweigh the headline labour reading.",
+        "assets_to_watch": [
+          "EURUSD",
+          "DGS10"
+        ]
+      },
+      "affected_etfs": []
+    },
+    {
+      "event_id": "US_ADP_EMPLOYMENT_2026_M11",
+      "change": "NEW",
+      "region": "US",
+      "currency": "USD",
+      "producer_agency": "ADP Research",
+      "indicator_code": "ADP_EMPLOYMENT",
+      "indicator_name": "Private employment change",
+      "reference_period": "2026-M11",
+      "unit": "THOUSANDS",
+      "importance": "MEDIUM",
+      "scheduled_release_utc": "2026-12-02T13:15:00Z",
+      "status": "SCHEDULED",
+      "consensus": {
+        "value": 80,
+        "range_low": null,
+        "range_high": null,
+        "source": {
+          "publisher": "TD Economics, citing Bloomberg",
+          "url": "https://economics.td.com/domains/economics.td.com/documents/reports/bottom-line/USBottomLine_20261127.pdf",
+          "source_class": "SECONDARY",
+          "published_at_utc": null,
+          "retrieved_at_utc": "2026-11-28T12:37:49Z"
+        }
+      },
+      "actual": null,
+      "prior": null,
+      "us_reported_vs_consensus": "NOT_RELEASED",
+      "interpretation": {
+        "transmission": "A stronger labour reading could raise expected US policy rates and weigh on rate-sensitive shares.",
+        "counter_case": "Stronger demand could support earnings if wage pressures ease.",
+        "assets_to_watch": [
+          "DGS2",
+          "QQQ",
+          "IWM"
+        ]
+      },
+      "affected_etfs": [
+        "QQQ",
+        "IWM"
+      ]
+    },
+    {
+      "event_id": "GB_SP_GLOBAL_COMPOSITE_PMI_2026_M11",
+      "change": "NEW",
+      "region": "GB",
+      "currency": "GBP",
+      "producer_agency": "S&P Global",
+      "indicator_code": "SP_GLOBAL_COMPOSITE_PMI",
+      "indicator_name": "Final UK composite PMI",
+      "reference_period": "2026-M11",
+      "unit": "INDEX_LEVEL",
+      "importance": "MEDIUM",
+      "scheduled_release_utc": "2026-12-03T09:30:00Z",
+      "status": "SCHEDULED",
+      "consensus": {
+        "value": 52.3,
+        "range_low": null,
+        "range_high": null,
+        "source": {
+          "publisher": "TD Economics, citing Bloomberg",
+          "url": "https://economics.td.com/domains/economics.td.com/documents/reports/bottom-line/USBottomLine_20261127.pdf",
+          "source_class": "SECONDARY",
+          "published_at_utc": null,
+          "retrieved_at_utc": "2026-11-28T12:37:49Z"
+        }
+      },
+      "actual": null,
+      "prior": null,
+      "us_reported_vs_consensus": "NOT_APPLICABLE",
+      "interpretation": {
+        "transmission": "Stronger UK demand could support US businesses exposed to European revenues.",
+        "counter_case": "A domestic services-led move could have limited US impact.",
+        "assets_to_watch": [
+          "GBPUSD",
+          "XLI"
+        ]
+      },
+      "affected_etfs": [
+        "XLI"
+      ]
+    },
+    {
+      "event_id": "US_INITIAL_CLAIMS_2026_W48",
+      "change": "NEW",
+      "region": "US",
+      "currency": "USD",
+      "producer_agency": "US Department of Labor",
+      "indicator_code": "INITIAL_CLAIMS",
+      "indicator_name": "Initial unemployment insurance claims",
+      "reference_period": "2026-W48",
+      "unit": "THOUSANDS",
+      "importance": "MEDIUM",
+      "scheduled_release_utc": "2026-12-03T13:30:00Z",
+      "status": "SCHEDULED",
+      "consensus": {
+        "value": 193,
+        "range_low": null,
+        "range_high": null,
+        "source": {
+          "publisher": "TD Economics, citing Bloomberg",
+          "url": "https://economics.td.com/domains/economics.td.com/documents/reports/bottom-line/USBottomLine_20261127.pdf",
+          "source_class": "SECONDARY",
+          "published_at_utc": null,
+          "retrieved_at_utc": "2026-11-28T12:37:49Z"
+        }
+      },
+      "actual": null,
+      "prior": null,
+      "us_reported_vs_consensus": "NOT_RELEASED",
+      "interpretation": {
+        "transmission": "Higher claims could weaken the US hiring outlook and reduce expected policy rates.",
+        "counter_case": "Holiday-related seasonal adjustments can distort a single week.",
+        "assets_to_watch": [
+          "DGS2",
+          "IWM",
+          "SPY"
+        ]
+      },
+      "affected_etfs": [
+        "IWM",
+        "SPY"
+      ]
+    },
+    {
+      "event_id": "US_SP_GLOBAL_SERVICES_PMI_2026_M11",
+      "change": "NEW",
+      "region": "US",
+      "currency": "USD",
+      "producer_agency": "S&P Global",
+      "indicator_code": "SP_GLOBAL_SERVICES_PMI",
+      "indicator_name": "Final services PMI",
+      "reference_period": "2026-M11",
+      "unit": "INDEX_LEVEL",
+      "importance": "MEDIUM",
+      "scheduled_release_utc": "2026-12-03T14:45:00Z",
+      "status": "SCHEDULED",
+      "consensus": null,
+      "actual": null,
+      "prior": null,
+      "us_reported_vs_consensus": "NOT_RELEASED",
+      "interpretation": {
+        "transmission": "Stronger activity could support US cyclical earnings if demand is broad.",
+        "counter_case": "Higher input costs could lift yields and offset the growth signal.",
+        "assets_to_watch": [
+          "XLI",
+          "RSP",
+          "DGS2"
+        ]
+      },
+      "affected_etfs": [
+        "XLI",
+        "RSP"
+      ]
+    },
+    {
+      "event_id": "US_SP_GLOBAL_COMPOSITE_PMI_2026_M11",
+      "change": "NEW",
+      "region": "US",
+      "currency": "USD",
+      "producer_agency": "S&P Global",
+      "indicator_code": "SP_GLOBAL_COMPOSITE_PMI",
+      "indicator_name": "Final composite PMI",
+      "reference_period": "2026-M11",
+      "unit": "INDEX_LEVEL",
+      "importance": "MEDIUM",
+      "scheduled_release_utc": "2026-12-03T14:45:00Z",
+      "status": "SCHEDULED",
+      "consensus": null,
+      "actual": null,
+      "prior": null,
+      "us_reported_vs_consensus": "NOT_RELEASED",
+      "interpretation": {
+        "transmission": "Stronger activity could support US cyclical earnings if demand is broad.",
+        "counter_case": "Higher input costs could lift yields and offset the growth signal.",
+        "assets_to_watch": [
+          "XLI",
+          "RSP",
+          "DGS2"
+        ]
+      },
+      "affected_etfs": [
+        "XLI",
+        "RSP"
+      ]
+    },
+    {
+      "event_id": "US_FACTORY_ORDERS_MOM_2026_M10",
+      "change": "NEW",
+      "region": "US",
+      "currency": "USD",
+      "producer_agency": "US Census Bureau",
+      "indicator_code": "FACTORY_ORDERS_MOM",
+      "indicator_name": "Manufacturers' new orders",
+      "reference_period": "2026-M10",
+      "unit": "PERCENT_MOM",
+      "importance": "MEDIUM",
+      "scheduled_release_utc": "2026-12-03T15:00:00Z",
+      "status": "SCHEDULED",
+      "consensus": {
+        "value": 0.4,
+        "range_low": null,
+        "range_high": null,
+        "source": {
+          "publisher": "TD Economics, citing Bloomberg",
+          "url": "https://economics.td.com/domains/economics.td.com/documents/reports/bottom-line/USBottomLine_20261127.pdf",
+          "source_class": "SECONDARY",
+          "published_at_utc": null,
+          "retrieved_at_utc": "2026-11-28T12:37:49Z"
+        }
+      },
+      "actual": null,
+      "prior": null,
+      "us_reported_vs_consensus": "NOT_RELEASED",
+      "interpretation": {
+        "transmission": "Stronger activity could support US cyclical earnings if demand is broad.",
+        "counter_case": "Higher input costs could lift yields and offset the growth signal.",
+        "assets_to_watch": [
+          "XLI",
+          "RSP",
+          "DGS2"
+        ]
+      },
+      "affected_etfs": [
+        "XLI",
+        "RSP"
+      ]
+    },
+    {
+      "event_id": "US_ISM_SERVICES_PMI_2026_M11",
+      "change": "NEW",
+      "region": "US",
+      "currency": "USD",
+      "producer_agency": "Institute for Supply Management",
+      "indicator_code": "ISM_SERVICES_PMI",
+      "indicator_name": "ISM services PMI",
+      "reference_period": "2026-M11",
+      "unit": "INDEX_LEVEL",
+      "importance": "HIGH",
+      "scheduled_release_utc": "2026-12-03T15:00:00Z",
+      "status": "SCHEDULED",
+      "consensus": {
+        "value": 54.5,
+        "range_low": null,
+        "range_high": null,
+        "source": {
+          "publisher": "TD Economics, citing Bloomberg",
+          "url": "https://economics.td.com/domains/economics.td.com/documents/reports/bottom-line/USBottomLine_20261127.pdf",
+          "source_class": "SECONDARY",
+          "published_at_utc": null,
+          "retrieved_at_utc": "2026-11-28T12:37:49Z"
+        }
+      },
+      "actual": null,
+      "prior": null,
+      "us_reported_vs_consensus": "NOT_RELEASED",
+      "interpretation": {
+        "transmission": "Stronger activity could support US cyclical earnings if demand is broad.",
+        "counter_case": "Higher input costs could lift yields and offset the growth signal.",
+        "assets_to_watch": [
+          "XLI",
+          "RSP",
+          "DGS2"
+        ]
+      },
+      "affected_etfs": [
+        "XLI",
+        "RSP"
+      ]
+    },
+    {
+      "event_id": "EA_RETAIL_SALES_YOY_2026_M10",
+      "change": "NEW",
+      "region": "EA",
+      "currency": "EUR",
+      "producer_agency": "Eurostat",
+      "indicator_code": "RETAIL_SALES_YOY",
+      "indicator_name": "Euro area retail sales volume",
+      "reference_period": "2026-M10",
+      "unit": "PERCENT_YOY",
+      "importance": "MEDIUM",
+      "scheduled_release_utc": "2026-12-04T10:00:00Z",
+      "status": "SCHEDULED",
+      "consensus": {
+        "value": 0.4,
+        "range_low": null,
+        "range_high": null,
+        "source": {
+          "publisher": "TD Economics, citing Bloomberg",
+          "url": "https://economics.td.com/domains/economics.td.com/documents/reports/bottom-line/USBottomLine_20261127.pdf",
+          "source_class": "SECONDARY",
+          "published_at_utc": null,
+          "retrieved_at_utc": "2026-11-28T12:37:49Z"
+        }
+      },
+      "actual": null,
+      "prior": null,
+      "us_reported_vs_consensus": "NOT_APPLICABLE",
+      "interpretation": {
+        "transmission": "Stronger European consumption could improve demand for US exporters.",
+        "counter_case": "Local factors could limit the read-through to US demand.",
+        "assets_to_watch": [
+          "XLI",
+          "RSP",
+          "DXY"
+        ]
+      },
+      "affected_etfs": [
+        "XLI",
+        "RSP"
+      ]
+    },
+    {
+      "event_id": "CA_EMPLOYMENT_CHANGE_2026_M11",
+      "change": "NEW",
+      "region": "CA",
+      "currency": "CAD",
+      "producer_agency": "Statistics Canada",
+      "indicator_code": "EMPLOYMENT_CHANGE",
+      "indicator_name": "Net change in employment",
+      "reference_period": "2026-M11",
+      "unit": "THOUSANDS",
+      "importance": "HIGH",
+      "scheduled_release_utc": "2026-12-04T13:30:00Z",
+      "status": "SCHEDULED",
+      "consensus": {
+        "value": 20,
+        "range_low": null,
+        "range_high": null,
+        "source": {
+          "publisher": "TD Economics, citing Bloomberg",
+          "url": "https://economics.td.com/domains/economics.td.com/documents/reports/bottom-line/USBottomLine_20261127.pdf",
+          "source_class": "SECONDARY",
+          "published_at_utc": null,
+          "retrieved_at_utc": "2026-11-28T12:37:49Z"
+        }
+      },
+      "actual": null,
+      "prior": null,
+      "us_reported_vs_consensus": "NOT_APPLICABLE",
+      "interpretation": {
+        "transmission": "A stronger Canadian reading could lift demand expectations for US exporters and industrial suppliers.",
+        "counter_case": "Local factors could limit the read-through to US demand.",
+        "assets_to_watch": [
+          "XLI",
+          "RSP",
+          "DXY"
+        ]
+      },
+      "affected_etfs": [
+        "XLI",
+        "RSP"
+      ]
+    },
+    {
+      "event_id": "CA_UNEMPLOYMENT_RATE_2026_M11",
+      "change": "NEW",
+      "region": "CA",
+      "currency": "CAD",
+      "producer_agency": "Statistics Canada",
+      "indicator_code": "UNEMPLOYMENT_RATE",
+      "indicator_name": "Unemployment rate",
+      "reference_period": "2026-M11",
+      "unit": "PERCENT_LEVEL",
+      "importance": "HIGH",
+      "scheduled_release_utc": "2026-12-04T13:30:00Z",
+      "status": "SCHEDULED",
+      "consensus": {
+        "value": 6.6,
+        "range_low": null,
+        "range_high": null,
+        "source": {
+          "publisher": "TD Economics, citing Bloomberg",
+          "url": "https://economics.td.com/domains/economics.td.com/documents/reports/bottom-line/USBottomLine_20261127.pdf",
+          "source_class": "SECONDARY",
+          "published_at_utc": null,
+          "retrieved_at_utc": "2026-11-28T12:37:49Z"
+        }
+      },
+      "actual": null,
+      "prior": null,
+      "us_reported_vs_consensus": "NOT_APPLICABLE",
+      "interpretation": {
+        "transmission": "A stronger Canadian reading could lift demand expectations for US exporters and industrial suppliers.",
+        "counter_case": "Local factors could limit the read-through to US demand.",
+        "assets_to_watch": [
+          "XLI",
+          "RSP",
+          "DXY"
+        ]
+      },
+      "affected_etfs": [
+        "XLI",
+        "RSP"
+      ]
+    },
+    {
+      "event_id": "US_PAYROLLS_NONFARM_2026_M11",
+      "change": "NEW",
+      "region": "US",
+      "currency": "USD",
+      "producer_agency": "US Bureau of Labor Statistics",
+      "indicator_code": "PAYROLLS_NONFARM",
+      "indicator_name": "Change in total nonfarm payrolls",
+      "reference_period": "2026-M11",
+      "unit": "THOUSANDS",
+      "importance": "HIGH",
+      "scheduled_release_utc": "2026-12-04T13:30:00Z",
+      "status": "SCHEDULED",
+      "consensus": {
+        "value": 90,
+        "range_low": null,
+        "range_high": null,
+        "source": {
+          "publisher": "TD Economics, citing Bloomberg",
+          "url": "https://economics.td.com/domains/economics.td.com/documents/reports/bottom-line/USBottomLine_20261127.pdf",
+          "source_class": "SECONDARY",
+          "published_at_utc": null,
+          "retrieved_at_utc": "2026-11-28T12:37:49Z"
+        }
+      },
+      "actual": null,
+      "prior": null,
+      "us_reported_vs_consensus": "NOT_RELEASED",
+      "interpretation": {
+        "transmission": "A stronger labour reading could raise expected US policy rates and weigh on rate-sensitive shares.",
+        "counter_case": "Stronger demand could support earnings if wage pressures ease.",
+        "assets_to_watch": [
+          "DGS2",
+          "QQQ",
+          "IWM"
+        ]
+      },
+      "affected_etfs": [
+        "QQQ",
+        "IWM"
+      ]
+    },
+    {
+      "event_id": "US_UNEMPLOYMENT_RATE_2026_M11",
+      "change": "NEW",
+      "region": "US",
+      "currency": "USD",
+      "producer_agency": "US Bureau of Labor Statistics",
+      "indicator_code": "UNEMPLOYMENT_RATE",
+      "indicator_name": "Civilian unemployment rate",
+      "reference_period": "2026-M11",
+      "unit": "PERCENT_LEVEL",
+      "importance": "HIGH",
+      "scheduled_release_utc": "2026-12-04T13:30:00Z",
+      "status": "SCHEDULED",
+      "consensus": {
+        "value": 4.1,
+        "range_low": null,
+        "range_high": null,
+        "source": {
+          "publisher": "TD Economics, citing Bloomberg",
+          "url": "https://economics.td.com/domains/economics.td.com/documents/reports/bottom-line/USBottomLine_20261127.pdf",
+          "source_class": "SECONDARY",
+          "published_at_utc": null,
+          "retrieved_at_utc": "2026-11-28T12:37:49Z"
+        }
+      },
+      "actual": null,
+      "prior": null,
+      "us_reported_vs_consensus": "NOT_RELEASED",
+      "interpretation": {
+        "transmission": "A stronger labour reading could raise expected US policy rates and weigh on rate-sensitive shares.",
+        "counter_case": "Stronger demand could support earnings if wage pressures ease.",
+        "assets_to_watch": [
+          "DGS2",
+          "QQQ",
+          "IWM"
+        ]
+      },
+      "affected_etfs": [
+        "QQQ",
+        "IWM"
+      ]
+    },
+    {
+      "event_id": "US_AVG_HOURLY_EARNINGS_MOM_2026_M11",
+      "change": "NEW",
+      "region": "US",
+      "currency": "USD",
+      "producer_agency": "US Bureau of Labor Statistics",
+      "indicator_code": "AVG_HOURLY_EARNINGS_MOM",
+      "indicator_name": "Average hourly earnings, monthly change",
+      "reference_period": "2026-M11",
+      "unit": "PERCENT_MOM",
+      "importance": "HIGH",
+      "scheduled_release_utc": "2026-12-04T13:30:00Z",
+      "status": "SCHEDULED",
+      "consensus": {
+        "value": 0.3,
+        "range_low": null,
+        "range_high": null,
+        "source": {
+          "publisher": "TD Economics, citing Bloomberg",
+          "url": "https://economics.td.com/domains/economics.td.com/documents/reports/bottom-line/USBottomLine_20261127.pdf",
+          "source_class": "SECONDARY",
+          "published_at_utc": null,
+          "retrieved_at_utc": "2026-11-28T12:37:49Z"
+        }
+      },
+      "actual": null,
+      "prior": null,
+      "us_reported_vs_consensus": "NOT_RELEASED",
+      "interpretation": {
+        "transmission": "A stronger labour reading could raise expected US policy rates and weigh on rate-sensitive shares.",
+        "counter_case": "Stronger demand could support earnings if wage pressures ease.",
+        "assets_to_watch": [
+          "DGS2",
+          "QQQ",
+          "IWM"
+        ]
+      },
+      "affected_etfs": [
+        "QQQ",
+        "IWM"
+      ]
+    },
+    {
+      "event_id": "US_CONSUMER_CREDIT_2026_M10",
+      "change": "NEW",
+      "region": "US",
+      "currency": "USD",
+      "producer_agency": "Board of Governors of the Federal Reserve System",
+      "indicator_code": "CONSUMER_CREDIT",
+      "indicator_name": "Monthly change in consumer credit outstanding",
+      "reference_period": "2026-M10",
+      "unit": "BILLIONS_LOCAL_CURRENCY",
+      "importance": "MEDIUM",
+      "scheduled_release_utc": "2026-12-07T20:00:00Z",
+      "status": "SCHEDULED",
+      "consensus": null,
+      "actual": null,
+      "prior": null,
+      "us_reported_vs_consensus": "NOT_RELEASED",
+      "interpretation": {
+        "transmission": "Faster borrowing could support near-term consumer spending.",
+        "counter_case": "Borrowing could also indicate household cash-flow pressure.",
+        "assets_to_watch": [
+          "XLY",
+          "XLF",
+          "IWM"
+        ]
+      },
+      "affected_etfs": [
+        "XLY",
+        "XLF",
+        "IWM"
+      ]
+    }
+  ],
+  "central_bank_decisions": [
+    {
+      "decision_id": "CB_BOK_20261126",
+      "change": "DECIDED",
+      "bank": "BOK",
+      "bank_name_if_other": null,
+      "meeting_date": "2026-11-26",
+      "decision_at_utc": null,
+      "status": "DECIDED",
+      "consensus": null,
+      "decision": {
+        "policy_rate_percent": 3.25,
+        "description": "The board raised the base rate.",
+        "official_source_url": "https://www.bok.or.kr/eng/bbs/E0000634/view.do?menuNo=400423&nttId=11067086"
+      },
+      "statement_summary": "Stronger domestic demand, persistent inflation and financial stability risks supported tightening.",
+      "dissents": [
+        {
+          "member": "Hwang Kunil",
+          "preferred": "Keep the base rate unchanged."
+        },
+        {
+          "member": "Lee Soohyung",
+          "preferred": "Keep the base rate unchanged."
+        }
+      ],
+      "interpretation": "A tighter Korean stance may influence Asian funding sentiment. Domestic inflation and housing risks limit direct inference about US policy."
+    },
+    {
+      "decision_id": "CB_OTHER_20261204",
+      "change": "NEW",
+      "bank": "OTHER",
+      "bank_name_if_other": "Reserve Bank of India",
+      "meeting_date": "2026-12-04",
+      "decision_at_utc": null,
+      "status": "SCHEDULED",
+      "consensus": {
+        "policy_rate_percent": 5.75,
+        "description": "Published consensus anticipates an increase.",
+        "source": {
+          "publisher": "Wells Fargo Economics, citing Bloomberg",
+          "url": "https://externalcontent.blob.core.windows.net/pdfs/pdfs/WellsFargo25112026.pdf",
+          "source_class": "SECONDARY",
+          "published_at_utc": null,
+          "retrieved_at_utc": "2026-11-28T12:37:49Z"
+        }
+      },
+      "decision": null,
+      "statement_summary": null,
+      "dissents": [],
+      "interpretation": "A surprise could affect emerging-market currencies. US transmission would require broader dollar or funding pressure."
+    }
+  ],
+  "fed_speak": [
+    {
+      "speech_id": "FS_20261120_LISA_COOK",
+      "speaker": "Lisa D. Cook",
+      "role": "Federal Reserve Governor",
+      "voter_current_year": true,
+      "venue": "Annual Conference of the Central Bank of Chile, Santiago",
+      "spoken_at_utc": "2026-11-20T17:15:00Z",
+      "stance": "HAWKISH",
+      "key_points": [
+        "Cook preferred further tightening at the October meeting.",
+        "She judged financial conditions too accommodative and saw persistent inflation as the more pressing risk."
+      ],
+      "policy_relevance": "HIGH",
+      "source": {
+        "publisher": "Board of Governors of the Federal Reserve System",
+        "url": "https://www.federalreserve.gov/newsevents/speech/cook20261120a.htm",
+        "source_class": "OFFICIAL",
+        "published_at_utc": null,
+        "retrieved_at_utc": "2026-11-28T12:37:49Z"
+      }
+    }
+  ],
+  "unknowns": [
+    {
+      "topic": "TEST ONLY: isolated Saturday pipeline rehearsal",
+      "reason": "Manual EARLY_UK scenario for the next open session. Exclude this run from production lineage. The sample exercises populated release, decision and speech arrays; exhaustive market coverage is untested."
+    },
+    {
+      "topic": "Consensus coverage",
+      "reason": "Published ranges and exact publication times were unavailable. No verified consensus used for Australian GDP, US final S&P manufacturing, services and composite PMIs, or US consumer credit."
+    },
+    {
+      "topic": "Survey provenance",
+      "reason": "Forecasts use the explicitly labelled consensus column in the dated publisher tables. Respondent-level distributions and methodology were unavailable."
+    },
+    {
+      "topic": "Decision timing and history",
+      "reason": "The Korean vote is a recent verified example. The exact release time and pre-decision median were unverified. The Indian meeting dates are official, but the decision time was unverified."
+    },
+    {
+      "topic": "Fed appearance awaiting remarks",
+      "reason": "The Fed lists Michelle Bowman for congressional testimony on 1 December at 15:00 UTC. A stance cannot be assigned in advance."
+    },
+    {
+      "topic": "International prior values",
+      "reason": "Prior observations and their original release timestamps were not verified together for the selected upcoming international releases."
+    }
+  ]
+}

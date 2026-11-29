@@ -5,7 +5,7 @@ No research construction, schema repair, model calls or trading authority.
 import hashlib,json
 from datetime import datetime,timezone
 from pathlib import Path
-from contracts.macro_feed_delivery import atomic_json,deliver,FILES,_decode,source_observation_time,_stamp
+from contracts.macro_feed_delivery import atomic_json,deliver,FILES,_decode,source_observation_time,_stamp,validate_feed,_lock
 
 def assemble_preview_source(lines, *, last_line, expected_sha256=None, expected_bytes=None, verification_lines=None):
     """Recover a complete numbered file preview, accepting only producer-matching bytes."""
@@ -35,7 +35,7 @@ def identify_feed(packet):
     if packet.get('batch_id') and packet.get('target_macro_contract_version'):return 'news'
     raise ValueError('UNKNOWN_PRODUCER_EXPORT')
 
-def receive_export(path, *, root, config, source_chat, source_message, expected_sha256=None, transport='DOWNLOAD', now=None):
+def receive_export(path, *, root, config, source_chat, source_message, expected_sha256=None, transport='DOWNLOAD', now=None, retain_other_feeds=True):
     """Assign receipt sequences and retain other accepted raw packets automatically."""
     root=Path(root);state=root/config['state_directory']
     if (state/'writer.lock').exists():raise ValueError('DELIVERY_WRITER_BUSY')
@@ -51,6 +51,29 @@ def receive_export(path, *, root, config, source_chat, source_message, expected_
         raise ValueError('INVALID_PRODUCER_ALIAS_CONFIG')
     allowed_chats=set(aliases)|({expected_chat} if expected_chat else set())
     if allowed_chats and source_chat not in allowed_chats:raise ValueError('SOURCE_CHAT_FEED_MISMATCH')
+    # Validate before persisting provenance or staging any bytes. The explicit
+    # receive API supplies source identity; manual pickup still cannot infer it.
+    validate_feed(feed,packet)
+    observed=source_observation_time(feed,packet)
+    if not observed:raise ValueError('SOURCE_OBSERVATION_TIMESTAMP_MISSING')
+    _stamp(observed)
+    # A durable exact-byte binding makes interrupted transfers safely resumable.
+    # Use the delivery lock only for this atomic intent; deliver owns its own lock.
+    with _lock(state):
+        source_registry=state/'manual_source_registry.json'
+        sources=_decode(source_registry.read_bytes()) if source_registry.exists() else []
+        if not isinstance(sources,list):raise ValueError('INVALID_SOURCE_REGISTRY')
+        matches=[s for s in sources if s.get('source')==feed and
+                 (s.get('expected_sha256') or s.get('accepted_sha256'))==digest and
+                 s.get('status')!='SCHEMA_REJECTED_QUARANTINED']
+        if any((s.get('source_chat'),s.get('source_message'))!=(source_chat,source_message) for s in matches):
+            raise ValueError('SOURCE_PROVENANCE_CONFLICT')
+        if not matches:
+            sources.append({'source':feed,'source_chat':source_chat,'source_message':source_message,
+                'expected_sha256':digest,'expected_byte_length':len(raw),
+                'source_observation_at_utc':observed,'status':'VALIDATED_SOURCE_RECEIVE_PENDING',
+                'transport':transport,'verification':'EXPLICIT_SOURCE_RECEIVE_EXACT_BYTES'})
+            atomic_json(source_registry,sources)
     registry_path=state/'accepted.json';registry=_decode(registry_path.read_bytes()) if registry_path.exists() else {}
     previous=registry.get(feed,{})
     now=now or datetime.now(timezone.utc);stamp=now.isoformat()
@@ -64,6 +87,7 @@ def receive_export(path, *, root, config, source_chat, source_message, expected_
               'source_chat':source_chat,'source_message':source_message,'transport':transport,
               'generation_time_basis':'TRANSPORT_RECEIPT_NOT_SOURCE_OBSERVATION'}]
     for other in config['expected_feeds']:
+        if not retain_other_feeds:continue
         if other==feed or other not in registry:continue
         old=registry[other]
         packets.append({'feed':other,'revision':old['revision'],'generated_at_utc':stamp,'sha256':old['sha256'],'no_material_change':True})

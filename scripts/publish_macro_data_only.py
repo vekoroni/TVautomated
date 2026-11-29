@@ -105,6 +105,8 @@ def publish():
     report=payload['data'].get('report_json') or {};report=json.loads(report) if isinstance(report,str) else report
     m['macro_health']=assess_macro_health(m,report=report)
     m['macro_health']['status']='DEGRADED';m['macro_health']['issues'].append('AI_SYNTHESIS_NOT_REFRESHED')
+    m['macro_health'].setdefault('blocking_issues', []).append('AI_SYNTHESIS_NOT_REFRESHED')
+    m['macro_health']['build_readiness']='BLOCKED'
     m['macro_health']['source_health']['synthesis']={'status':'NOT_REFRESHED','analysis_built_at':analysis_at,'data_refreshed_at_utc':now,'reason':'USER_REQUESTED_DATA_ONLY'}
     require_data_only_mode(R)  # Recheck before the first publication write.
     manifest=publish_macro_input_manifest(payload['input_manifest'],builder.PIPELINE_MACRO_DIR/'input_manifests',macro_dir/'macro_input_manifest_latest.json',evidence_root=builder.PIPELINE_MACRO_DIR/'input_evidence')

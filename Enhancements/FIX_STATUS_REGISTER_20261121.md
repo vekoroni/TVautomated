@@ -990,3 +990,17 @@ nine schedules disabled. Software deployment is distinct from future controlled
 production run evidence, which remains **AWAITING_RUN**. Existing standalone
 macro services and unapproved live-only ranking edits are not switched by this
 Evening activation.
+
+### 29 November dated correction — Macro/Lab cumulative reconciliation
+
+Approved Macro Operating Cycle, FULL narrative/playbook, v3 intake, readable
+board, FRED/session/prompt safeguards, Lab projections and saved manual basket
+are reconciled into the same cumulative release after f0620aa. Existing safe
+timing/fail-closed policy retained by ACK; all ten restored fields preserved.
+See MACRO_LAB_RECONCILIATION_20261129.md and the external FINAL_SOURCE_SCOPE.json
+for included/excluded files and evidence. Saved 2,783-card and 12-tab/36-case,
+20-export comparisons PASS without changing published data. Final offline
+Python evidence is PYTHON_ACCEPTED.xml; fifteen JS harnesses PASS. ACK approved
+a Lab-only switch after checks. No providers/paid build/pipeline, Lane B edit,
+snapshot rewrite or scheduler enablement. Production closure AWAITING_RUN;
+Phantom promotions blocked; prior G9 Lane B deferral remains visible.

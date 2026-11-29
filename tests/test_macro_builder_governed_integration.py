@@ -4,6 +4,7 @@ import csv
 import hashlib
 import io
 import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -13,6 +14,14 @@ from scripts.macro_quant_packet import build_macro_quant_packet
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+def saved_market_inputs():
+    """Private commercial inputs are supplied explicitly, never fetched by tests."""
+    path=Path(os.environ.get('AVS_TEST_SAVED_MACRO_INPUTS',ROOT/'dropbox/market_data'))
+    if not list(path.glob('report_*.json')):
+        import pytest
+        pytest.skip('UNVERIFIED: supply AVS_TEST_SAVED_MACRO_INPUTS with an archived measured input bundle')
+    return path
 
 
 def _use_complete_gex(tmp_path: Path, monkeypatch) -> None:
@@ -84,9 +93,22 @@ def _model_macro() -> dict:
 
 
 def test_current_market_data_builds_complete_governed_prompt() -> None:
-    payload = builder.load_data_payload(ROOT / "dropbox" / "market_data")
+    payload = builder.load_data_payload(saved_market_inputs())
     prompt = builder.format_data_for_prompt(payload)
-    context_text = json.dumps(json.loads(prompt.split("\n", 1)[1])["GOVERNED MACRO INPUT CONTEXT"])
+    document=json.loads(prompt.split("\n",1)[1])
+    def expand(value):
+        if isinstance(value,dict):
+            if set(value)=={'$ref'}:
+                target=document
+                for key in value['$ref'][2:].split('/'):
+                    key=key.replace('~1','/').replace('~0','~')
+                    target=target[int(key)] if isinstance(target,list) else target[key]
+                return expand(target)
+            return {k:expand(v) for k,v in value.items()}
+        if isinstance(value,list):return [expand(v) for v in value]
+        return value
+    decoded=expand(document['document'] if set(document)=={'defs','document'} else document)
+    context_text=json.dumps(decoded['GOVERNED MACRO INPUT CONTEXT'])
 
     assert payload["input_manifest"]["gex_validation"]["status"] in {
         "VALIDATED", "SOURCE_UNAVAILABLE",
@@ -116,7 +138,7 @@ def test_current_market_data_builds_complete_governed_prompt() -> None:
 
 def test_reconciled_macro_consumes_complete_gex_and_stays_advisory(tmp_path, monkeypatch) -> None:
     _use_complete_gex(tmp_path, monkeypatch)
-    payload = builder.load_data_payload(ROOT / "dropbox" / "market_data")
+    payload = builder.load_data_payload(saved_market_inputs())
     macro = builder.apply_market_data_overrides(_model_macro(), payload)
     macro = builder.apply_macro_input_governance(macro, payload)
     builder.validate_macro_output_coherence(macro, payload)
@@ -147,7 +169,7 @@ def test_reconciled_macro_consumes_complete_gex_and_stays_advisory(tmp_path, mon
 def test_orchestrator_accepts_verified_advisory_and_rejects_changed_source(
     tmp_path: Path, monkeypatch,
 ) -> None:
-    payload = builder.load_data_payload(ROOT / "dropbox" / "market_data")
+    payload = builder.load_data_payload(saved_market_inputs())
     macro = builder.apply_market_data_overrides(_model_macro(), payload)
     macro = builder.apply_macro_input_governance(macro, payload)
     macro["extras"].update({

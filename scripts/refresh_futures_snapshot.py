@@ -34,8 +34,27 @@ def refresh_document(document, *, history=None, now=None, all_market_data=False,
         result.setdefault('summary',{})[group]=m.summarise_group(result['groups'][group])
     if all_market_data:
         session=result['us_reference_session']
+        # Pin each observation once, then reclassify it at completion. Do not
+        # refetch or attempt to recover prices from a start-clock null projection.
+        quote_history={};quote_json={}
+        original_closes,original_json=ext._closes,ext._json
+        def capture_closes(symbol,period,interval):
+            key=(symbol,period,interval)
+            if key not in quote_history:quote_history[key]=original_closes(symbol,period,interval).copy(deep=True)
+            return quote_history[key].copy(deep=True)
+        def capture_json(url,*args,**kwargs):
+            if url not in quote_json:quote_json[url]=copy.deepcopy(original_json(url,*args,**kwargs))
+            return copy.deepcopy(quote_json[url])
+        if hasattr(m,'_cboe_close'):
+            reference_close=m._cboe_close;reference_values={}
+            def saved_reference(day):
+                if day not in reference_values:reference_values[day]=reference_close(day)
+                return reference_values[day]
+            m._cboe_close=saved_reference
+        ext._closes,ext._json=capture_closes,capture_json
         result['groups']['volatility']=ext._volatility(session,close)
         result['groups']['us_premarket']=ext._premarket(session,close)
+        ext._closes,ext._json=original_closes,original_json
         for region,items in m.OVERNIGHT_SESSIONS.items():
             result['groups'][region]=[m.local_session_reading(sym,name,ext._closes(sym,'10d','1d'),now,tz,o,c,
                 intraday=ext._closes(sym,'1d','5m')) for sym,name,tz,o,c in items]
@@ -47,6 +66,22 @@ def refresh_document(document, *, history=None, now=None, all_market_data=False,
             # changing their timestamps or admitting quotes beyond that clock.
             for group,items in observed.items():
                 result['groups'][group]=[m.measure_since_us_close(sym,name,bars,close,now) for sym,name,bars in items]
+            def saved_closes(symbol,period,interval):
+                return quote_history[(symbol,period,interval)].copy(deep=True)
+            def saved_json(url,*args,**kwargs):
+                return copy.deepcopy(quote_json[url])
+            ext.now=now
+            ext._closes,ext._json=saved_closes,saved_json
+            for group,reader in (('volatility',ext._volatility),('us_premarket',ext._premarket)):
+                before={row['symbol']:row for row in result['groups'][group]}
+                rows=reader(session,close)
+                for row in rows:
+                    original=before[row['symbol']]
+                    if row.get('last_bar_utc')!=original.get('last_bar_utc'):
+                        raise ValueError('Completion replay changed source timestamp')
+                    row['collection_start_assessment']={k:original.get(k) for k in ('state','stale','age_minutes')}
+                result['groups'][group]=rows
+            ext._closes,ext._json=original_closes,original_json
         result['summary']={group:m.summarise_group(rows) for group,rows in result['groups'].items()}
         result['as_of_utc']=now.isoformat().replace('+00:00','Z')
         result['market_refresh']={'as_of_utc':result['as_of_utc'],'groups_refetched':list(result['groups']),
@@ -54,9 +89,36 @@ def refresh_document(document, *, history=None, now=None, all_market_data=False,
     result['futures_refresh']={'as_of_utc':now.isoformat().replace('+00:00','Z'),
         'authority':'DISPLAY_ONLY','errors':ext.errors}
     if all_market_data:
+        import os
+        if os.environ.get('AVSH_RUN_SESSION')=='OffSession':
+            from contracts.macro_closed_market import capture
+            closed=capture(ROOT/'dropbox/market_data',now)
+            if closed:result['closed_market']=closed
+        else:
+            result.pop('closed_market',None)
         from contracts.macro_collection_health import assess_collection
         result['market_refresh']['collection_assessment']=assess_collection(result,now)
+        from macro_board.dollar_evidence import dollar_evidence
+        result['market_refresh']['dollar_evidence']=dollar_evidence({
+            'built_at_utc':result['as_of_utc'],'overnight':result})['current']
     return result
+
+def capture_tastytrade_futures(target, *, session, fetched_at, broker_factory=None):
+    """S6: capture the tastytrade futures rows once per run and write them atomically; return a pointer.
+
+    A lapsed broker session is written as MISSING rows (never neutral values); this never raises for
+    provider failures, so the yfinance refresh above is unaffected."""
+    import contracts.tastytrade_futures as tf
+    if broker_factory is None:
+        from bridge.tastytrade_readonly_mcp import ReadOnlyTastytradeMcp as broker_factory
+    doc=tf.capture(broker_factory,session,fetched_at)
+    data=json.dumps(doc,indent=2,allow_nan=False).encode('utf-8')
+    target=Path(target);target.parent.mkdir(parents=True,exist_ok=True)
+    temporary=target.with_suffix('.json.tmp');temporary.write_bytes(data);temporary.replace(target)
+    rows=doc.get('rows') or []
+    return {'file':target.name,'sha256':hashlib.sha256(data).hexdigest(),'status':doc['status'],
+            'captured_at_utc':doc['captured_at_utc'],'us_reference_session':session,
+            'rows':len(rows),'ok_rows':sum(r['status']=='OK' for r in rows),'authority':'DISPLAY_ONLY'}
 
 def refresh_until_ready(document, *, history=None, clock=None, sleep=None, max_wait_seconds=0, all_market_data=False, marketdata_key=None):
     clock=clock or (lambda:datetime.now(timezone.utc));sleep=sleep or time.sleep
@@ -90,6 +152,14 @@ def main(argv=None):
         print('FUTURES MISSING: no overnight snapshot; macro health will report missing coverage');return 2
     raw=paths[0].read_bytes();document=json.loads(raw.decode('utf-8-sig'))
     result=refresh_until_ready(document,max_wait_seconds=max(0,min(args.max_wait_seconds,CONFIG['refresh_max_wait_seconds'])),all_market_data=args.all_market_data,marketdata_key=marketdata_key)
+    if args.all_market_data:
+        import contracts.tastytrade_futures as tf
+        snapshot=ROOT/tf.load_config()['tastytrade']['snapshot_path']
+        if args.input_dir!=ROOT/'dropbox/market_data': snapshot=args.input_dir/snapshot.name
+        pointer=capture_tastytrade_futures(snapshot,session=result['us_reference_session'],
+            fetched_at=datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))
+        result['futures_refresh']['tastytrade']=pointer
+        print('TASTYTRADE FUTURES '+pointer['status']+': '+str(pointer['ok_rows'])+'/'+str(pointer['rows'])+' rows -> '+pointer['file'])
     result['futures_refresh']['parent_file']=paths[0].name
     result['futures_refresh']['parent_sha256']=hashlib.sha256(raw).hexdigest()
     stamp=datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')
@@ -101,7 +171,7 @@ def main(argv=None):
     temporary.replace(target)
     print('FUTURES '+result['futures_refresh']['status']+': '+str(target))
     for warning in (result.get('market_refresh',{}).get('collection_assessment') or {}).get('warnings',[]):
-        print('WARNING: '+warning['code']+'; fallback='+warning['fallback_source']+'; observed='+warning['fallback_last_bar_utc'])
+        print('WARNING: '+warning['code']+'; fallback='+warning['fallback_source']+'; observed='+str(warning.get('observed_session') or warning.get('fallback_last_bar_utc')))
     return 0 if result['futures_refresh']['status']=='AVAILABLE' else 2
 
 if __name__=='__main__': raise SystemExit(main())

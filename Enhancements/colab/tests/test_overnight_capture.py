@@ -183,7 +183,7 @@ class _Response:
         return self._payload
 
 
-def test_the_overnight_document_is_display_only_names_its_reference_and_carries_no_key(monkeypatch):
+def test_the_overnight_document_is_display_only_names_its_reference_and_carries_no_key(monkeypatch, tmp_path):
     m = _module()
     monkeypatch.setenv("AVSH_SESSION_CUTOFF", "2026-10-07")
     monkeypatch.setenv("AVSH_US_CLOSE_UTC", "2026-10-07T20:00:00Z")
@@ -215,6 +215,7 @@ def test_the_overnight_document_is_display_only_names_its_reference_and_carries_
                                                {"date": "2026-09-26", "value": "199000"}]})
         return _Response({}, 404)
 
+    monkeypatch.setattr(m, "CBOE_HISTORY_DIR", tmp_path)  # no saved Cboe history: the yfinance daily close is the reference
     ext = m.OvernightExtractor(marketdata_key=secret, fred_key=secret, now_utc=NOW, history=history, http_get=get,
                                official_closes={"SPY": (777.22, "2026-10-07")})
     doc = ext.extract()
@@ -223,7 +224,9 @@ def test_the_overnight_document_is_display_only_names_its_reference_and_carries_
     for group in ("us_futures", "us_premarket", "volatility", "rates_commodities", "fx", "asia", "europe"):
         assert doc["groups"][group], group
     vix = doc["groups"]["volatility"][0]
-    assert vix["last"] == 15.69 and vix["reference"] == 15.08 and vix["source"] == "CBOE_DELAYED"
+    # S3.7 (ACK Q7 27 Nov 2026): the Cboe delayed-quotes page is no longer read.
+    assert not any("delayed_quotes" in c for c in calls)
+    assert vix["last"] == 99.0 and vix["reference"] == 100.0 and vix["source"] == "YFINANCE"
     spy = next(r for r in doc["groups"]["us_premarket"] if r["symbol"] == "SPY")
     assert spy["reference"] == 777.22
     assert doc["releases_today"][0]["state"] == "RELEASED"

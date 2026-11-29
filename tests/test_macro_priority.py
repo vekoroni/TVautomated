@@ -44,6 +44,9 @@ def test_future_observation_is_not_fresh():
 def test_bond_fallback_cannot_relabel_old_curve_as_new(tmp_path, monkeypatch):
     import bond_macro_intelligence as bond
     monkeypatch.setattr(bond, 'fetch_fred_series', lambda *args, **kwargs: None)
+    # S3.5: Treasury par yields are now primary; make them unavailable too (and keep the test offline).
+    import pandas as pd
+    monkeypatch.setattr(bond, 'fetch_treasury_par_yields', lambda *a, **k: (pd.DataFrame(columns=['2Y', '10Y', '30Y']), {}))
     monkeypatch.setattr(bond, 'DEFAULT_OUTPUT_PATH', str(tmp_path/'bond_macro_state.json'))
     (tmp_path/'macro_intelligence_latest.json').write_text(json.dumps({
         'report_date':'2026-10-21','extras':{'rates':{'t2y':4.74,'t10y':5.09}}}))

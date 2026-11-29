@@ -3793,7 +3793,10 @@ def api_learning_feedback():
 # AVS-SD-LAB-004 additive fast path. No server start or artifact publication
 # occurs here; legacy APIs remain unchanged until the UI cutover is accepted.
 from contracts.lab_review_projection import register_review_routes
-register_review_routes(app, lambda: RUNS_DIR)
+from contracts.lab_phantom_coverage import attach_phantom_coverage
+register_review_routes(app, lambda: RUNS_DIR,
+    coverage_overlay=lambda payload: attach_phantom_coverage(payload,
+        RUNS_DIR.parent.parent / 'phantom' / 'phantom_history.db'))
 
 
 if __name__ == "__main__":

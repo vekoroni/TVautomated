@@ -20,6 +20,7 @@ def test_full_refresh_updates_every_live_group_without_redating_old_observations
  class Extractor:
   def __init__(self,**kwargs):self.errors=[]
   def _closes(self,*args):return []
+  def _json(self,*args,**kwargs):raise AssertionError('No JSON provider call expected in this collector fixture')
   def _volatility(self,*args):return [{'symbol':'VIX','last_bar_utc':'2026-10-23T14:45:00Z'}]
   def _premarket(self,*args):return [{'symbol':'QQQ','last_bar_utc':'2026-10-23T14:45:00Z'}]
  class Collector:
@@ -199,12 +200,17 @@ def test_repeated_receipt_keeps_provenance_history_without_advancing_local_seque
  config={'expected_feeds':['news'],'max_packet_bytes':10485760,'timeout_seconds':1,'max_attempts':1,'https_hosts':[],'state_directory':'state','macro_directory':'macro','default_manifest':'in/manifest.json'}
  first=receive_export(fixture,root=tmp_path,config=config,source_chat='news-chat',source_message='source-one')
  before=json.loads((tmp_path/'state/accepted.json').read_text())['news']['revision']
- second=receive_export(fixture,root=tmp_path,config=config,source_chat='news-chat',source_message='source-two')
+ second=receive_export(fixture,root=tmp_path,config=config,source_chat='news-chat',source_message='source-one')
  assert second['delivery']['feeds']['news']['status']=='DUPLICATE'
  assert json.loads((tmp_path/'state/accepted.json').read_text())['news']['revision']==before
  history=list((tmp_path/'state/transport_receipts/history').glob('*.json'))
  assert len(history)==1 and json.loads(history[0].read_text())['source_message']=='source-one'
  assert len(history[0].name)<50
+ # Retransmission is not authority to rebind the same bytes to a different message.
+ import pytest
+ with pytest.raises(ValueError,match='SOURCE_PROVENANCE_CONFLICT'):
+  receive_export(fixture,root=tmp_path,config=config,source_chat='news-chat',source_message='source-two')
+ assert json.loads((tmp_path/'state/accepted.json').read_text())['news']['revision']==before
 
 def test_board_bounded_event_display_keeps_new_intelligence_instead_of_oldest_ledger_rows():
  from types import SimpleNamespace

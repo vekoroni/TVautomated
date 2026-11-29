@@ -1,0 +1,16 @@
+{
+  "_WARNING": "DO NOT feed to inject_macro_into_packages.py \u2014 vocabulary incompatible with macro_contract_v1_0",
+  "_USE": "Supplementary GPT context only",
+  "_UNITS": "spread_2y10y in percentage points; hy_oas in percent (3.10 = 310 bp)",
+  "avshunter_regime": "NEUTRAL",
+  "as_of": "2026-11-26",
+  "spread_2y10y": 0.28,
+  "spread_as_of": "2026-11-24",
+  "hy_oas": 3.72,
+  "hy_oas_as_of": "2026-11-24",
+  "usslind_status": "STALE (last observation 2020-02-01; excluded)",
+  "usslind_quarantined": true,
+  "oecd_cli_status": "NORMAL (z=1.68, latest=100.87, as of 2026-10-01)",
+  "oecd_cli_quarantined": false,
+  "xlc_30d": 1.47
+}

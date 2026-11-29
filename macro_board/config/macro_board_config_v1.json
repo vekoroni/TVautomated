@@ -22,29 +22,8 @@
     ],
     "rationale": "20-session change matches the 1-20 session thesis window; z-score against the trailing year makes 'rising/falling' relative to each series' own recorded volatility rather than a textbook level. Band 0.5 sd keeps roughly the middle third as 'stable'."
   },
-  "fred_publication_lag_days": {
-    "DGS10": 1,
-    "DGS2": 1,
-    "SPREAD_2Y10Y": 1,
-    "WALCL": 1,
-    "WTREGEN": 1,
-    "RRPONTSYD": 1,
-    "VIXCLS": 1,
-    "rationale": "FRED dates a value by observation date; it is published the next business day (H.4.1 weekly: Wednesday observation, Thursday release). A one-calendar-day lag minimum stops a session from seeing its own same-day print. Series released on a weekly calendar are in fred_release_calendar instead (one owner per series)."
-  },
-  "fred_release_calendar": {
-    "DEXUSEU": {
-      "release": "WEEKLY_AFTER_OBSERVATION_WEEK",
-      "release_weekday": 0,
-      "holiday_shift": "NEXT_DAY_IF_US_FEDERAL_HOLIDAY",
-      "max_age": "weekly"
-    },
-    "rationale": "Amended 2026-10-07 (point-in-time defect). Fed H.10 publishes the week's daily noon rates once, on the Monday after the observation week (Tuesday after a federal holiday such as Columbus Day, when markets are open). A 1-day lag let a mid-week session use rates published up to 5 sessions later. Local evidence: FRED manifest fetched 2026-10-06 shows DEXUSEU and the other H.10 series (DEXJPUS, DEXCHUS, DEXUSAL) last updated Monday 2026-10-05 15:16 CT with observations to Friday 2026-10-02. The Monday rule itself is Fed practice, not checked against a release calendar offline; ACK to confirm. Same-day convention as H.4.1: a value released on day R is used from session R (the board is read after the close; entries start next open). Max age is the weekly limit because the newest public value is up to 10 days old (Columbus Day Monday)."
-  },
-  "fred_max_age_days": {
-    "daily": 6,
-    "weekly": 12
-  },
+  "breadth_counts": {"high_low_sessions": 252, "min_history_sessions": 200, "rationale": "S3.3 (27 Nov 2026): advance/decline and new 252-session highs/lows from the board breadth panel (price-store universe); one breadth owner. A ticker needs 200 valid closes in the window to count for a new high or low."},
+  "fred_publication_owner": "config/fred_publication_v1.json#point_in_time (merged macro design S2.1, ACK D-7 27 Nov 2026): FRED publication lag, weekly release calendars and max age moved there; one owner.",
   "evidence": {
     "analog_match_levels": [
       1.0,
@@ -103,6 +82,8 @@
     "event_payload_glob": "dropbox/macro/avshunter_us_economic_event_payload_*.json",
     "bond_state": "dropbox/macro/bond_macro_state.json",
     "vix_engine": "dropbox/market_data/avshunter_vix_engine_v3.csv",
+    "vix_term_snapshot": "dropbox/market_data/vix_term_dxy_snapshot.csv",
+    "futures_snapshot": "dropbox/market_data/tastytrade_futures_latest.json",
     "gex_proxy": "dropbox/market_data/avshunter_gex_proxy.csv",
     "liquidity_monitor": "dropbox/market_data/avshunter_liquidity_monitor.csv",
     "macro_filter_summary": "dropbox/market_data/avshunter_macro_filter_summary.csv",

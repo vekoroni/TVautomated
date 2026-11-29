@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import sys
 import tempfile
+import shutil
 from pathlib import Path
 
 
@@ -22,9 +23,12 @@ def test_macro_enrichment_stamps_discovery_and_options_advisory_score() -> None:
             writer.writeheader()
             writer.writerow({"ticker": "INTC", "tier": "1", "phase": "MARKUP", "precor_intent": "CALL"})
 
+        macro_path=Path(tmp)/'macro_intelligence_latest.json'
+        shutil.copyfile(ROOT/'tests/fixtures/macro_delivery_20261022/macro.json',macro_path)
+
         result = enrich_discovery_csv(
             discovery_csv,
-            ROOT / "dropbox" / "macro" / "macro_intelligence_latest.json",
+            macro_path,
             ROOT / "tests" / "fixtures" / "macro_enrichment_delta_sample.json",
         )
 

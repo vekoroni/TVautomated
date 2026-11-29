@@ -1,0 +1,688 @@
+{
+  "contract": "avshunter_overnight_v1",
+  "version": "5.4.3",
+  "authority": "DISPLAY_ONLY",
+  "as_of_utc": "2026-11-26T11:33:23.117857Z",
+  "run_session": "OffSession",
+  "us_reference_session": "2026-11-25",
+  "us_reference_close_utc": "2026-11-25T21:00:00Z",
+  "us_reference_source": "runner",
+  "stale_after_minutes": 60,
+  "groups": {
+    "us_futures": [
+      {
+        "symbol": "ES=F",
+        "name": "S&P 500 e-mini",
+        "source": "YFINANCE",
+        "state": "STALE",
+        "last": 7247.75,
+        "last_bar_utc": "2026-11-26T04:55:00Z",
+        "age_minutes": 398,
+        "stale": true,
+        "reference": 7196.75,
+        "reference_label": "last 5-minute bar before the US close",
+        "reference_bar_utc": "2026-11-25T20:55:00Z",
+        "change_pct": 0.708653,
+        "session_schedule": "CME_STANDARD_WEEK_HOLIDAYS_UNVERIFIED",
+        "next_refresh_utc": null
+      },
+      {
+        "symbol": "NQ=F",
+        "name": "Nasdaq 100 e-mini",
+        "source": "YFINANCE",
+        "state": "STALE",
+        "last": 26389.75,
+        "last_bar_utc": "2026-11-26T04:55:00Z",
+        "age_minutes": 398,
+        "stale": true,
+        "reference": 26105.5,
+        "reference_label": "last 5-minute bar before the US close",
+        "reference_bar_utc": "2026-11-25T20:55:00Z",
+        "change_pct": 1.088851,
+        "session_schedule": "CME_STANDARD_WEEK_HOLIDAYS_UNVERIFIED",
+        "next_refresh_utc": null
+      },
+      {
+        "symbol": "YM=F",
+        "name": "Dow e-mini",
+        "source": "YFINANCE",
+        "state": "STALE",
+        "last": 50415.0,
+        "last_bar_utc": "2026-11-26T04:55:00Z",
+        "age_minutes": 398,
+        "stale": true,
+        "reference": 50227.0,
+        "reference_label": "last 5-minute bar before the US close",
+        "reference_bar_utc": "2026-11-25T20:55:00Z",
+        "change_pct": 0.374301,
+        "session_schedule": "CME_STANDARD_WEEK_HOLIDAYS_UNVERIFIED",
+        "next_refresh_utc": null
+      },
+      {
+        "symbol": "RTY=F",
+        "name": "Russell 2000 e-mini",
+        "source": "YFINANCE",
+        "state": "STALE",
+        "last": 2721.699951171875,
+        "last_bar_utc": "2026-11-26T04:55:00Z",
+        "age_minutes": 398,
+        "stale": true,
+        "reference": 2705.800048828125,
+        "reference_label": "last 5-minute bar before the US close",
+        "reference_bar_utc": "2026-11-25T20:55:00Z",
+        "change_pct": 0.587623,
+        "session_schedule": "CME_STANDARD_WEEK_HOLIDAYS_UNVERIFIED",
+        "next_refresh_utc": null
+      }
+    ],
+    "rates_commodities": [
+      {
+        "symbol": "ZN=F",
+        "name": "10Y T-note future",
+        "source": "YFINANCE",
+        "state": "STALE",
+        "last": 106.828125,
+        "last_bar_utc": "2026-11-26T04:55:00Z",
+        "age_minutes": 398,
+        "stale": true,
+        "reference": 106.9375,
+        "reference_label": "last 5-minute bar before the US close",
+        "reference_bar_utc": "2026-11-25T20:55:00Z",
+        "change_pct": -0.102279,
+        "session_schedule": "CME_STANDARD_WEEK_HOLIDAYS_UNVERIFIED",
+        "next_refresh_utc": null
+      },
+      {
+        "symbol": "CL=F",
+        "name": "WTI crude future",
+        "source": "YFINANCE",
+        "state": "STALE",
+        "last": 84.41999816894531,
+        "last_bar_utc": "2026-11-26T04:55:00Z",
+        "age_minutes": 398,
+        "stale": true,
+        "reference": 84.12999725341797,
+        "reference_label": "last 5-minute bar before the US close",
+        "reference_bar_utc": "2026-11-25T20:55:00Z",
+        "change_pct": 0.344706,
+        "session_schedule": "CME_STANDARD_WEEK_HOLIDAYS_UNVERIFIED",
+        "next_refresh_utc": null
+      },
+      {
+        "symbol": "GC=F",
+        "name": "Gold future",
+        "source": "YFINANCE",
+        "state": "STALE",
+        "last": 3620.39990234375,
+        "last_bar_utc": "2026-11-26T04:55:00Z",
+        "age_minutes": 398,
+        "stale": true,
+        "reference": 3601.699951171875,
+        "reference_label": "last 5-minute bar before the US close",
+        "reference_bar_utc": "2026-11-25T20:55:00Z",
+        "change_pct": 0.519198,
+        "session_schedule": "CME_STANDARD_WEEK_HOLIDAYS_UNVERIFIED",
+        "next_refresh_utc": null
+      }
+    ],
+    "fx": [
+      {
+        "symbol": "EURUSD=X",
+        "name": "EUR/USD",
+        "source": "YFINANCE",
+        "state": "OK",
+        "last": 1.0972130298614502,
+        "last_bar_utc": "2026-11-26T11:30:00Z",
+        "age_minutes": 3,
+        "stale": false,
+        "reference": 1.0979359149932861,
+        "reference_label": "last 5-minute bar before the US close",
+        "reference_bar_utc": "2026-11-25T20:55:00Z",
+        "change_pct": -0.06584
+      },
+      {
+        "symbol": "USDJPY=X",
+        "name": "USD/JPY",
+        "source": "YFINANCE",
+        "state": "OK",
+        "last": 159.30599975585938,
+        "last_bar_utc": "2026-11-26T11:30:00Z",
+        "age_minutes": 3,
+        "stale": false,
+        "reference": 159.2220001220703,
+        "reference_label": "last 5-minute bar before the US close",
+        "reference_bar_utc": "2026-11-25T20:55:00Z",
+        "change_pct": 0.052756
+      },
+      {
+        "symbol": "GBPUSD=X",
+        "name": "GBP/USD",
+        "source": "YFINANCE",
+        "state": "OK",
+        "last": 1.3097577095031738,
+        "last_bar_utc": "2026-11-26T11:30:00Z",
+        "age_minutes": 3,
+        "stale": false,
+        "reference": 1.3119571208953857,
+        "reference_label": "last 5-minute bar before the US close",
+        "reference_bar_utc": "2026-11-25T20:55:00Z",
+        "change_pct": -0.167644
+      },
+      {
+        "symbol": "AUDUSD=X",
+        "name": "AUD/USD",
+        "source": "YFINANCE",
+        "state": "OK",
+        "last": 0.6630420088768005,
+        "last_bar_utc": "2026-11-26T11:30:00Z",
+        "age_minutes": 3,
+        "stale": false,
+        "reference": 0.6630420088768005,
+        "reference_label": "last 5-minute bar before the US close",
+        "reference_bar_utc": "2026-11-25T20:55:00Z",
+        "change_pct": 0.0
+      },
+      {
+        "symbol": "CNH=X",
+        "name": "USD/CNH",
+        "source": "YFINANCE",
+        "state": "OK",
+        "last": 6.661610126495361,
+        "last_bar_utc": "2026-11-26T11:30:00Z",
+        "age_minutes": 3,
+        "stale": false,
+        "reference": 6.666880130767822,
+        "reference_label": "last 5-minute bar before the US close",
+        "reference_bar_utc": "2026-11-25T20:55:00Z",
+        "change_pct": -0.079048
+      },
+      {
+        "symbol": "DX-Y.NYB",
+        "name": "US Dollar Index (ICE)",
+        "source": "YFINANCE",
+        "state": "STALE",
+        "last": 103.80999755859375,
+        "last_bar_utc": "2026-11-26T04:55:00Z",
+        "age_minutes": 398,
+        "stale": true,
+        "reference": 103.6989974975586,
+        "reference_label": "last 5-minute bar before the US close",
+        "reference_bar_utc": "2026-11-25T20:55:00Z",
+        "change_pct": 0.107041
+      }
+    ],
+    "volatility": [
+      {
+        "symbol": "VIX",
+        "name": "VIX (overnight, yfinance)",
+        "source": "YFINANCE",
+        "state": "OK",
+        "last": 27.149999618530273,
+        "last_bar_utc": "2026-11-26T11:15:00Z",
+        "age_minutes": 18,
+        "stale": false,
+        "reference": 28.290000915527344,
+        "reference_label": "VIX close 2026-11-25",
+        "reference_bar_utc": null,
+        "change_pct": -4.029697
+      }
+    ],
+    "us_premarket": [
+      {
+        "symbol": "SPY",
+        "name": "S&P 500 ETF",
+        "source": "MARKETDATA",
+        "state": "STALE",
+        "last": 720.43,
+        "last_bar_utc": "2026-11-26T00:55:00Z",
+        "age_minutes": 638,
+        "stale": true,
+        "reference": 716.75,
+        "reference_label": "last 5-minute bar before the US close",
+        "reference_bar_utc": "2026-11-25T20:55:00Z",
+        "change_pct": 0.513429,
+        "volume_since_close": 3654865.0
+      },
+      {
+        "symbol": "QQQ",
+        "name": "Nasdaq 100 ETF",
+        "source": "MARKETDATA",
+        "state": "STALE",
+        "last": 636.572,
+        "last_bar_utc": "2026-11-26T00:55:00Z",
+        "age_minutes": 638,
+        "stale": true,
+        "reference": 633.95,
+        "reference_label": "last 5-minute bar before the US close",
+        "reference_bar_utc": "2026-11-25T20:55:00Z",
+        "change_pct": 0.413597,
+        "volume_since_close": 3616184.0
+      },
+      {
+        "symbol": "IWM",
+        "name": "Russell 2000 ETF",
+        "source": "MARKETDATA",
+        "state": "STALE",
+        "last": 270.3094,
+        "last_bar_utc": "2026-11-26T00:55:00Z",
+        "age_minutes": 638,
+        "stale": true,
+        "reference": 268.83,
+        "reference_label": "last 5-minute bar before the US close",
+        "reference_bar_utc": "2026-11-25T20:55:00Z",
+        "change_pct": 0.550311,
+        "volume_since_close": 740057.0
+      },
+      {
+        "symbol": "DIA",
+        "name": "Dow ETF",
+        "source": "MARKETDATA",
+        "state": "STALE",
+        "last": 503.8355,
+        "last_bar_utc": "2026-11-26T00:55:00Z",
+        "age_minutes": 638,
+        "stale": true,
+        "reference": 501.34,
+        "reference_label": "last 5-minute bar before the US close",
+        "reference_bar_utc": "2026-11-25T20:55:00Z",
+        "change_pct": 0.497766,
+        "volume_since_close": 17364.0
+      }
+    ],
+    "asia": [
+      {
+        "symbol": "^N225",
+        "name": "Nikkei 225",
+        "source": "YFINANCE",
+        "exchange_tz": "Asia/Tokyo",
+        "state": "CLOSED",
+        "session_date": "2026-11-26",
+        "last": 57499.16015625,
+        "prev_session_date": "2026-11-25",
+        "prev_close": 57011.62109375,
+        "change_pct": 0.855157,
+        "break_days": 1,
+        "after_break": false,
+        "note": "",
+        "last_bar_utc": "2026-11-26T06:30:00Z",
+        "age_minutes": 303,
+        "stale": false
+      },
+      {
+        "symbol": "^HSI",
+        "name": "Hang Seng",
+        "source": "YFINANCE",
+        "exchange_tz": "Asia/Hong_Kong",
+        "state": "CLOSED",
+        "session_date": "2026-11-26",
+        "last": 22226.880859375,
+        "prev_session_date": "2026-11-25",
+        "prev_close": 21966.009765625,
+        "change_pct": 1.187613,
+        "break_days": 1,
+        "after_break": false,
+        "note": "",
+        "last_bar_utc": "2026-11-26T08:05:00Z",
+        "age_minutes": 208,
+        "stale": false
+      },
+      {
+        "symbol": "000001.SS",
+        "name": "Shanghai Composite",
+        "source": "YFINANCE",
+        "exchange_tz": "Asia/Shanghai",
+        "state": "CLOSED",
+        "session_date": "2026-11-26",
+        "last": 3476.881591796875,
+        "prev_session_date": "2026-11-25",
+        "prev_close": 3476.469970703125,
+        "change_pct": 0.01184,
+        "break_days": 1,
+        "after_break": false,
+        "note": "",
+        "last_bar_utc": "2026-11-26T07:00:00Z",
+        "age_minutes": 273,
+        "stale": false
+      },
+      {
+        "symbol": "^KS11",
+        "name": "KOSPI",
+        "source": "YFINANCE",
+        "exchange_tz": "Asia/Seoul",
+        "state": "CLOSED",
+        "session_date": "2026-11-26",
+        "last": 4711.2099609375,
+        "prev_session_date": "2026-11-25",
+        "prev_close": 4697.509765625,
+        "change_pct": 0.291648,
+        "break_days": 1,
+        "after_break": false,
+        "note": "",
+        "last_bar_utc": "2026-11-26T06:00:00Z",
+        "age_minutes": 333,
+        "stale": false
+      }
+    ],
+    "europe": [
+      {
+        "symbol": "^STOXX50E",
+        "name": "Euro Stoxx 50",
+        "source": "YFINANCE",
+        "exchange_tz": "Europe/Berlin",
+        "state": "INTRADAY",
+        "session_date": "2026-11-26",
+        "last": 6009.81982421875,
+        "prev_session_date": "2026-11-25",
+        "prev_close": 5894.4599609375,
+        "change_pct": 1.95709,
+        "break_days": 1,
+        "after_break": false,
+        "note": "",
+        "last_bar_utc": "2026-11-26T11:15:00Z",
+        "age_minutes": 18,
+        "stale": false
+      },
+      {
+        "symbol": "^GDAXI",
+        "name": "DAX",
+        "source": "YFINANCE",
+        "exchange_tz": "Europe/Berlin",
+        "state": "INTRADAY",
+        "session_date": "2026-11-26",
+        "last": 25171.130859375,
+        "prev_session_date": "2026-11-25",
+        "prev_close": 24702.130859375,
+        "change_pct": 1.898622,
+        "break_days": 1,
+        "after_break": false,
+        "note": "",
+        "last_bar_utc": "2026-11-26T11:15:00Z",
+        "age_minutes": 18,
+        "stale": false
+      },
+      {
+        "symbol": "^FTSE",
+        "name": "FTSE 100",
+        "source": "YFINANCE",
+        "exchange_tz": "Europe/London",
+        "state": "INTRADAY",
+        "session_date": "2026-11-26",
+        "last": 10587.9404296875,
+        "prev_session_date": "2026-11-25",
+        "prev_close": 10426.900390625,
+        "change_pct": 1.544467,
+        "break_days": 1,
+        "after_break": false,
+        "note": "",
+        "last_bar_utc": "2026-11-26T11:15:00Z",
+        "age_minutes": 18,
+        "stale": false
+      },
+      {
+        "symbol": "^FCHI",
+        "name": "CAC 40",
+        "source": "YFINANCE",
+        "exchange_tz": "Europe/Paris",
+        "state": "INTRADAY",
+        "session_date": "2026-11-26",
+        "last": 8122.39990234375,
+        "prev_session_date": "2026-11-25",
+        "prev_close": 7980.56982421875,
+        "change_pct": 1.777192,
+        "break_days": 1,
+        "after_break": false,
+        "note": "",
+        "last_bar_utc": "2026-11-26T11:15:00Z",
+        "age_minutes": 18,
+        "stale": false
+      }
+    ]
+  },
+  "summary": {
+    "us_futures": {
+      "measured": 0,
+      "of": 4,
+      "stale": 4,
+      "missing": 0,
+      "up": 0,
+      "down": 0,
+      "median_change_pct": null
+    },
+    "rates_commodities": {
+      "measured": 0,
+      "of": 3,
+      "stale": 3,
+      "missing": 0,
+      "up": 0,
+      "down": 0,
+      "median_change_pct": null
+    },
+    "fx": {
+      "measured": 5,
+      "of": 6,
+      "stale": 1,
+      "missing": 0,
+      "up": 1,
+      "down": 3,
+      "median_change_pct": -0.0658
+    },
+    "volatility": {
+      "measured": 1,
+      "of": 1,
+      "stale": 0,
+      "missing": 0,
+      "up": 0,
+      "down": 1,
+      "median_change_pct": -4.0297
+    },
+    "us_premarket": {
+      "measured": 0,
+      "of": 4,
+      "stale": 4,
+      "missing": 0,
+      "up": 0,
+      "down": 0,
+      "median_change_pct": null
+    },
+    "asia": {
+      "measured": 4,
+      "of": 4,
+      "stale": 0,
+      "missing": 0,
+      "up": 4,
+      "down": 0,
+      "median_change_pct": 0.5734
+    },
+    "europe": {
+      "measured": 4,
+      "of": 4,
+      "stale": 0,
+      "missing": 0,
+      "up": 4,
+      "down": 0,
+      "median_change_pct": 1.8379
+    }
+  },
+  "releases_today": [],
+  "releases_ahead": [
+    {
+      "date": "2026-12-03",
+      "release_id": 95,
+      "name": "Durable goods (M3)",
+      "time_et": "08:30"
+    },
+    {
+      "date": "2026-12-03",
+      "release_id": 180,
+      "name": "Jobless claims",
+      "time_et": "08:30"
+    },
+    {
+      "date": "2026-12-04",
+      "release_id": 50,
+      "name": "Employment Situation (payrolls)",
+      "time_et": "08:30"
+    },
+    {
+      "date": "2026-12-08",
+      "release_id": 51,
+      "name": "Trade balance",
+      "time_et": "08:30"
+    },
+    {
+      "date": "2026-12-10",
+      "release_id": 10,
+      "name": "CPI",
+      "time_et": "08:30"
+    },
+    {
+      "date": "2026-12-10",
+      "release_id": 180,
+      "name": "Jobless claims",
+      "time_et": "08:30"
+    },
+    {
+      "date": "2026-12-15",
+      "release_id": 46,
+      "name": "PPI",
+      "time_et": "08:30"
+    },
+    {
+      "date": "2026-12-16",
+      "release_id": 9,
+      "name": "Retail sales",
+      "time_et": "08:30"
+    },
+    {
+      "date": "2026-12-17",
+      "release_id": 27,
+      "name": "Housing starts",
+      "time_et": "08:30"
+    },
+    {
+      "date": "2026-12-17",
+      "release_id": 180,
+      "name": "Jobless claims",
+      "time_et": "08:30"
+    },
+    {
+      "date": "2026-12-23",
+      "release_id": 27,
+      "name": "Housing starts",
+      "time_et": "08:30"
+    },
+    {
+      "date": "2026-12-23",
+      "release_id": 53,
+      "name": "GDP",
+      "time_et": "08:30"
+    },
+    {
+      "date": "2026-12-23",
+      "release_id": 54,
+      "name": "Personal income and outlays (PCE prices)",
+      "time_et": "08:30"
+    },
+    {
+      "date": "2026-12-23",
+      "release_id": 95,
+      "name": "Durable goods (M3)",
+      "time_et": "08:30"
+    },
+    {
+      "date": "2026-12-24",
+      "release_id": 180,
+      "name": "Jobless claims",
+      "time_et": "08:30"
+    }
+  ],
+  "notes": [
+    "VIX9D, VIX3M and VVIX are not quoted overnight; see vol_complex for their closes.",
+    "Quotes are delayed (yfinance ~10 min, MarketData 15 min); age is shown, never gated."
+  ],
+  "errors": [
+    "https://cdn.cboe.com/api/global/delayed_quotes/quotes/_VIX.json: HTTP 403"
+  ],
+  "market_refresh": {
+    "as_of_utc": "2026-11-26T11:33:23.117857Z",
+    "groups_refetched": [
+      "us_futures",
+      "rates_commodities",
+      "fx",
+      "volatility",
+      "us_premarket",
+      "asia",
+      "europe"
+    ],
+    "observation_time_policy": "SOURCE_TIMESTAMPS_UNCHANGED_BY_TRANSPORT",
+    "errors": [
+      "https://cdn.cboe.com/api/global/delayed_quotes/quotes/_VIX.json: HTTP 403"
+    ],
+    "collection_assessment": {
+      "version": "macro_collection_health_v1",
+      "status": "WARNING",
+      "raw_errors": [
+        "https://cdn.cboe.com/api/global/delayed_quotes/quotes/_VIX.json: HTTP 403"
+      ],
+      "fatal_errors": [],
+      "warnings": [
+        {
+          "code": "CLOSED_MARKET_VIX_REFERENCE",
+          "primary_errors": [
+            "https://cdn.cboe.com/api/global/delayed_quotes/quotes/_VIX.json: HTTP 403"
+          ],
+          "fallback_source": "YFINANCE",
+          "fallback_last_bar_utc": null,
+          "observed_session": "2026-11-25",
+          "not_live": true
+        }
+      ],
+      "vix_fallback": {
+        "status": "CLOSED_MARKET_REFERENCE",
+        "reference": {
+          "value": 28.290000915527344,
+          "observed_session": "2026-11-25",
+          "observation_precision": "SESSION_DATE_ONLY",
+          "source": "YFINANCE",
+          "source_sha256": "41dbead128090f0e90cc3e079edb65408c7d3ad0b0f51bab506c3858b6dc91d1",
+          "status": "VALIDATED_COMPLETED_SESSION_REFERENCE",
+          "not_live": true
+        },
+        "discarded_intraday_fallback": {
+          "status": "INVALID",
+          "reason": "FALLBACK_SESSION_NOT_READY",
+          "session_assessment": {
+            "version": "macro_source_sessions_v1",
+            "state": "STALE_CLOSED_SESSION_REFERENCE",
+            "stale": true,
+            "not_live": true,
+            "mode": "CLOSED_SESSION_REFERENCE",
+            "calendar": "XNYS_SHARED_CALENDAR",
+            "expected_session": "2026-11-25",
+            "session_close_utc": "2026-11-25T21:15:00+00:00"
+          }
+        },
+        "not_live": true
+      }
+    }
+  },
+  "futures_refresh": {
+    "as_of_utc": "2026-11-26T11:33:23.117857Z",
+    "authority": "DISPLAY_ONLY",
+    "errors": [
+      "https://cdn.cboe.com/api/global/delayed_quotes/quotes/_VIX.json: HTTP 403"
+    ],
+    "attempts": 1,
+    "status": "DEGRADED",
+    "parent_file": "overnight_20261126_112848.json",
+    "parent_sha256": "779d364f5d22d4e0dfc5960cafe986fb7ed9c909c13639487028ba10868167cd"
+  },
+  "closed_market": {
+    "version": "macro_closed_market_v1",
+    "run_mode": "OffSession",
+    "vix_source_file": "avshunter_vix_engine_v3.csv",
+    "vix_source_sha256": "41dbead128090f0e90cc3e079edb65408c7d3ad0b0f51bab506c3858b6dc91d1",
+    "vix_source_csv": "Date,Engine_Version,VIX_Proxy,VIX_Direct,VIX9D_Proxy,VIX3M_Proxy,VVIX_Proxy,VVIX_Stress,VIX_Level,VIX_Momentum,VIX_Structure,VIX_Term_Slope,IV_Pct_Rank,IV_Trend,Fear_Phase,Vol_Edge,VIX_Data_Flag,VIX_Source,VIX_Obs_Date,FRED_VIXCLS,FRED_VIXCLS_Date,VIX_Reconcile_Pct,VIX_Reconcile_Status,VIX_Pct_Rank_1y,VVIX_Source,SPY_ATM_IV_9d,SPY_ATM_IV_30d,SPY_ATM_IV_3M,ATM_vs_VIX_Gap_Pct,RealisedVol_20d,RealisedVol_Trend,IV_vs_RealisedVol_Pct,USD_Proxy,USD_Latest,USD_5d_Pct,USD_20d_Pct,USD_60d_Pct,USD_Trend,USD_Strength,EURUSD_5d_Pct,JPYUSD_5d_Pct,USD_VIX_Signal\r\n2026-11-26,v4.1_yfinance_vix_fred_audit,28.290000915527344,28.290000915527344,29.610000610351562,26.290000915527344,115.37999725341797,ELEVATED,ELEVATED,STABLE,BACKWARDATION,-7.07,93.0,RISING,TRANSITION,NEUTRAL,DIRECT,YFINANCE,2026-11-25,26.36,2026-11-24,0.0,MATCH,97.6,YFINANCE_REAL,25.01,22.46,21.52,-20.61,31.64,RISING,93.0,UUP,29.6,-0.1,1.93,5.08,STABLE,STRONG,0.17,-0.5,NEUTRAL/TRANSITIONAL \u2014 No clear USD/VIX regime signal.\r\n",
+    "instructions": "US cash market closed. Use validated completed-session VIX only as a dated reference, not live. Any stale futures/DXY observations remain unavailable for current direction or gap assessment; venue closure is UNVERIFIED. Use fresh FX/regional evidence when available. Never infer a holiday US cash return or executable trade."
+  }
+}

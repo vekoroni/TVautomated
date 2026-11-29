@@ -5,6 +5,96 @@ Pure assessment; no score, rank, gate, capital or execution authority.
 from datetime import datetime, timezone, timedelta
 from typing import Mapping
 
+# These disclosures cannot confer market, capital or execution authority.
+NON_BLOCKING_LIMITATIONS = {
+    'USMI_PARTIAL_EVIDENCE',
+    'VIX_PRIMARY_SOURCE_FAILED_FALLBACK_VALIDATED',
+    'FRED_FUTURE_OBSERVATIONS_DISCARDED',
+    'USMI_RETAINED_EVIDENCE', 'NEWS_RETAINED_EVIDENCE', 'EVENTS_RETAINED_EVIDENCE',
+    'CLOSED_MARKET_VIX_REFERENCE', 'CLOSED_MARKET_INPUT_LIMITATIONS',
+}
+
+
+def health_exit_code(health, *, schema_valid=True):
+    """Fail closed for genuine degradation, including older saved health objects."""
+    if not schema_valid:
+        return 1
+    if health.get('status') == 'DEGRADED' or health.get('blocking_issues'):
+        return 2
+    if health.get('status') not in {'AVAILABLE', 'AVAILABLE_WITH_LIMITATIONS'}:
+        return 2
+    return 0
+
+
+def _research_freshness(extras, now, producer_checks=None):
+    """Use source clocks and the existing board age/session policy, never file mtime."""
+    import json
+    from pathlib import Path
+    from contracts.macro_feed_delivery import source_observation_time
+    from macro_board.sources import freshness
+    policy = json.loads((Path(__file__).resolve().parents[1] /
+                         'macro_board/config/macro_board_config_v1.json').read_text(encoding='utf-8'))['freshness']
+    packets = {'usmi': extras.get('us_money_index'), 'news': extras.get('macro_enrichment_delta'),
+               'events': extras.get('economic_events')}
+    result, issues = {}, []
+    for feed, packet in packets.items():
+        if not packet:
+            continue  # Missing/invalid packets have separate blocking issues below.
+        if not isinstance(packet, Mapping):
+            result[feed] = {'status': 'INVALID_PACKET', 'source_observation_at_utc': None,
+                            'reason': 'research packet must be an object'}
+            issues.append(feed.upper() + '_INVALID_PACKET')
+            continue
+        try:
+            if feed == 'usmi':
+                # The normalized sidecar owns the observation clock, independently
+                # of receipt time or the time the producer repackaged its research.
+                stamp = packet.get('market_data_as_of_utc') or source_observation_time(feed, packet.get('source_payload') or packet)
+            else:
+                stamp = source_observation_time(feed, packet)
+            state = timestamp_health(stamp, now)
+            if state != 'DATED':
+                status, note = state, 'source observation timestamp is unavailable or invalid'
+            else:
+                maximum = policy['us_money_index_max_age_hours'] if feed == 'usmi' else 48 if feed == 'events' else policy['external_file_max_age_hours']
+                status, note = freshness(stamp, now, float(maximum))
+        except (ValueError, TypeError, KeyError) as error:
+            stamp, status, note = None, 'INVALID_TIMESTAMP', str(error)
+        evidence_status = status
+        check = (producer_checks or {}).get(feed) or {}
+        check_state, checked_at = check.get('status', 'UNVERIFIED'), None
+        if check_state == 'VERIFIED':
+            try:
+                from contracts.macro_feed_delivery import _stamp
+                bound = (extras.get('research_source_manifest') or {}).get(feed) or {}
+                if check.get('feed') != feed or check.get('packet_sha256') != bound.get('accepted_raw_sha256'):
+                    raise ValueError('PRODUCER_CHECK_PACKET_MISMATCH')
+                if _stamp(check.get('evidence_cutoff_utc')) != _stamp(stamp):
+                    raise ValueError('PRODUCER_CHECK_EVIDENCE_MISMATCH')
+                checked_at = check['checked_at_utc']
+                if _stamp(checked_at) > now or _stamp(checked_at) < _stamp(stamp):
+                    raise ValueError('PRODUCER_CHECK_CHRONOLOGY')
+                maximum = policy['us_money_index_max_age_hours'] if feed == 'usmi' else 48 if feed == 'events' else policy['external_file_max_age_hours']
+                check_fresh, _ = freshness(checked_at, now, float(maximum))
+                check_state = 'CURRENT' if check_fresh == 'FRESH' else 'STALE'
+                if status == 'STALE' and check_state == 'CURRENT' and check.get('outcome') == 'NO_MATERIAL_CHANGE':
+                    status = 'CURRENT_CHECK_RETAINED_EVIDENCE'
+                    issues.append(feed.upper() + '_RETAINED_EVIDENCE')
+            except (ValueError, TypeError, KeyError):
+                check_state, checked_at = 'INVALID', None
+        result[feed] = {'status': status, 'evidence_status': evidence_status,
+                        'source_observation_at_utc': stamp, 'producer_checked_at_utc': checked_at,
+                        'producer_check_status': check_state,
+                        'producer_check_receipt_sha256': check.get('receipt_sha256'),
+                        'producer_check_source_chat': check.get('source_chat'),
+                        'producer_check_source_message': check.get('source_message'),
+                        'reason': note, 'clock_basis': 'SOURCE_OBSERVATION_AND_VERIFIED_PRODUCER_CHECK'}
+        if check_state == 'INVALID':
+            issues.append(feed.upper() + '_PRODUCER_CHECK_INVALID')
+        if status not in {'FRESH', 'CURRENT_CHECK_RETAINED_EVIDENCE'}:
+            issues.append(feed.upper() + '_' + status)
+    return result, issues
+
 def timestamp_health(value, now=None):
     now = now or datetime.now(timezone.utc)
     try:
@@ -15,7 +105,7 @@ def timestamp_health(value, now=None):
     except (ValueError, TypeError):
         return 'TIMESTAMP_MISSING'
 
-def assess_macro_health(macro, *, report=None, now=None):
+def assess_macro_health(macro, *, report=None, now=None, producer_checks=None):
     now = now or datetime.now(timezone.utc)
     extras = macro.get('extras') or {}
     quality = (report or {}).get('data_quality') or {}
@@ -23,6 +113,9 @@ def assess_macro_health(macro, *, report=None, now=None):
     source_health = {}
     overnight = (extras.get('overnight') or {}).get('document') or {}
     groups = overnight.get('groups') or {}
+    from contracts.macro_closed_market import assess as assess_closed_market
+    closed_market=assess_closed_market(overnight,now)
+    closed_nonblocking=set()
     from contracts.futures_freshness import classify_futures_quote, CONFIG
     for group in ('us_futures', 'rates_commodities', 'fx', 'volatility', 'us_premarket', 'asia', 'europe'):
         rows = groups.get(group) or []
@@ -77,9 +170,11 @@ def assess_macro_health(macro, *, report=None, now=None):
                             'missing':missing, 'last_bar_utc':stamp_value,'not_live':not_live,
                             'source_state':row.get('state'), 'source_stale':row.get('stale'),
                             'session_assessment':session_assessment})
-        expected = {'us_futures':4, 'rates_commodities':3}.get(group, 1)
         symbols={x.get('symbol') for x in rows}
-        required={'us_futures':{'ES=F','NQ=F','YM=F','RTY=F'},'rates_commodities':{'ZN=F','CL=F','GC=F'}}.get(group,set())
+        # S6.2 (28 Nov 2026): required symbol sets come from the one owner, config/futures_symbols_v1.json.
+        from contracts.tastytrade_futures import health_symbols
+        required=health_symbols(group=group) if group in ('us_futures','rates_commodities') else set()
+        expected = len(required) or 1
         incomplete = len(rows)<expected or not required<=symbols or any(x['missing'] for x in details)
         degraded = incomplete or any(x['stale'] for x in details)
         source_health[group] = {'status':'MISSING' if not rows else 'DEGRADED' if degraded else 'AVAILABLE',
@@ -88,6 +183,23 @@ def assess_macro_health(macro, *, report=None, now=None):
         if incomplete: issues.append(prefix+'_MISSING')
         if any(x['stale'] for x in details): issues.append(prefix+'_STALE')
         if any(x['state']=='REOPEN_PENDING' for x in details): issues.append(prefix+'_REOPEN_PENDING')
+        if closed_market['active'] and group in closed_market['limited_groups'] and not incomplete:
+            # Only the named stale observations may be unavailable. Never excuse
+            # an open FX pair, future clock, missing value or invalid timestamp.
+            eligible={x['symbol'] for x in closed_market['observations'] if x['group']==group}
+            bad=[x for x in details if x['stale']]
+            if all(x['symbol'] in eligible and x['state'] not in {'FUTURE_QUOTE','INVALID_TIMESTAMP','TIMESTAMP_MISSING','INVALID_VALUE'} for x in bad):
+                if bad:
+                    source_health[group]['status']='AVAILABLE_WITH_LIMITATIONS'
+                    closed_nonblocking.add(prefix+'_STALE')
+                    issues.append('CLOSED_MARKET_INPUT_LIMITATIONS')
+                source_health[group]['closed_market_limitations']=[x for x in closed_market['observations'] if x['group']==group]
+                for detail in details:
+                    if detail['symbol'] in eligible and (detail['stale'] or group=='volatility'):
+                        detail['not_live']=True
+                        detail['analysis_eligibility']='COMPLETED_SESSION_REFERENCE' if group=='volatility' else 'CURRENT_OBSERVATION_UNAVAILABLE'
+                if group=='volatility':source_health[group]['completed_session_reference']=closed_market['vix_reference']
+    source_health['closed_market']=closed_market
     from contracts.macro_collection_health import assess_collection
     collection = assess_collection(overnight, now)
     source_health['collection'] = collection
@@ -134,8 +246,16 @@ def assess_macro_health(macro, *, report=None, now=None):
         issues.append('FRED_NO_COVERAGE')
     elif quality.get('fred_series_retrieved') is None:
         issues.append('FRED_COVERAGE_UNASSESSED')
-    elif any(str(item).startswith('FRED ') for item in (report or {}).get('collection_errors', [])):
-        issues.append('FRED_PARTIAL_COVERAGE')
+    else:
+        fred_errors = [str(item) for item in (report or {}).get('collection_errors', []) if str(item).startswith('FRED ')]
+        import re
+        # Only the collector's exact safety-discard diagnostic is informational.
+        # Failed requests, unknown diagnostics and genuine gaps remain blocking.
+        discard = re.compile(r'^FRED [A-Z0-9_]+: dropped [1-9][0-9]* future-dated obs \(latest \d{4}-\d{2}-\d{2}\)$')
+        if any(discard.fullmatch(item) for item in fred_errors):
+            issues.append('FRED_FUTURE_OBSERVATIONS_DISCARDED')
+        if any(not discard.fullmatch(item) for item in fred_errors):
+            issues.append('FRED_PARTIAL_COVERAGE')
     source_health['fred']={'series_retrieved':quality.get('fred_series_retrieved'),
         'status':'MISSING' if quality.get('fred_series_retrieved')==0 else 'UNASSESSED' if quality.get('fred_series_retrieved') is None else 'PARTIAL' if 'FRED_PARTIAL_COVERAGE' in issues else 'AVAILABLE',
         'errors':[x for x in (report or {}).get('collection_errors',[]) if str(x).startswith('FRED ')]}
@@ -180,7 +300,7 @@ def assess_macro_health(macro, *, report=None, now=None):
         for gap in gaps: issues.append('FRED_SERIES_'+gap['status'])
     rejection = extras.get('us_money_index_status') or {}
     usmi = extras.get('us_money_index') or {}
-    if rejection.get('status') == 'INVALID_UNAVAILABLE' and not usmi:
+    if rejection.get('status') == 'INVALID_UNAVAILABLE':
         issues.append('USMI_REJECTED')
     if usmi.get('quality_issues'):
         issues.append('USMI_PARTIAL_EVIDENCE')
@@ -190,14 +310,27 @@ def assess_macro_health(macro, *, report=None, now=None):
         issues.append('NEWS_UNAVAILABLE')
     if not extras.get('economic_events'):
         issues.append('EVENTS_UNAVAILABLE')
+    for feed, keys in {'news': ('news_status',), 'events': ('events_status', 'event_status')}.items():
+        if any((extras.get(key) or {}).get('status') == 'INVALID_UNAVAILABLE' for key in keys):
+            issues.append(feed.upper() + '_REJECTED')
+    research, research_issues = _research_freshness(extras, now, producer_checks)
+    source_health['research_freshness'] = research
+    issues.extend(research_issues)
     stamp = timestamp_health(macro.get('as_of_utc'), now)
     if stamp != 'DATED':
         issues.append(stamp)
+    issues = list(dict.fromkeys(issues))
+    limitations=NON_BLOCKING_LIMITATIONS|closed_nonblocking
+    warnings = [issue for issue in issues if issue in limitations]
+    blocking = [issue for issue in issues if issue not in limitations]
     return {'contract_version': 'macro_health_v1', 'authority': 'ADVISORY_ONLY',
-            'status': 'DEGRADED' if issues else 'AVAILABLE',
+            'status': 'DEGRADED' if blocking else 'AVAILABLE_WITH_LIMITATIONS' if warnings else 'AVAILABLE',
+            'blocking_issues': blocking, 'warnings': warnings,
+            'build_readiness': 'BLOCKED' if blocking else 'READY_WITH_LIMITATIONS' if warnings else 'READY',
+            'research_limitations': {'usmi': usmi.get('quality_issues', [])},
             'schema_status': macro.get('_builder_metadata', {}).get('schema_validation', 'NOT_ASSESSED'),
             'fred_series_retrieved': coverage_count,
-            'issues': list(dict.fromkeys(issues)),
+            'issues': issues,
             'source_health': source_health,
             'feeds': {'usmi': 'PARTIAL' if usmi and usmi.get('quality_issues') else 'AVAILABLE' if usmi else 'UNAVAILABLE',
                       'news': 'AVAILABLE' if extras.get('macro_enrichment_delta') else 'UNAVAILABLE',
@@ -218,6 +351,8 @@ def capture_research_context(macro_dir):
             raw=path.read_bytes();packet=json.loads(raw.decode('utf-8-sig'))
             validate_feed(feed,packet)
             result[feed]={'status':'AVAILABLE','packet':packet,'sha256':hashlib.sha256(raw).hexdigest(),'source_path':str(path)}
+            if feed=='events' and packet.get('delivery_source_manifest'):
+                result[feed]['accepted_source_sha256']=packet['delivery_source_manifest']['current_export_sha256']
         except (ValueError,OSError) as error:
             result[feed]={'status':'INVALID_UNAVAILABLE','error':str(error)}
     return result
@@ -238,6 +373,8 @@ def attach_research_context(macro, macro_dir, *, bound=None):
                 'sha256':entry['sha256'],'source_path':entry['source_path'],
                 'as_of_utc':entry['packet'].get('as_of_utc'),
                 'generated_from_report_date':entry['packet'].get('generated_from_report_date')}
+            if entry.get('accepted_source_sha256'):
+                macro['extras']['research_source_manifest'][feed]['accepted_source_sha256']=entry['accepted_source_sha256']
         return macro
     result = macro
     import hashlib
@@ -263,6 +400,8 @@ def attach_research_context(macro, macro_dir, *, bound=None):
             result.setdefault('extras', {})['economic_events'] = packet
             receipts['events'] = {'sha256': hashlib.sha256(raw).hexdigest(), 'source_path': str(events),
                                   'generated_from_report_date': packet.get('generated_from_report_date')}
+            if packet.get('delivery_source_manifest'):
+                receipts['events']['accepted_source_sha256']=packet['delivery_source_manifest']['current_export_sha256']
         except (ValueError, OSError) as error:
             result.setdefault('extras', {})['event_status'] = {'status': 'INVALID_UNAVAILABLE', 'error': str(error)}
     return result

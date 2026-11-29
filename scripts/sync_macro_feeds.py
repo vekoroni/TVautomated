@@ -17,6 +17,7 @@ def main(argv=None):
     parser.add_argument('--root', type=Path, default=ROOT)
     parser.add_argument('--manifest')
     parser.add_argument('--config', type=Path)
+    parser.add_argument('--receive-producer-check',type=Path,help='Receive exact source-authored check receipt with registered producer SHA/message')
     parser.add_argument('--receive-file',type=Path,help='Validate and receive a downloaded or checksum-verified original export')
     parser.add_argument('--receive-preview-lines',type=Path,help='Complete numbered source lines with producer SHA-256 verification')
     parser.add_argument('--expected-bytes',type=int)
@@ -29,6 +30,12 @@ def main(argv=None):
     config = json.loads(config_path.read_text(encoding='utf-8-sig'))
     if config.get('contract_version') != 'macro_delivery_config_v1':
         raise ValueError('unsupported delivery config')
+    if args.receive_producer_check:
+        if args.receive_file or args.receive_preview_lines:
+            raise ValueError('COMPETING_RECEIVE_INPUTS')
+        from contracts.macro_producer_check import receive_check
+        print(json.dumps(receive_check(args.receive_producer_check, root=args.root, config=config)))
+        return 0
     manifest = args.manifest or str(args.root / config['default_manifest'])
     from contracts.macro_export_receipt import receive_export,receive_queue,assemble_preview_source
     if args.receive_preview_lines:
@@ -50,10 +57,20 @@ def main(argv=None):
             source_message=args.source_message,expected_sha256=args.expected_sha256,transport=args.transport)
         receipt=record['delivery']
     else:
+        from contracts.macro_manual_pickup import pickup
+        manual = pickup(args.root, config)
+        if manual['status'] == 'BLOCKED_MANUAL_DELIVERY':
+            print(json.dumps(manual))
+            return 1  # Fail before paid synthesis; never silently retain stale research.
         queued=receive_queue(args.root,config)
         failed=[record['delivery'] for record in queued if record['delivery'].get('status')=='FAILED' or any(feed.get('status')=='REJECTED' for feed in record['delivery'].get('feeds',{}).values())]
         receipt=failed[-1] if failed else queued[-1]['delivery'] if queued else deliver(manifest, root=args.root, config=config)
 
+    from contracts.macro_intake_integrity import verify_all
+    verify_all(args.root, config)  # Never claim COMPLETE over unregistered/different published bytes.
+    from contracts.macro_producer_check import receive_check, load_checks
+    for check_path in sorted((args.root / config['macro_directory']).glob('*.producer-check.json')):
+        receive_check(check_path, root=args.root, config=config)
     feeds = {}
     for feed, name in FILES.items():
         path = args.root / config['macro_directory'] / name
@@ -67,6 +84,7 @@ def main(argv=None):
                 {'contract_version': 'macro_advisory_overlay_v1', 'authority': 'ADVISORY_ONLY',
                  'execution_permission': 'NONE_INTELLIGENCE_ONLY',
                  'as_of_utc': receipt['checked_at_utc'], 'observation_time_policy': 'PER_FEED_NOT_REFRESHED_BY_DELIVERY',
+                 'producer_checks': load_checks(args.root, config),
                  'delivery': receipt, 'feeds': feeds})
     print(json.dumps({'status': receipt['status'], 'material_change': receipt['material_change'], 'feeds': receipt['feeds']}))
     return 0 if receipt['status'] == 'COMPLETE' else 2

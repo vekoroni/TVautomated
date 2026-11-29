@@ -9,5 +9,5 @@ const data={fields:{direction:'CALL',risk_reversal:0,iv_direction_pct:null,iv_me
 const before=JSON.stringify(data),html=context.volCosts(data);
 assert.match(html,/Display only/);assert.match(html,/EQUAL_WING_IV/);assert.match(html,/IV_DIRECTION_UNAVAILABLE/);assert.match(html,/SHORT_HISTORY/);
 assert.equal(JSON.stringify(data),before);
-assert.match(source,/querySelector\('\.card-grid > div:nth-child\(2\)'\)\?\.insertAdjacentHTML\('beforeend',volCosts\(data\)\)/);
+assert.match(source,/\$\{savedLadder\(data\)\}\$\{volCosts\(data\)\}\$\{laneBPlans\(data\)\}/);
 console.log('PASS: additive volatility disclosure, explicit missing evidence, zero preserved, no mutation');

@@ -1,8 +1,9 @@
-"""Session-aware freshness for the saved VIX/extended-hours ETF feeds only.
+"""Session-aware freshness for saved VIX, ETF and known European cash feeds.
 
 No collection, redating or live-price inference. Hours describe these feeds,
 not every possible overnight trading venue. Calendar uses the shared XNYS
-holiday/early-close calendar; unscheduled exchange exceptions are not inferred.
+holiday/early-close calendar for US feeds. European feed hours use an explicit
+weekday schedule; unknown holidays and exceptional closures are not inferred.
 References: https://www.cboe.com/tradable_products/vix/faqs
 https://www.nyse.com/trade/hours-calendars
 """
@@ -14,12 +15,25 @@ from canonical_data.session_clock import (
 
 VERSION = 'macro_source_sessions_v1'
 
+# Same cash-feed hours as OvernightExtractor. This is a narrow weekday policy,
+# not an inferred European exchange-holiday calendar.
+EUROPE_CASH_FEEDS = {
+    '^STOXX50E': ('Europe/Berlin', time(9), time(17, 30)),
+    '^GDAXI': ('Europe/Berlin', time(9), time(17, 30)),
+    '^FTSE': ('Europe/London', time(8), time(16, 30)),
+    '^FCHI': ('Europe/Paris', time(9), time(17, 30)),
+}
+
 
 def classify_source_session(group, row, now, stale_after_minutes=60):
     """Return None for feeds outside this narrow policy; fail closed otherwise."""
+    if group == 'europe' and row.get('symbol') in EUROPE_CASH_FEEDS and row.get('state') == 'CLOSED':
+        return _europe_closed_reference(row, now, stale_after_minutes)
     vix = group == 'volatility' and row.get('symbol') in {'VIX', '^VIX'}
     etf = group == 'us_premarket' and row.get('symbol') in {'SPY', 'QQQ', 'IWM', 'DIA'}
-    futures = group in {'us_futures', 'rates_commodities'} and row.get('symbol') in {'ES=F', 'NQ=F', 'YM=F', 'RTY=F', 'ZN=F', 'CL=F', 'GC=F'}
+    # S6.2 (28 Nov 2026): the futures symbol set comes from config/futures_symbols_v1.json.
+    from contracts.tastytrade_futures import provider_futures_symbols
+    futures = group in {'us_futures', 'rates_commodities'} and row.get('symbol') in provider_futures_symbols('yfinance')
     if futures:
         return _post_close_break_reference(row, now, stale_after_minutes)
     if not (vix or etf):
@@ -74,6 +88,49 @@ def classify_source_session(group, row, now, stale_after_minutes=60):
     return {**result, 'state': 'MARKET_CLOSED_LAST_SESSION' if valid else 'STALE_CLOSED_SESSION_REFERENCE',
             'stale': not valid, 'not_live': True, 'mode': 'CLOSED_SESSION_REFERENCE',
             'expected_session': expected.isoformat(), 'session_close_utc': expected_close.isoformat()}
+
+
+def _europe_closed_reference(row, now, stale_after_minutes):
+    """A midnight date rollover does not create a completed cash session.
+
+    Only the configured feed, timezone, positive value and a timestamp near
+    the expected weekday close qualify. After opening, yesterday's CLOSED row
+    cannot substitute for a current-session quote. Unknown holidays stay
+    unverified; no source dates, prices or stored provider states are changed.
+    """
+    from zoneinfo import ZoneInfo
+    zone_name, opening_time, closing_time = EUROPE_CASH_FEEDS[row['symbol']]
+    result = dict(version=VERSION, state='INVALID_CLOSED_SESSION_REFERENCE', stale=True,
+                  not_live=True, mode='CLOSED_SESSION_REFERENCE',
+                  calendar='REGIONAL_WEEKDAY_SCHEDULE_HOLIDAYS_UNVERIFIED')
+    try:
+        stamp = datetime.fromisoformat(str(row.get('last_bar_utc')).replace('Z', '+00:00'))
+        if now.tzinfo is None or stamp.tzinfo is None or row.get('exchange_tz') != zone_name:
+            return result
+        if stamp > now:
+            return {**result, 'state': 'FUTURE_QUOTE'}
+        value = row.get('last')
+        if isinstance(value, bool) or not math.isfinite(float(value)) or float(value) <= 0:
+            return {**result, 'state': 'INVALID_VALUE'}
+        zone = ZoneInfo(zone_name)
+        local = now.astimezone(zone)
+        today = local.date()
+        opened = datetime.combine(today, opening_time, zone)
+        closed = datetime.combine(today, closing_time, zone)
+        if today.weekday() < 5 and opened <= local < closed:
+            return {**result, 'state': 'AWAITING_CURRENT_SESSION_OBSERVATION',
+                    'not_live': False, 'mode': 'LIVE_SESSION', 'expected_session': today.isoformat()}
+        expected = today if today.weekday() < 5 and local >= closed else today-timedelta(days=1)
+        while expected.weekday() >= 5:
+            expected -= timedelta(days=1)
+        expected_close = datetime.combine(expected, closing_time, zone).astimezone(timezone.utc)
+        valid = (row.get('session_date') == expected.isoformat() and
+                 expected_close-timedelta(minutes=stale_after_minutes) <= stamp <= expected_close)
+        return {**result, 'state': 'MARKET_CLOSED_LAST_SESSION' if valid else 'STALE_CLOSED_SESSION_REFERENCE',
+                'stale': not valid, 'expected_session': expected.isoformat(),
+                'session_close_utc': expected_close.isoformat()}
+    except (ValueError, TypeError, OverflowError):
+        return result
 
 
 def _post_close_break_reference(row, now, stale_after_minutes):

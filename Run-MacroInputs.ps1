@@ -32,6 +32,7 @@
 #   .\Run-MacroInputs.ps1 -Sequential               # producers one after another (v1 behaviour)
 #   .\Run-MacroInputs.ps1 -Now                      # manual run: readiness report, then start at once (asks Y/N)
 #   .\Run-MacroInputs.ps1 -Now -Yes                 # same without the question
+#   .\Run-MacroInputs.ps1 -Now -Yes -AllowHolidayOffSession  # explicit manual holiday build; last completed session, never scored PostClose
 #   .\Run-MacroInputs.ps1 -SkipGex / -SkipBonds / -SkipRotationFlag / -SkipCleanup   # leave out a default step
 #   (-WithGex / -WithBonds are still accepted; GEX and bonds run by default since 19 Oct 2026)
 #   .\Run-MacroInputs.ps1 -SkipMacroJson / -SkipBoard
@@ -98,6 +99,7 @@ param(
     [switch]$SkipMacroJson,
     [switch]$SkipBoard,
     [switch]$AllowIntraday,
+    [switch]$AllowHolidayOffSession, # opt-in only on a calendar-confirmed non-session; schedule remains unchanged
     [switch]$Force,              # late run: start now and ignore -LatestStartET (see header)
     [int]$ProducerTimeoutMinutes = 60,
     [string]$NowET = ""          # testing only: pretend it is this US Eastern time, "yyyy-MM-dd HH:mm"
@@ -219,6 +221,10 @@ $startAt  = Get-ETOnDate $etNow $StartAtET
 $latestAt = Get-ETOnDate $etNow $LatestStartET
 $startAtLocal = [TimeZoneInfo]::ConvertTime($startAt, $etZone, [TimeZoneInfo]::Local)
 $isSessionDay = Test-XnysSession $etNow
+if ($AllowHolidayOffSession -and $isSessionDay -ne $false) {
+    Write-Host "[STOPPED] Holiday off-session mode requires a calendar-confirmed XNYS non-session day; trading days or unknown calendar state are not allowed."
+    exit 6
+}
 if ($isSessionDay -eq $true) {
     $hours = Get-XnysSessionHours $etNow
     if ($null -ne $hours) {
@@ -231,8 +237,11 @@ if ($isSessionDay -eq $true) {
 }
 # Weekends (ACK 10 Oct 2026): no US session, so no window, no regular-hours guard and no skip. The run
 # measures from the last completed session and is labelled OffSession (producers print it; the board
-# files an off-session build, never the scored evening record). Weekday XNYS holidays still skip.
-$offSession = ($etNow.DayOfWeek -eq [DayOfWeek]::Saturday -or $etNow.DayOfWeek -eq [DayOfWeek]::Sunday) -and ($isSessionDay -ne $true)
+# files an off-session build, never the scored evening record). Weekday XNYS holidays still skip
+# unless a manual caller explicitly opts in; no scheduled task is given this switch.
+$weekendOffSession = ($etNow.DayOfWeek -eq [DayOfWeek]::Saturday -or $etNow.DayOfWeek -eq [DayOfWeek]::Sunday) -and ($isSessionDay -ne $true)
+$holidayOffSession = $AllowHolidayOffSession -and ($isSessionDay -eq $false) -and -not $weekendOffSession
+$offSession = $weekendOffSession -or $holidayOffSession
 $runLabel = if ($offSession) { "OffSession" } else { $Session }
 if (-not $offSession -and ($Now -or $AllowIntraday) -and $etNow.TimeOfDay -ge $RegularOpen -and $etNow.TimeOfDay -lt $RegularGuard) { $runLabel = "Intraday" }
 if ($Now) { $Force = $true }                   # -Now: a manual run starts at once (see header)
@@ -243,13 +252,19 @@ $lateBy = if ($forced -and $etNow -gt $latestAt) { $etNow - $latestAt } else { [
 $deliveryPolicy = Get-Content -LiteralPath (Join-Path $repoRoot "config/macro_delivery_v1.json") -Raw | ConvertFrom-Json
 $dataOnlyPublication = $deliveryPolicy.publication_mode -eq "DATA_ONLY"
 $setup = @()
-if (-not $SkipGex)   { $setup += New-Step "gex"   "GEX (exact completed reference chains)" (Join-Path $repoRoot "scripts\refresh_completed_gex.py") @() @(0, 2) "exit 2 = unavailable GEX; last source remains flagged" }
 # Bonds run after the producers (see the publish steps): 19 Oct 2026, their Polygon calls seconds before the six
 # producers coincided with HTTP 429s that wiped out market intelligence. Only the board reads the bond state.
 
 $deliveryArgs = @()
 if ($MacroDeliveryManifest) { $deliveryArgs += @("--manifest", $MacroDeliveryManifest) }
 $setup += New-Step "research_delivery" "Macro research JSON delivery" (Join-Path $repoRoot "scripts\sync_macro_feeds.py") $deliveryArgs @(0, 2, 3) "exit 2 = DEGRADED; exit 3 = DEFERRED writer busy, retain accepted files"
+# v3 automations, phase 1 (ACK 28 Nov 2026): side by side, no consumer; a v3 problem is named, never a stopped run.
+$setup += New-Step "research_v3" "v3 automation intake (side by side)" (Join-Path $repoRoot "scripts\intake_macro_v3.py") @() @(0, 3) "exit 3 = DEFERRED v3 intake busy"
+# Research must be accepted/deferred before GEX can fetch any reference chains.
+if (-not $SkipGex)   { $setup += New-Step "gex"   "GEX (exact completed reference chains)" (Join-Path $repoRoot "scripts\refresh_completed_gex.py") @() @(0, 2) "exit 2 = unavailable GEX; last source remains flagged" }
+# S2.3 (merged macro design, 27 Nov 2026): one FRED owner. The FRED monitor fetches and archives every series before the
+# producers run; the producers and the bond state read that archive (contracts/fred_store.py) instead of calling FRED.
+$setup += New-Step "fred_fetch" "FRED monitor v2.6 (fetch)" (Join-Path $colab "avshunter_fred_monitor_v2_6.py") @("--fetch-only")
 
 $producers = @(
     (New-Step "vix"     "VIX engine v4.1"            (Join-Path $colab "avshunter_vix_engine_v4_1.py")),
@@ -262,7 +277,7 @@ $producers = @(
 
 $publish = @()
 if (-not $SkipBonds) { $publish += New-Step "bonds" "Bond macro + calendar" (Join-Path $repoRoot "bond_macro_intelligence.py") @("--verbose") }
-$publish += New-Step "fred" "FRED monitor v2.6 (+ merge)" (Join-Path $colab "avshunter_fred_monitor_v2_6.py")
+$publish += New-Step "fred" "FRED monitor v2.6 (merge; reuses the fetched archive)" (Join-Path $colab "avshunter_fred_monitor_v2_6.py") @("--merge-only")
 $publish += New-Step "futures_refresh" "Market snapshot + reopening refresh" (Join-Path $repoRoot "scripts/refresh_futures_snapshot.py") @("--all-market-data") @(0, 2) "exit 2 = explicitly degraded futures evidence"
 if (-not $SkipMacroJson -and -not $dataOnlyPublication) { $publish += New-Step "market_guard" "Current-run market freshness gate" (Join-Path $repoRoot "scripts/verify_macro_market_refresh.py") @() @(0) "FULL requires a current-run refresh and available source observations; otherwise stop before paid analysis/board" }
 if (-not $SkipMacroJson -and $dataOnlyPublication) { $publish += New-Step "packet" "Macro packet (data-only; no model)" (Join-Path $repoRoot "scripts/publish_macro_data_only.py") }
@@ -294,8 +309,9 @@ if ($PlanOnly) {
     Write-Host "Run-MacroInputs plan (nothing is run):"
     Write-Host ("  session        : {0}{1}" -f $runLabel, $(if ($forced) { "  (FORCED)" } else { "" }))
     Write-Host ("  now            : {0:yyyy-MM-dd HH:mm} ET{1}" -f $etNow, $(if ($NowET) { "  (simulated by -NowET)" } else { "" }))
-    Write-Host ("  trading day    : {0}" -f $(if ($isSessionDay -eq $true) { "yes (XNYS session)" } elseif ($offSession) { "NO - weekend: off-session run (no window, no regular-hours guard)" } elseif ($isSessionDay -eq $false) { "NO - the run would be skipped" } else { "unknown (calendar check unavailable)" }))
-    if ($offSession) { Write-Host "  start window   : none (weekend - starts immediately)" }
+    Write-Host ("  trading day    : {0}" -f $(if ($isSessionDay -eq $true) { "yes (XNYS session)" } elseif ($holidayOffSession) { "NO - explicitly authorised holiday: off-session run" } elseif ($offSession) { "NO - weekend: off-session run (no window, no regular-hours guard)" } elseif ($isSessionDay -eq $false) { "NO - the run would be skipped" } else { "unknown (calendar check unavailable)" }))
+    if ($holidayOffSession) { Write-Host "  start window   : none (explicit holiday off-session - starts immediately)" }
+    elseif ($offSession) { Write-Host "  start window   : none (weekend - starts immediately)" }
     elseif ($Now) { Write-Host "  start window   : NOW (manual run) - readiness report and Y/N first, then starts at once" }
     elseif ($forced) { Write-Host ("  start window   : FORCED - starts now; window was {0:HH:mm} - {1:HH:mm} ET{2}" -f $startAt, $latestAt, $(if ($lateBy -gt [TimeSpan]::Zero) { ", now {0:hh\:mm} late" -f $lateBy } else { "" })) }
     else { Write-Host ("  start window   : {0:HH:mm} - {1:HH:mm} ET   (start = {2:HH:mm} local time)" -f $startAt, $latestAt, $startAtLocal) }
@@ -551,7 +567,7 @@ try {
     }
     Set-Location $repoRoot
     if ($offSession) {
-        Write-Host ("Run-MacroInputs OffSession (weekend): starts now, producers {0}" -f $(if ($Sequential) { "in order" } else { "in parallel" }))
+        Write-Host ("Run-MacroInputs OffSession ({0}): starts now, producers {1}" -f $(if ($holidayOffSession) { "explicitly authorised holiday" } else { "weekend" }), $(if ($Sequential) { "in order" } else { "in parallel" }))
     } elseif ($forced) {
         Write-Host ("[FORCED] Run-MacroInputs {0}: starts now at {1:HH:mm} ET; window was {2:HH:mm}-{3:HH:mm} ET{4}; producers {5}" -f `
                     $Session, $etNow, $startAt, $latestAt,
@@ -623,7 +639,24 @@ try {
     $runStarted = Get-Date
     Write-Host ("[START] {0} run at {1:yyyy-MM-dd HH:mm} ET  (per-step logs: {2})" -f $runLabel, (Get-NowET), $stepLogDir)
 
-    foreach ($s in $setup) { Invoke-StepInline $s }
+    foreach ($s in $setup) {
+        Invoke-StepInline $s
+        if ($s.Key -eq 'research_delivery' -and @($script:results | Where-Object {
+            $_.Step -eq 'Macro research JSON delivery' -and $_.Exit -notin @(0, 2, 3)
+        }).Count -gt 0) {
+            Write-Host '[STOPPED] Research intake failed before GEX/providers. Check data/macro/delivery/manual_pickup_latest.json.'
+            $exitCode = 1
+            break run
+        }
+    }
+    $researchIntakeFailure = @($script:results | Where-Object {
+        $_.Step -eq 'Macro research JSON delivery' -and $_.Exit -notin @(0, 2, 3)
+    })
+    if ($researchIntakeFailure.Count -gt 0) {
+        Write-Host '[STOPPED] Research intake failed. Check data/macro/delivery/manual_pickup_latest.json; no dependent providers, paid analysis or board build started.'
+        $exitCode = 1
+        break run
+    }
     if ($Sequential) {
         foreach ($s in $producers) { Invoke-StepInline $s }
     } else {

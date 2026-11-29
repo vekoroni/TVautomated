@@ -3995,6 +3995,7 @@ def opportunity_book_row(
         "contract_oi": first(sig, "contract_oi", "opt__contract_oi", "openInterest", "open_interest") if quote_owned else "",
         "contract_volume": first(sig, "contract_volume", "opt__contract_volume", "volume") if quote_owned else "",
         "options_score": first(sig, "options_score", "options_research_score", "opt__options_score"),
+        "options_research_score": first(sig, "options_research_score"),
         # Fix 2: the options owner's names only; "ivp" and "iv_alignment" were copied aliases.
         "iv_rank": first(sig, "iv_rank", "opt__iv_rank"),
         "iv_percentile": first(sig, "iv_percentile", "opt__iv_percentile"),
@@ -4303,7 +4304,7 @@ def opportunity_book_row(
     row["field_provenance_json"] = _json_safe(provenance)
     # Normalization is pure: doing the complete row once per output field caused
     # quadratic work (982 complete passes for one captured Morning row).
-    # Metadata restoration only; no selector, rank or execution permission reads it.
+    # Saved disclosure packets retain their values; new packets use the run clock.
     if 'options_research_score' in sig:
         row['options_research_score'] = sig['options_research_score']
     row.update(publication_disclosures({**sig, **row}, as_of=disclosure_as_of))
@@ -4349,6 +4350,7 @@ def build_final_opportunity_book(
         row["lab_rank"] = rank
         row["priority_rank"] = rank
         row["thesis__delivered_at"] = delivered_at
+        # Disclosures were pinned during materialization; do not overwrite saved values here.
     # ETF E1: dated source disclosure only, after canonical ranking. No selector
     # or Lane B decision consumes these fields. Missing reference stays unknown.
     return attach_identities(rows, load_registry(), as_of=manifest.get('decision_clock')

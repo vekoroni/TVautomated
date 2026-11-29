@@ -36,7 +36,7 @@ def _value(v, unit):
         return "MISSING"
     if unit == "bp":
         return f"{v:+.0f} bp"
-    if unit == "%":
+    if unit in ("%", "percent"):
         return f"{v:+.2f}%"
     if unit == "share":
         return f"{v * 100:.1f}%"
@@ -101,8 +101,17 @@ def _market(payload: Mapping, cfg: Mapping, lines: list) -> None:
     br = lead.get("breadth") or {}
     gap = _num(br.get("rsp_minus_spy_20d_pp"))
     lines.append("")
-    lines.append(f"Breadth: {br.get('state') or 'MISSING'} (equal-weight RSP minus SPY over 20 sessions: "
-                 f"{'MISSING' if gap is None else f'{gap:+.1f} pts'}).")
+    # S3.3 (27 Nov 2026): one breadth owner (the board's price-store universe); the RSP-SPY spread is labelled
+    # for what it measures, equal-weight versus cap-weight, with the leadership concentration state.
+    bc = payload.get("breadth_counts") or {}
+    if bc.get("status") == "OK":
+        lines.append(f"Breadth (AVSHUNTER price universe, {bc['counted']} of {bc['universe']} tickers, {bc['as_of']}): "
+                     f"{bc['advancing']} advancing, {bc['declining']} declining, {bc['unchanged']} unchanged; "
+                     f"{bc['new_highs']} new {bc['window_sessions']}-session highs, {bc['new_lows']} new lows.")
+    else:
+        lines.append("Breadth (AVSHUNTER price universe): MISSING.")
+    lines.append(f"Equal-weight versus cap-weight (RSP minus SPY, 20 sessions): {'MISSING' if gap is None else f'{gap:+.1f} pts'}; "
+                 f"concentration {br.get('state') or 'MISSING'}.")
     lw = (lead.get("windows") or {})
     if lw:
         lines.append("Leadership QQQ vs SPY: " + "; ".join(
@@ -110,7 +119,9 @@ def _market(payload: Mapping, cfg: Mapping, lines: list) -> None:
     vix = ((payload.get("intel") or {}).get("vix_engine") or [None])[-1]
     if vix:
         lines.append(f"Volatility: VIX {_num(vix.get('VIX_Direct')) or 0:.2f}, VIX3M {_num(vix.get('VIX3M_Proxy')) or 0:.2f}, "
-                     f"term structure {vix.get('VIX_Structure')} (as of {vix.get('Date')}).")
+                     f"term structure {vix.get('VIX_Structure')} "
+                     # S3.2 (27 Nov 2026): the VIX's own observation date, never the engine's run date.
+                     + (f"(as of {vix['VIX_Obs_Date']})." if vix.get('VIX_Obs_Date') else "(observation date MISSING)."))
     cond = payload.get("conditions") or {}
     labels = {m["key"]: m.get("label", m["key"]) for m in cond.get("meta") or []}
     current, values = cond.get("current") or {}, cond.get("current_values") or {}
@@ -123,6 +134,11 @@ def _market(payload: Mapping, cfg: Mapping, lines: list) -> None:
                      + " (FRED, publication-lagged).")
     lines.append("")
     lines += ["## 3. Levels for the next session", ""]
+    plan = payload.get("session_plan") or {}
+    if not (plan.get("instruments") or {}):
+        # S3.6 (27 Nov 2026): an empty section says why.
+        lines.append("No levels mapped: " + str((plan.get("instruments_status") or {}).get("reason")
+                                                 or "the session plan supplied no levels and no reason") + ".")
     for t, s in ((payload.get("session_plan") or {}).get("instruments") or {}).items():
         if t not in cfg["focus"]:
             continue
@@ -203,5 +219,21 @@ def render(payload: Mapping, cfg: Mapping) -> str:
     _money_index(payload, lines)
     _market(payload, cfg, lines)
     _calendar(payload, cfg, lines)
+    short = payload.get("macro_short_windows") or {}
+    if short:
+        lines += ["## 5. Short-window changes — measured, not continuation forecasts", "",
+                  "Percentiles use trailing saved history. Turning-point flags describe unusualness, not reversal probability.", "",
+                  "| Series | Sessions | Change | Signed percentile | Absolute unusualness | Samples | Status |",
+                  "|---|---|---|---|---|---|---|"]
+        for name, windows in short.items():
+            if not isinstance(windows, Mapping):
+                continue
+            for horizon, row in windows.items():
+                if not isinstance(row, Mapping):
+                    continue
+                lines.append(f"| {name} | {horizon} | {_value(row.get('change'), row.get('unit'))} | "
+                             f"{_ordinal(row.get('signed_percentile'))} | {_ordinal(row.get('unusualness_percentile'))} | "
+                             f"{row.get('evidence_count', 0)} | {row.get('status')}"
+                             + (" / TURNING_POINT" if row.get('turning_point') else "") + " |")
     lines.append("End of measured sheet. Everything above was measured by AVSHUNTER from market data, FRED and Cboe; no LLM wrote it.")
     return "\n".join(lines) + "\n"

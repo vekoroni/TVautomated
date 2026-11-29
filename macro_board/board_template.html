@@ -158,6 +158,7 @@ table.corr th,table.corr td{text-align:center;padding:4px 6px;font-variant-numer
   <div id="price-age-warning" role="status" style="border:2px solid var(--serious);padding:12px;margin:10px 0;font-weight:600"></div><div class="fresh-strip" id="fresh"></div>
   <div id="current-market-status"></div>
   <div id="macro-health-status"></div>
+  <div id="full-narrative-handoff" class="note" role="status" hidden></div>
   <section class="page" id="p-review"></section>
   <section class="page" id="p-story"></section>
   <section class="page" id="p-overview"></section>
@@ -166,7 +167,10 @@ table.corr th,table.corr td{text-align:center;padding:4px 6px;font-variant-numer
   <section class="page" id="p-rotation"></section>
   <section class="page" id="p-desk"></section>
   <section class="page" id="p-scenario"></section>
-  <section class="page" id="p-intel"></section>
+  <section class="page" id="p-intel">
+    <section id="macro-operating-cycle" class="card" aria-label="Canonical macro operating cycle"></section>
+    <div id="macro-intel-detail"></div>
+  </section>
   <section class="page" id="p-score"></section>
   <section class="page" id="p-method"></section>
   <section class="page" id="p-plan"></section>
@@ -176,6 +180,9 @@ table.corr th,table.corr td{text-align:center;padding:4px 6px;font-variant-numer
 <script>
 const BOARD=/*__BOARD_PAYLOAD__*/null;
 </script>
+<script>/*__MACRO_CYCLE_RENDERER__*/</script>
+<script>if(globalThis.MacroCycleView)globalThis.MacroCycleView.render(document.getElementById('macro-operating-cycle'),BOARD.macro_operating_cycle);</script>
+<script>{const r=BOARD.intel?.narrative_handoff,h=document.getElementById('full-narrative-handoff');if(r&&h){h.hidden=false;h.textContent='Narrative/ETF research draft handoff: '+r.status+(r.reason?' — '+r.reason:'')+'. Separate ACK approval required; no ticker or execution authority.';}}</script>
 <script>
 (function(){
 "use strict";
@@ -564,7 +571,7 @@ function renderOverview(){
     const obTxt = ob.oldest ? `observed ${esc(ob.oldest)}${ob.sessions_old ? ` · ${ob.sessions_old} session${ob.sessions_old>1?"s":""} old` : ""}` : "no observation";
     const obTip = (ob.inputs||[]).map(i => `${esc(i.input)}: ${esc(i.observed||"missing")}`).join("<br>");
     return `<div class="card">
-      <div class="sub" style="display:flex;justify-content:space-between;gap:6px"><span>${esc(m.label)}</span><span class="${ob.sessions_old ? "" : "muted"}" data-tip="${esc("<b>Observation dates used</b><br>" + obTip)}" style="${ob.sessions_old>=2?"color:var(--serious)":""}">${obTxt}</span></div>
+      <div class="sub" style="display:flex;justify-content:space-between;gap:6px"><span>${esc(m.key==="dollar"?"Historical USD vs EUR (FRED)":m.label)}</span><span class="${ob.sessions_old ? "" : "muted"}" data-tip="${esc("<b>Observation dates used</b><br>" + obTip)}" style="${ob.sessions_old>=2?"color:var(--serious)":""}">${obTxt}</span></div>
       <div class="state" style="${missing?"color:var(--critical)":""}">${missing ? "× MISSING" : words(st)}</div>
       <div class="num sub">${VALUE_FMT[m.key] ? VALUE_FMT[m.key](v) : fmt(v)}</div>
       ${sparkSvg(C.history_values[m.key], {label: m.label, zero: ["curve_level","curve_move","credit","dollar","oil"].includes(m.key)})}
@@ -579,7 +586,7 @@ function renderOverview(){
   const eps = A.episodes.map(e => `<tr><td>${esc(e.session)}</td>${B.focus.map(t => `<td class="${cls(e.forward[t])}">${pct(e.forward[t],1)}</td>`).join("")}</tr>`).join("");
   const focus = B.focus.map(t => focusCard(t)).join("");
   const p = B.intel.packet || {};
-  $("#p-overview").innerHTML = renderOvernight() + `
+  $("#p-overview").innerHTML = renderOvernight() + (globalThis.DollarEvidenceView?.html(B.macro_operating_cycle?.dollar_evidence)||"") + `
     <h2>Index focus <span class="sub">measured lean per horizon · hover a chip for the evidence</span></h2>
     <div class="grid g-focus">${focus}</div>
     <h2>Macro conditions now <span class="sub">point-in-time, ${B.settings.conditions.change_sessions}-session changes scored against each series' trailing year</span></h2>
@@ -896,9 +903,9 @@ function renderIntel(){
   const u = I.usmi || {};
   const comps = (u.components || []).map(c => { const w = isNum(c.weight) && c.weight ? (c.score||0)/c.weight : 0;
     return `<div class="l" style="font-size:12px">${words(c.name)}</div><div class="track" data-tip="${esc(words(c.status))}"><span class="bar" style="left:0;width:${Math.max(1,100*w)}%;background:var(--seq-3)"></span></div><div class="num" style="text-align:right;font-size:12px">${fmt(c.score,0)}/${fmt(c.weight,0)}</div>`; }).join("");
-  const trig = u.forward_triggers ? Object.entries(u.forward_triggers).map(([k,v]) => `<details><summary>${words(k)} (${Array.isArray(v)?v.length:1})</summary><ul class="list">${(Array.isArray(v)?v:[v]).map(x=>`<li>${esc(typeof x==="string"?x:JSON.stringify(x))}</li>`).join("")}</ul></details>`).join("") : "";
+  const trig = u.forward_triggers ? Object.entries(u.forward_triggers).map(([k,v]) => `<details><summary>${words(k)} (${Array.isArray(v)?v.length:1})</summary>${MacroCycleView.value(v)}</details>`).join("") : "";
   const ev = I.events || {}; const verdict = ev.verdict || {};
-  const short = v => v == null ? "—" : typeof v === "object" ? Object.entries(v).slice(0,4).map(([k,x]) => `${k.replace(/_/g," ")}: ${typeof x==="object"?JSON.stringify(x):x}`).join("; ") : String(v);
+  const short = v => v == null ? "—" : MacroCycleView.text(v);
   const evs = (ev.events || []).map(x => { const noConsensus = x.forecast == null;
     return `<li><b>${esc(x.event_name)}</b> <span class="muted">${esc(x.country_or_institution||"")} · ${esc(x.release_time_utc||"")} · ${words(x.status)}</span>
       <div class="sub">Actual: ${esc(short(x.actual))} · Forecast: ${noConsensus ? "<b>none</b>" : esc(short(x.forecast))} · Previous: ${esc(short(x.previous))}</div>
@@ -913,7 +920,7 @@ function renderIntel(){
   const prints = (I.economic_prints || []).map(r => `<tr><td class="l">${esc(r.name)}</td><td>${fmt(r.value, Math.abs(r.value) > 1000 ? 0 : 2)}</td><td>${pct(r.change_pct,2)}</td><td>${isNum(r.yoy_pct)?pct(r.yoy_pct,2):"—"}</td><td>${esc(r.date)}</td><td>${esc(r.age_days)}d</td></tr>`).join("");
   const flags = (I.threshold_flags || []).map(r => `<tr><td class="l">${esc(r.series)}</td><td class="l">${words(r.flag)}</td><td class="l">${words(r.direction)}</td><td class="l">${words(r.regime)}</td><td>${pct(r.chg_5d_pct,1)}</td><td>${pct(r.chg_30d_pct,1)}</td><td>${r.counts_as_risk ? "yes" : ""}</td></tr>`).join("");
   const gex = (I.gex || []).map(g => `<tr><td class="l"><b>${esc(g.Ticker)}</b></td><td class="l">${words(g.Regime)}</td><td>${fmt(g.Spot,2)}</td><td>${fmt(g.Gamma_Flip,1)}</td><td>${fmt(g.Call_Wall,0)}</td><td>${fmt(g.Put_Wall,0)}</td><td>${fmt(g.Net_GEX_Bn,2)}</td><td class="l">${esc(g.Date)}</td></tr>`).join("");
-  $("#p-intel").innerHTML = renderMoneyIndex() + `<h2>Macro intelligence <span class="sub">advisory sources as published · not measured by this board unless scored on the Scorecards tab</span></h2>
+  $("#macro-intel-detail").innerHTML = renderMoneyIndex() + `<h2>Macro intelligence <span class="sub">advisory sources as published · not measured by this board unless scored on the Scorecards tab</span></h2>
   <div class="grid g-intel">
     ${rotationFlagCard()}
     <div class="card"><h3>LLM macro packet</h3>${kv(p, [["regime_label","Regime"],["regime_probability","Probability",v=>fmt(v,3)+" "+uncal],["macro_conviction","Conviction",v=>fmt(v,2)+" "+uncal],["risk_on_off_switch","Risk switch"],["dir_bias","Direction bias"],["trend_energy","Trend energy"],["vol_mode","Vol mode"],["liquidity_pulse","Liquidity"],["rates_impulse","Rates"],["usd_state","USD"],["credit_state","Credit"],["macro_filter","Macro filter"],["regime_drift_status","Drift"]])}
@@ -921,17 +928,36 @@ function renderIntel(){
       ${p.notes ? `<details style="margin-top:6px"><summary>Packet notes</summary><p class="note">${esc(p.notes)}</p></details>` : ""}
       ${(p.conflict_flags||[]).length ? `<details><summary>Conflict flags (${p.conflict_flags.length})</summary><ul class="list">${p.conflict_flags.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></details>` : ""}
       ${srcLine("macro_packet")}</div>
-    <div class="card"><h3>Producer US Money Index · advisory research</h3><div class="note">Revision ${esc(u.revision)} · source observation ${esc(B.external.us_money_index?.as_of||"UNKNOWN")}. Independent of the local historical model above. Source observations may lag this board build.</div>
+    <div class="card"><h3>Legacy producer US Money Index · retained research</h3><div class="note">${B.macro_operating_cycle?.feed_chain?.research_inputs?.feeds?.v3_news_narrative?.status==="VERIFIED_BOUND_INPUT"?"The bound v3 News Narrative supersedes overlapping USMI/news research. This retained legacy score is not a required v3 assessment. ":""}Revision ${esc(u.revision)} · source observation ${esc(B.external.us_money_index?.as_of||"UNKNOWN")}. Independent of the local historical model above. Source observations may lag this board build.</div>
       ${u.baseline_lineage ? `<div class="note"><b>New baseline — historical continuity incomplete.</b> Revision ${esc(u.revision)} is a delivery sequence, not recovered revision 73. Score and confidence are UNKNOWN / unassessed; task-reported observations are not synchronised or independently verified. Execution remains disabled.</div>` : ""}
       <div class="big">${fmt(u.score,0)}<span class="sub"> / 100 · previous ${fmt(u.previous_score,0)}</span> ${uncal}</div>
       <div class="note">${esc(u.method||"")} Ladder: ${esc(Object.entries(u.ladder||{}).map(([k,v])=>k+" "+v.replace(/_/g," ").toLowerCase()).join(" · "))}. Its record is on the Scorecards tab.</div>
       <div class="sub" style="margin:4px 0 8px;overflow-wrap:anywhere">${words(u.transmission_state || u.state)}</div>
       <div class="bars" style="grid-template-columns:minmax(120px,170px) 1fr 50px">${comps}</div>
-      <details style="margin-top:6px" open><summary>Dated observations inside the packet</summary><table class="mini" style="width:100%"><tbody>${(u.dated||[]).map(r => `<tr><td class="l">${esc(r.metric)}</td><td>${esc(r.value)}</td><td class="l ${r.observed==="not dated in packet"?"muted":""}">${esc(r.observed)}</td></tr>`).join("")}</tbody></table><div class="note">The packet's time (${esc(B.external.us_money_index?.as_of||"")}) is not the date of every value it carries.</div></details>
+      ${u.measured_overlay ? `<details style="margin-top:6px" open><summary>Measured first · our value wins, GPT beside (${esc(u.measured_overlay.status)}${u.measured_overlay.counts ? " · " + esc(Object.entries(u.measured_overlay.counts).filter(([k,v])=>v).map(([k,v])=>k.replace(/_/g," ").toLowerCase()+" "+v).join(" · ")) : ""})</summary>${u.measured_overlay.reason ? `<div class="note">${esc(u.measured_overlay.reason)}</div>` : ""}<table class="mini" style="width:100%"><thead><tr><th class="l">Metric</th><th class="l">Measured (wins)</th><th class="l">GPT value · its time</th><th>Check</th></tr></thead><tbody>${(u.measured_overlay.rows||[]).map(r => `<tr><td class="l">${esc(r.metric)}</td><td class="l">${esc(r.measured)}</td><td class="l muted" title="${esc(r.note||"")}">${esc(r.gpt)}</td><td>${esc(r.verdict.replace(/_/g," ").toLowerCase())}${r.gap!=null && r.verdict==="DISAGREE" ? " (" + esc(r.gap) + ")" : ""}</td></tr>`).join("")}</tbody></table><div class="note">Disagreements are ACK's investigation list. The GPT file is never rewritten.</div></details>` : ""}
+      <details style="margin-top:6px"><summary>Dated observations inside the packet</summary><table class="mini" style="width:100%"><tbody>${(u.dated||[]).map(r => `<tr><td class="l">${esc(r.metric)}</td><td>${esc(r.value)}</td><td class="l ${r.observed==="not dated in packet"?"muted":""}">${esc(r.observed)}</td></tr>`).join("")}</tbody></table><div class="note">The packet's time (${esc(B.external.us_money_index?.as_of||"")}) is not the date of every value it carries.</div></details>
       ${u.dealer_gamma ? `<div class="note">Authoritative dealer inventory: <b>${u.dealer_gamma.authoritative_inventory_available ? "available" : "unavailable"}</b> · ${words(u.dealer_gamma.status)}</div>` : ""}
       ${u.summary ? `<details style="margin-top:6px"><summary>Summary</summary><p class="note">${esc(u.summary)}</p></details>` : ""}
       ${trig}
       ${srcLine("us_money_index")}</div>
+    ${(()=>{const v=B.intel.v3; if(!v) return "";
+      const f=v.feeds||{}, n=f.news_narrative||{}, c=f.event_calendar||{}, ns=n.summary||{}, cs=c.summary||{};
+      const head=(x,label)=>`<div class="note"><b>${label}</b> · ${words(x.status)}${x.file?` · ${esc(x.file)} · ${esc(x.slot||"")} · ${esc(x.age_hours)} h old · lineage ${words(x.lineage)} · ${words(x.provenance)}`:` · ${esc(x.reason||"")}`}</div>`;
+      const ww=w=>!w?"":w.label==="MET_WHEN_WRITTEN"?` <b>· already met when written</b> (${esc(w.measured)} ${esc(w.unit)}, ${esc(w.observation_date)})`:w.label==="NOT_MET_WHEN_WRITTEN"?` · not met when written (${esc(w.measured)} ${esc(w.unit)})`:` · <span class="muted">unassessed when written: ${words(w.reason||w.status)}</span>`;
+      const cond=i=>`${esc(i.series)} ${esc(i.operator)} ${esc(i.level)} ${esc(i.unit)}${ww(i.when_written)}`;
+      return `<div class="card"><h3>v3 GPT inputs · intake and source contents</h3>
+      <div class="note">Research feed comparison: source contents and intake status are shown here. Accepted-feed consumption and analysis lineage are reported in the operating-cycle provenance. This display grants no gate, score, rank or execution authority. ${v.status!=="OK"?`<b>${words(v.status)}</b> ${esc(v.reason||"")}`:""}</div>
+      ${head(n,"News and narrative")}
+      ${ns.developments!=null?`<div class="note">${esc(ns.developments)} developments (${esc(Object.entries(ns.developments_by_change||{}).map(([k,x])=>k.toLowerCase().replace(/_/g," ")+" "+x).join(", "))}) · ${esc(ns.event_guards)} guards · ${esc(ns.candidate_tickers)} candidates · ${esc(ns.unknowns)} unknowns</div>
+      ${ns.met_when_written?`<div class="note"><b>${esc(ns.met_when_written)} invalidation condition(s) already met when written</b> (measured close for ${esc(ns.when_written_session)}). GPT cannot see our values; these scenarios start invalidated.</div>`:""}
+      <details style="margin-top:6px"><summary>Scenarios (ranked, no probabilities) · deadline ${esc(ns.shared_deadline_utc||"—")} · checked against the ${esc(ns.when_written_session||"—")} close</summary><table class="mini" style="width:100%"><tbody>${(ns.scenarios||[]).map(s=>`<tr><td>${esc(s.rank)}</td><td class="l">${words(s.type)}</td><td class="l">${esc(s.description)}</td><td class="l">${(s.invalidation||[]).map(cond).join("; ")}</td></tr>`).join("")}</tbody></table></details>
+      <details style="margin-top:6px"><summary>Developments</summary><table class="mini" style="width:100%"><tbody>${(ns.headlines||[]).map(h=>`<tr><td class="l">${esc(h.headline)}</td><td>${words(h.change)}</td><td>${words(h.status)}</td><td>${esc(h.independent_sources)} src</td></tr>`).join("")}</tbody></table></details>`:""}
+      ${head(c,"Event calendar")}
+      ${cs.releases!=null?`<div class="note">${esc(cs.releases)} releases · ${esc(cs.central_bank_decisions)} central-bank decisions · ${esc(cs.fed_speak)} Fed speeches</div>
+      <details style="margin-top:6px"><summary>Next US releases</summary><table class="mini" style="width:100%"><tbody>${(cs.next_us_releases||[]).map(r=>`<tr><td class="l">${esc(r.name)}</td><td>${esc(r.at_utc)}</td><td>${words(r.importance)}</td><td>${words(r.status)}</td></tr>`).join("")}</tbody></table></details>`:""}
+      <details style="margin-top:6px"><summary>Old feed vs v3</summary><table class="mini" style="width:100%"><thead><tr><th class="l">Old feed</th><th>Status</th><th>As of</th><th class="l">v3</th><th>Status</th><th>Generated</th></tr></thead><tbody>${(v.comparison||[]).map(r=>`<tr><td class="l">${esc(r.old_feed)}</td><td>${words(r.old_status)}</td><td>${esc(r.old_as_of||"—")}</td><td class="l">${words(r.v3_feed)}</td><td>${words(r.v3_status)}</td><td>${esc(r.v3_generated_at_utc||"—")}</td></tr>`).join("")}</tbody></table></details>
+      ${(v.intake?.rejected||[]).length?`<div class="note"><b>Rejected v3 files</b>: ${(v.intake.rejected).map(r=>esc(r.file)+" — "+esc((r.problems||[]).join("; "))).join(" | ")}</div>`:""}
+      </div>`})()}
     <div class="card"><h3>Event risk</h3>
       <div class="state">${words(verdict.verdict)}</div>
       <div class="sub">${esc(ev.classification || "")} · confidence ${esc(verdict.confidence ?? "—")} ${uncal} · ${words(verdict.expected_magnitude)}</div>
@@ -1021,7 +1047,7 @@ function renderMethod(){
       <p class="note">Trend, realised vol and breadth reuse the outcome scorer's definitions (${c12.trend.join("/")}-session means; ${c12.vol_sessions}-session vol percentile, bands ${c12.vol_bands.join("/")}; breadth over ${c12.breadth_sessions} sessions across ${B.price_universe_in_breadth} stored tickers, bands ${c12.breadth_bands.join("/")}). Moving conditions compare the ${C.change_sessions}-session change with its trailing ${C.zscore_window_sessions}-session standard deviation; beyond ±${C.trend_band_z} sd counts as moving. Curve level bands: ${C.curve_level_bands_pct.join(" / ")} pct points.</p>
       <p class="note">Latest FRED observations: ${lastObs}.</p></div>
     <div class="card"><h3>Point in time</h3><ul class="list">
-      <li>FRED values become visible ${esc(JSON.stringify(Object.fromEntries(Object.entries(B.settings.fred_publication_lag_days).filter(([k])=>k!=="rationale"))))} calendar day(s) after their observation date.</li>
+      <li>FRED values become visible after these publication lags: ${esc(MacroCycleView.text(Object.fromEntries(Object.entries(B.settings.fred_publication_lag_days).filter(([k])=>k!=="rationale"))))} calendar day(s) after their observation date.</li>
       <li>Weekly-released series become visible only on their release day: ${esc(Object.keys(B.settings.fred_release_calendar||{}).filter(k=>k!=="rationale").join(", ")||"none")} (Fed H.10, the Monday after the observation week; Tuesday after a federal holiday).</li>
       <li>A series older than its freshness limit becomes MISSING. It is never carried forward or treated as neutral.</li>
       <li>Today's MISSING conditions are left out of the analog match. A past session's MISSING never counts as a match.</li>
@@ -1029,7 +1055,7 @@ function renderMethod(){
     <div class="card"><h3>From evidence to lean</h3><ul class="list">
       <li>Analog sessions: past sessions agreeing with today on at least the chosen match level of observed conditions (${E.analog_match_levels.map(x=>Math.round(x*100)+"%").join(" → ")}, loosened until ≥ ${E.analog_target_effective_n} independent windows).</li>
       <li>Overlapping windows are thinned, so “windows” counts independent observations.</li>
-      <li>The lean is fitted on history before the last ${Math.round(E.holdout_fraction*100)}%: it needs ≥ ${E.min_effective_n} windows, |t| ≥ ${E.lean_t_min} and |mean| ≥ ${esc(JSON.stringify(E.lean_min_abs_mean_pct))}%. Otherwise it shows “No clear lean”.</li>
+      <li>The lean is fitted on history before the last ${Math.round(E.holdout_fraction*100)}%: it needs ≥ ${E.min_effective_n} windows, |t| ≥ ${E.lean_t_min} and these minimum absolute mean moves by horizon: ${esc(MacroCycleView.text(E.lean_min_abs_mean_pct))}%. Otherwise it shows “No clear lean”.</li>
       <li>The held-out quarter then shows whether the direction survived on data it never saw.</li>
       <li>ETFs need ≥ ${E.min_history_sessions} sessions of history for evidence.</li></ul></div>
     <div class="card"><h3>Decision aids (thesis review, 6 Oct)</h3><ul class="list">
@@ -1500,7 +1526,7 @@ function renderScenario(){
       <div class="table-wrap" style="max-height:none"><table class="mini"><thead><tr><th>H</th><th class="l">Verdict</th><th>Triggers / indep.</th><th>Option proxy</th><th>Every session</th><th>Edge</th><th>Wins · avg win / loss</th><th>Move for hypothesis</th><th>In favour / against first</th><th>Best / worst</th><th>Macro like today</th></tr></thead><tbody>${hrows}</tbody></table></div>
       <h3 style="margin-top:10px">Last ${(sel.recent||[]).length} triggers · ${S.settings.detail_horizon}-session outcome</h3>
       <table class="mini"><thead><tr><th class="l">Trigger close</th><th>Move for hypothesis</th><th>First passage</th><th>Option proxy</th></tr></thead><tbody>${rec || "<tr><td colspan='4' class='muted'>No past triggers.</td></tr>"}</tbody></table>
-      <div class="note">Definition: <code>${esc(JSON.stringify(sc?.trigger))}</code>${sc?.conditions ? ` + <code>${esc(JSON.stringify(sc.conditions))}</code>` : ""}. Outcomes run from the next open to the close h sessions after the trigger. "In favour / against first" = one expected move (daily move × √h) reached in the hypothesis's direction before the other way, on closes.</div></div>`; }
+      <div class="note"><details><summary>Scenario trigger definition</summary>${MacroCycleView.value(sc?.trigger)}${sc?.conditions ? `<h4>Additional conditions</h4>${MacroCycleView.value(sc.conditions)}` : ""}</details>Outcomes run from the next open to the close h sessions after the trigger. "In favour / against first" = one expected move (daily move × √h) reached in the hypothesis's direction before the other way, on closes.</div></div>`; }
   const L = S.ledger || [];
   const ledgerRows = L.slice(0, 40).map(x => `<tr><td class="l">${esc(x.trigger_session)}</td><td class="l"><b>${esc(x.ticker)}</b></td><td class="l">${esc(lib[x.scenario]?.name || x.scenario)} <span class="chip ${x.side==="PUT"?"down":"up"}">${esc(x.side)}</span></td>${S.horizons.map(hh => { const o = x.scored?.[String(hh)]; return o ? `<td class="${cls(o.option_multiple)}">${pct(o.side_move_pct,1)} · ${pctx(o.option_multiple,0)}</td>` : `<td class="muted">pending</td>`; }).join("")}</tr>`).join("");
   const op = S.settings.option_proxy;
@@ -1679,10 +1705,17 @@ function renderMacroHealth(){
   const partial=S.build_mode==="DATA_ONLY";
   const F=H.source_health?.fred||{}, gaps=F.guidance_gaps||[];
   const reviewed=(F.series||[]).filter(r=>r.reason || r.provider==="OECD");
-  const issues=(H.issues||[]).map(x=>String(x).replaceAll("_"," ").toLowerCase());
+  const describe=items=>(items||[]).map(x=>String(x).replaceAll("_"," ").toLowerCase());
+  const blocking=describe(H.blocking_issues || (H.status==="DEGRADED" ? H.issues : []));
+  const warnings=describe(H.warnings);
+  const research=H.research_limitations||{};
+  const clocks=H.source_health?.research_freshness||{};
   return `<div class="authority" style="border-color:var(--warn)"><b>${partial ? "DATA-ONLY REFRESH — AI synthesis not regenerated" : "Macro source health: "+esc(H.status||"unassessed")}</b>
     ${partial ? `<div>Latest validated source data and research are attached. AI analysis remains dated ${esc(S.analysis_built_at||"unknown")} and has not been regenerated.</div>` : ""}
-    <div>${esc(issues.join(" · "))}</div>
+    <div><b>Blocking data issues:</b> ${esc(blocking.join(" · ")||"None")}</div>
+    <div><b>Non-blocking limitations:</b> ${esc(warnings.join(" · ")||"None")}</div>
+    ${Object.entries(research).filter(([feed,items])=>items?.length).map(([feed,items])=>`<div><b>${esc(feed.toUpperCase())} research limitations:</b> ${esc(items.join(" · "))}</div>`).join("")}
+    ${Object.entries(clocks).map(([feed,r])=>`<div>${esc(feed.toUpperCase())}: ${esc(r.status)} · evidence cutoff ${esc(r.source_observation_at_utc||"unknown")} (${esc(r.evidence_status||r.status)}) · producer checked ${esc(r.producer_checked_at_utc||"not verified")} (${esc(r.producer_check_status||"UNVERIFIED")}) ${esc(r.reason||"")}</div>`).join("")}
     <div><b>Economic evidence affecting guidance:</b> ${gaps.length ? gaps.map(r=>esc(r.series)+": "+esc(r.guidance_effect)).join("<br>") : "Latest verified public releases accepted; no missed public update or collection failure detected."}</div>
     <div>Release frequency is accepted: a delayed publisher update is not a pipeline failure. Daily observations can be published weekly; monthly and quarterly dates identify reporting periods. Latest released does not mean live. Current FX uses the separately dated market snapshot. Prior AI guidance has not been reassessed by a data-only refresh.</div>
     ${reviewed.length ? `<details><summary>Publication audit: ${reviewed.length} series — dates, replacements and guidance effects</summary><table><thead><tr><th>Series / measure</th><th>Native observation / period end</th><th>Assessment</th><th>Next release / fetched</th><th>Reason and guidance effect</th></tr></thead><tbody>${reviewed.map(r=>`<tr><td>${esc(r.series)}<br>${esc(r.label||"")}</td><td>${esc(r.last_observation||"missing")}<br>${esc(r.observation_period_end||"")}</td><td>${esc(r.assessed_status)}<br>${esc(r.release_status||"")}<br>${esc(r.gap_disposition||"")}</td><td>${esc(r.next_release_date||"not supplied")}<br>${esc(r.fetched_utc||"unknown")}</td><td>${esc(r.reason||"")}<br>${esc(r.guidance_effect||"")}${r.replacement ? `<br>Replacement: ${esc(r.replacement)} (${esc(r.equivalence||"")})` : ""}</td></tr>`).join("")}</tbody></table></details>` : ""}

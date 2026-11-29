@@ -5,7 +5,7 @@
 Reads AVSHUNTER stores read-only and writes only under macro_board/output:
   etf_macro_board.html          latest board (self-contained, open in any browser)
   snapshots/board_<session>.json  the evening build's leans: the scored record
-  snapshots/board_<session>_<kind>.json  morning / intraday / off-session builds, kept, never scored
+  snapshots/board_<session>_<kind>.json  morning / intraday / off-session / data-refresh builds, kept, never scored
 
 Build kind (ACK 8 Oct 2026): Run-MacroInputs.ps1 sets AVSH_RUN_SESSION (PreOpen -> MORNING,
 PostClose -> EVENING); a manual build is labelled from the XNYS calendar and the clock. A
@@ -78,6 +78,10 @@ def build_kind(now: datetime, run_session: str | None) -> tuple[str, str]:
     otherwise the XNYS calendar decides (before the open, during regular hours, after the close,
     half days included)."""
     session = (run_session or "").strip().lower()
+    if session == "datarefresh":
+        # S8 (28 Nov 2026): the data-only background refresh has its own kind, so it never writes the
+        # scored evening record (board_<session>.json) or the morning/evening records.
+        return "DATA_REFRESH", "runner"
     if session == "preopen":
         return "MORNING", "runner"
     if session == "postclose":
@@ -105,7 +109,7 @@ def build_overnight(external: dict) -> dict:
         return {"status": "UNREADABLE" if read is not None and read.status == "UNREADABLE" else "MISSING"}
     doc = read.data
     keys = ("run_session", "us_reference_session", "us_reference_close_utc", "us_reference_source",
-            "stale_after_minutes", "groups", "summary", "releases_today", "releases_ahead", "notes", "errors")
+            "stale_after_minutes", "groups", "summary", "releases_today", "releases_ahead", "notes", "errors", "market_refresh")
     return {"status": read.status, "as_of": read.as_of,
             "age_hours": None if read.age_hours is None else round(read.age_hours, 1),
             **{k: doc.get(k) for k in keys}}
@@ -237,6 +241,7 @@ def build(config_path: Path = DEFAULT_CONFIG, as_of: str | None = None, output_d
                                    grouped={d: b for d, b in grouped.items() if b})
     fred = src.load_fred(src.resolve(sources_cfg["fred_master"]))
     c12 = src.load_c12_settings(src.resolve(sources_cfg["c12_registry_dir"]), sessions[-1])
+    breadth_counts = cond.breadth_counts(panel, sessions, config["breadth_counts"])
     states, values = cond.build_condition_frame(sessions=sessions, closes=closes, breadth_panel=panel,
                                                 fred=fred, c12=c12, config=config)
     current = {key: str(states[key].iloc[-1]) for key in states.columns}
@@ -384,13 +389,29 @@ def build(config_path: Path = DEFAULT_CONFIG, as_of: str | None = None, output_d
                      "session_plan": config["session_plan"], "money_index": config["money_index"],
                      "measured_sheet": {k: v for k, v in config["measured_sheet"].items() if k != "rationale"},
                      "scheduled_events": {k: v for k, v in config["scheduled_events"].items() if k != "rationale"},
-                     "fred_publication_lag_days": config["fred_publication_lag_days"],
-                     "fred_release_calendar": config["fred_release_calendar"],
+                     # S2.1: displayed from the single owner, config/fred_publication_v1.json point_in_time.
+                     "fred_publication_lag_days": dict(_fred_owner_point_in_time()["publication_lag_days"]),
+                     "fred_release_calendar": dict(_fred_owner_point_in_time()["release_calendars"]),
                      "c12": {"trend": [c12.trend_short_sessions, c12.trend_long_sessions],
                              "vol_sessions": c12.vol_sessions, "vol_bands": list(c12.vol_state_bands),
                              "breadth_sessions": c12.breadth_sessions, "breadth_bands": list(c12.breadth_state_bands)}},
         "price_universe_in_breadth": int(panel.shape[1]),
+        "breadth_counts": breadth_counts,
     }
+    # v3 automations, phase 1 (ACK 28 Nov 2026): shown beside the old feeds; display only, no consumer.
+    from macro_board.v3_side_by_side import build as build_v3_side_by_side
+    def _v3_measure(session):
+        # The same measurement owner as the cycle (cycle_tripwires.measure_all), at the file's cutoff session.
+        from datetime import date as _date
+        from macro_board.cycle_tripwires import measure_all
+        from macro_board.operating_cycle import load_policy
+        raw = {k: (r.file.name, r.file.read_bytes()) for k, r in external.items()
+               if k in ("vix_term_snapshot", "futures_snapshot") and r.file and r.file.is_file()}
+        return measure_all(fred, closes.loc[:session], raw, _date.fromisoformat(session), load_policy(), config)
+    payload.setdefault("intel", {})["v3"] = build_v3_side_by_side(src.ROOT, external, measure=_v3_measure)
+    if isinstance((payload.get("intel") or {}).get("usmi"), dict):
+        payload["intel"]["usmi"]["measured_overlay"] = build_usmi_overlay(
+            fred=fred, closes=closes, external=external, as_of=payload["as_of_session"], config=config)
     payload["scheduled_events"] = build_scheduled_events(config, sessions=sessions, opens=opens, closes=closes,
                                                          output_dir=output_dir, refresh=refresh, as_of=as_of)
     payload["review"] = build_review(payload, config, opens, closes, holdings_payload, external)
@@ -417,6 +438,9 @@ def build(config_path: Path = DEFAULT_CONFIG, as_of: str | None = None, output_d
     flow_tickers = list(payload["etfs"])
     reported = load_reported_flows(flow_path, flow_tickers, as_of=now.date().isoformat())
     payload["fund_activity"] = activity_rows(payload, reported)
+    # MAC-04: additive measured context, never an input to an ETF/ticker rank or gate.
+    from macro_board.operating_cycle import make_windows, load_policy
+    payload["macro_short_windows"] = make_windows(fred, closes, config, load_policy())
     payload["measured_sheet"] = write_measured_sheet(payload, config, output_dir, kind=kind, as_of=as_of)
     print(f"[board] next session plan: {payload['session_plan']['call']['key']}, "
           f"agreement {payload['session_plan']['jigsaw']['agreement']['all']}")
@@ -449,17 +473,26 @@ def build(config_path: Path = DEFAULT_CONFIG, as_of: str | None = None, output_d
     if not as_of:
         (snapshot_dir / snapshot_name(payload["as_of_session"], kind)).write_text(json.dumps(snapshot, indent=1), encoding="utf-8")
 
-    html = TEMPLATE.read_text(encoding="utf-8")
-    blob = json.dumps(payload, separators=(",", ":")).replace("</", "<\\/")
-    html = html.replace("/*__BOARD_PAYLOAD__*/null", blob)
     name = "etf_macro_board.html" if not as_of else f"etf_macro_board_asof_{as_of}.html"
     target = output_dir / name
-    target.write_text(html, encoding="utf-8")
+    global LAST_CYCLE_STATUS
+    LAST_CYCLE_STATUS = None
     if not as_of:
-        # Independent advisory publication: no pipeline or Worker 3 rerun.
-        # Publish only after the matching board HTML has been saved successfully.
-        from contracts.lab_macro_desk import publish as publish_lab_macro
-        publish_lab_macro(payload, output_dir)
+        # Assemble before rendering: both consumers receive this exact narrative.
+        # No new provider/model work and no ticker/contract/rank changes.
+        from macro_board.operating_cycle import board_adapter
+
+        def adapter(p):
+            return board_adapter(p, opens=opens, closes=closes, fred=fred, external=external,
+                                 board_config=config, output_dir=output_dir)
+
+        LAST_CYCLE_STATUS = publish_operating_cycle(payload, output_dir=output_dir, target=target,
+                                                    adapter=adapter)["status"]
+    else:
+        from macro_board.cycle_publication import render_board
+        target.write_text(render_board(payload, TEMPLATE.read_text(encoding='utf-8')), encoding='utf-8')
+    # Existing per-ETF/Lane B context producer is unchanged; no new narrative
+    # fields are injected into its contracts or ranking.
     write_etf_intelligence(payload, config, output_dir, as_of=as_of)
     print(f"[board] wrote {target} ({target.stat().st_size / 1024:.0f} KB) in {time.time() - started:.1f}s")
     return target
@@ -610,6 +643,52 @@ def attach_triage_impact(payload: dict, config: dict, *, price_db: Path, output_
           f"({len(story['triage_impact']['rows'])} names, session {story['triage_impact'].get('session')})")
 
 
+def _fred_owner_point_in_time() -> dict:
+    from contracts.fred_publication import CONFIG as FRED_PUBLICATION
+    return FRED_PUBLICATION["point_in_time"]
+
+
+LAST_CYCLE_STATUS: str | None = None  # PUBLISHED / FAILED for the last live build; main() maps FAILED to exit 2
+
+
+def publish_operating_cycle(payload: dict, *, output_dir: Path, target: Path, adapter) -> dict:
+    """Publish the advisory operating cycle, or show its failure without stopping the board (S1.1, ACK Q2 27 Nov 2026).
+
+    On success the committed board/Lab pair is published exactly as before. On failure the previous committed
+    pair is kept unchanged (no unbound narrative is published), the failure is recorded in
+    ``operating_cycle/last_failure.json`` and the fresh board view is still written with a FAILED banner in
+    place of the narrative, so the measured tables stay current and the build carries on to the triage feed.
+    """
+    from macro_board.cycle_publication import POINTER, bind_cycle, publish_bundle, render_board
+    try:
+        cycle = adapter(payload)
+        narrative = json.loads(Path(cycle['narrative']).read_bytes())
+        bound = bind_cycle(payload, narrative)
+        publication = publish_bundle(bound, output_dir)
+        print(f"[macro-cycle] {publication['status']} {cycle['status']} {cycle['narrative_id']} (ADVISORY_ONLY)")
+        for warning in publication['compatibility_warnings']:
+            print(f"[macro-cycle] WARNING: {warning}")
+        return {"status": "PUBLISHED", "publication": publication}
+    except Exception as exc:  # noqa: BLE001 - an advisory failure must be shown, never stop the board
+        from macro_board.cycle_io import atomic, encoded
+        pointer = Path(output_dir) / POINTER
+        try:
+            committed = json.loads(pointer.read_bytes()).get('publication_id') if pointer.exists() else None
+        except (OSError, ValueError):
+            committed = None
+        failure = {'status': 'FAILED', 'board_built_at_utc': payload['built_at_utc'],
+                   'error_type': type(exc).__name__, 'reason': str(exc), 'authority': 'ADVISORY_ONLY'}
+        atomic(Path(output_dir) / 'operating_cycle' / 'last_failure.json', encoded(failure))
+        payload['macro_operating_cycle'] = {'kind': 'MACRO_CYCLE_FAILURE', 'status': 'FAILED',
+                                            'authority': 'ADVISORY_ONLY', 'failed_at_utc': payload['built_at_utc'],
+                                            'error_type': type(exc).__name__, 'reason': str(exc),
+                                            'last_committed_publication_id': committed}
+        Path(target).write_text(render_board(payload, TEMPLATE.read_text(encoding='utf-8')), encoding='utf-8')
+        print(f"[macro-cycle] FAILED — {type(exc).__name__}: {exc}. Board and triage feed still written; "
+              f"the Lab keeps the last committed publication {committed or 'NONE'}.")
+        return {"status": "FAILED", "reason": str(exc), "last_committed_publication_id": committed}
+
+
 def write_etf_intelligence(payload: dict, config: dict, output_dir: Path, *, as_of: str | None) -> Path | None:
     """AVS-MACRO-TRIAGE-001 T1: the per-ETF intelligence for the triage join. A failure is reported loudly and the
     board is kept; the triage then sees the previous file's build time, never a silent neutral."""
@@ -676,6 +755,21 @@ def build_plan_inputs(payload: dict, config: dict, *, opens, closes, highs, lows
     return {"etf_reactions": reactions, "etf_levels": levels, "pipeline_candidates": cands}
 
 
+def vix_component_series(fred, sessions, config, *, market_data=None):
+    """S3.2 (27 Nov 2026): Cboe's own daily VIX close is primary, dated by its session (known at the close);
+    FRED VIXCLS (next-day publication) is used only when the Cboe history is unavailable. Returns (series, source)."""
+    path = Path(market_data or src.ROOT / "dropbox" / "market_data") / "cboe_vol_history.csv"
+    if path.exists():
+        try:
+            frame = pd.read_csv(path, index_col="date", parse_dates=True)
+            if "VIX" in frame.columns and frame["VIX"].notna().any():
+                series = frame["VIX"].dropna()
+                return series.reindex(sessions).where(lambda s: s.notna()), "CBOE_DAILY_CLOSE"
+        except (OSError, ValueError, KeyError):
+            pass
+    return cond.fred_point_in_time(fred, "VIXCLS", "daily", sessions, config), "FRED_VIXCLS_LAGGED"
+
+
 def build_money_index(payload: dict, config: dict, *, values, fred, sessions, opens, closes, tickers) -> dict:
     """The US Money Index risk-off score measured locally (ACK 10 Oct 2026), beside the published one."""
     cfg = config["money_index"]
@@ -690,7 +784,13 @@ def build_money_index(payload: dict, config: dict, *, values, fred, sessions, op
     raw["oil"] = values["oil"]
     raw["rates"] = values["yields"].diff(n) * 100.0
     raw["credit"] = values["credit"]
-    raw["volatility"] = cond.fred_point_in_time(fred, "VIXCLS", "daily", sessions, config)
+    raw["volatility"], vix_source = vix_component_series(fred, sessions, config)
+    from copy import deepcopy
+    cfg = deepcopy(cfg)
+    for component in cfg["components"]:
+        if component["key"] == "volatility":
+            component["label"] = "VIX level (" + ("Cboe daily close" if vix_source == "CBOE_DAILY_CLOSE"
+                                                  else "FRED VIXCLS, published next day") + ")"
     raw["breadth"] = values["market_breadth"]
     raw["small_caps"] = rel("IWM", "SPY", n)
     raw["ai_semis"] = rel(cfg["ai_semis_ticker"], "SPY", int(cfg["ai_semis_sessions"]))
@@ -916,6 +1016,51 @@ def build_decision_aids(metrics: dict, per_ticker: dict, horizons, config: dict)
     return out
 
 
+def usmi_measured_rows(overlay: dict) -> list[dict]:
+    """S7.3: one row per mapped Money Index field: our measured value first (it wins), GPT's beside it."""
+    def show(v):
+        return "MISSING" if v is None else (f"{v:.4f}".rstrip("0").rstrip(".") if isinstance(v, float) else str(v))
+    rows = []
+    for f in overlay.get("fields") or []:
+        m, g = f["measured"], f["gpt"]
+        measured = (show(m["value"]) + " " + str(m.get("unit") or "") + " · " + str(m.get("observation_date"))
+                    + " · " + str(m.get("identity") or m.get("source") or "")) if m["value"] is not None \
+            else "MISSING (" + str(m.get("status")) + ")"
+        note = "; ".join(str(v) for v in (g.get("note") or {}).values())
+        rows.append({"metric": f["label"], "measured": measured,
+                     "gpt": ("null" if g["value"] is None else show(g["value"]) + " " + str(g.get("unit") or ""))
+                            + " · " + str(g.get("observed")),
+                     "verdict": f["verdict"], "gap": f.get("gap_in_measured_unit"), "note": note or None,
+                     "gpt_path": f["gpt_path"], "series": f["series"]})
+    return rows
+
+
+def build_usmi_overlay(*, fred, closes, external: dict, as_of: str, config: dict) -> dict:
+    """S7.3: the intake overlay for the board, from the same measurement owner as the cycle. Never raises."""
+    try:
+        from macro_board.cycle_tripwires import measure_all
+        from macro_board.intake_overlay import build_overlay, gpt_feed, load_config as overlay_config
+        from macro_board.operating_cycle import load_policy
+        read = external.get("us_money_index")
+        if read is None or not read.file or not read.file.is_file():
+            return {"status": "MISSING", "reason": "no US Money Index file", "rows": []}
+        raw, inputs = {}, {}
+        import hashlib as _h
+        for key in ("vix_term_snapshot", "futures_snapshot"):
+            r = external.get(key)
+            if r is not None and r.file and r.file.is_file():
+                data = r.file.read_bytes()
+                raw[key] = (r.file.name, data)
+                inputs[key] = {"file": r.file.name, "sha256": _h.sha256(data).hexdigest()}
+        measurements = measure_all(fred, closes, raw, as_of, load_policy(), config)
+        feed = gpt_feed(read.file, as_of_path=overlay_config()["usmi_as_of_path"])
+        overlay = build_overlay({"usmi": feed}, measurements, as_of_session=str(as_of), measured_inputs=inputs)
+        return {"status": "OK", "counts": overlay["counts"], "overlay_sha256": overlay["overlay_sha256"],
+                "investigation_list": overlay["investigation_list"], "rows": usmi_measured_rows(overlay)}
+    except Exception as exc:  # S1 resilience: a named failure, never a board crash or a neutral value
+        return {"status": "FAILED", "reason": f"{type(exc).__name__}: {str(exc)[:160]}", "rows": []}
+
+
 def _dated(usmi: dict) -> list[dict]:
     """Observations inside the Money Index with their own dates (a packet date is not the
     date of every value it carries)."""
@@ -989,6 +1134,7 @@ def build_intel(external: dict, packet: dict | None, *, max_events: int | None =
 
     intel: dict = {}
     if packet:
+        intel['narrative_handoff']=(packet.get('_builder_metadata') or {}).get('narrative_handoff')
         intel["macro_health"]=packet.get("macro_health") or {}
         metadata=packet.get("_builder_metadata") or {}
         intel["synthesis"]={key:metadata.get(key) for key in ("build_mode","analysis_built_at","data_refreshed_at_utc","synthesis_status","model_called")}
@@ -1089,6 +1235,9 @@ def main(argv: list[str] | None = None) -> int:
     target = build(args.config, args.as_of, refresh=args.refresh)
     if args.open:
         webbrowser.open(target.as_uri())
+    if LAST_CYCLE_STATUS == "FAILED":
+        print("[board] exit 2: the macro operating cycle failed; board and triage feed written, see operating_cycle/last_failure.json")
+        return 2
     return 0
 
 

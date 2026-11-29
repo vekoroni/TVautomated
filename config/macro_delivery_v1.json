@@ -19,20 +19,34 @@
     "events": "6ad717cd-2750-83eb-9a8b-8a241766caa0"
   },
   "producer_chat_aliases": {
-    "usmi": ["6ae19fab-20f0-83ed-a8e2-34dbfb1993d8"],
+    "usmi": [
+      "6ae19fab-20f0-83ed-a8e2-34dbfb1993d8",
+      "6b02e767-7e88-83eb-a2f1-d3f79ad5f09a"
+    ],
     "news": [
       "6ab60538-7910-83eb-a256-c506a15ebcf6",
       "6af69e13-cd38-83ed-a3e8-6da0c970faae",
       "6af711b3-0ffc-83ed-97c0-c40889ae5fcb",
       "6af7859c-3004-83ed-8c44-450a986e3e70"
     ],
-    "events": []
+    "events": [
+      "6b009754-4520-83ed-81b1-a046a6a5367a",
+      "6b046ea5-8c68-83eb-ad8d-50f1b0a2f8a0"
+    ]
   },
   "pickup_window": {
     "timezone": "Europe/London",
     "start": "06:00",
     "end_exclusive": "23:00",
-    "days": [0, 1, 2, 3, 4, 5, 6],
+    "days": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
     "interval_minutes": 10,
     "authority": "TRANSFER_EXISTING_EXPORTS_ONLY"
   },

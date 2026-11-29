@@ -123,11 +123,9 @@ def observation_date_at(series: pd.Series, session: pd.Timestamp, lag_days: int 
 def fred_publication(name: str, frequency: str, config: Mapping) -> tuple[int | None, Mapping | None, int]:
     """(lag_days, release_rule, max_age_days) for one FRED series: its weekly release calendar
     when configured, otherwise its next-day publication lag and its frequency's max age."""
-    calendar = config["fred_release_calendar"]
-    if name in calendar:
-        rule = calendar[name]
-        return None, rule, int(config["fred_max_age_days"][rule["max_age"]])
-    return int(config["fred_publication_lag_days"][name]), None, int(config["fred_max_age_days"][frequency])
+    # S2.1 (ACK D-7 27 Nov 2026): one owner, config/fred_publication_v1.json; ``config`` is no longer read here.
+    from contracts.fred_publication import point_in_time_rule
+    return point_in_time_rule(name, frequency)
 
 
 def fred_point_in_time(fred: pd.DataFrame, name: str, frequency: str, sessions: pd.DatetimeIndex,
@@ -165,6 +163,31 @@ def current_observations(*, session: pd.Timestamp, sessions: pd.DatetimeIndex, c
         behind = None if oldest is None else int(((sessions > oldest) & (sessions <= session)).sum())
         out[key] = {"inputs": parts, "oldest": None if oldest is None else str(oldest.date()), "sessions_old": behind}
     return out
+
+
+def breadth_counts(panel: np.ndarray, sessions: pd.DatetimeIndex, cfg: Mapping) -> dict:
+    """S3.3 (27 Nov 2026): advancers, decliners, unchanged and new highs/lows on the last session of the board's
+    price-store universe (the same panel as the share-above-50-session-mean breadth). A ticker without both closes
+    is not counted. A new high/low is strictly beyond every close in the prior window-1 sessions, with at least
+    ``min_history_sessions`` valid closes in the window."""
+    window, need = int(cfg["high_low_sessions"]), int(cfg["min_history_sessions"])
+    empty = {"status": "MISSING", "as_of": None, "universe": 0, "counted": 0, "advancing": None, "declining": None,
+             "unchanged": None, "new_highs": None, "new_lows": None, "window_sessions": window}
+    if panel is None or getattr(panel, "ndim", 0) != 2 or panel.shape[0] < 2 or panel.shape[1] == 0 or len(sessions) != panel.shape[0]:
+        return empty
+    today, prior = panel[-1], panel[-2]
+    both = ~np.isnan(today) & ~np.isnan(prior)
+    tail = panel[-window:]
+    history = tail[:-1]
+    enough = (~np.isnan(tail)).sum(axis=0) >= need
+    with np.errstate(all="ignore"):
+        prior_max, prior_min = np.nanmax(np.where(np.isnan(history), -np.inf, history), axis=0), np.nanmin(np.where(np.isnan(history), np.inf, history), axis=0)
+    valid_today = ~np.isnan(today) & enough
+    return {"status": "OK", "as_of": str(sessions[-1].date()), "universe": int(panel.shape[1]), "counted": int(both.sum()),
+            "advancing": int((today[both] > prior[both]).sum()), "declining": int((today[both] < prior[both]).sum()),
+            "unchanged": int((today[both] == prior[both]).sum()),
+            "new_highs": int((valid_today & (today > prior_max)).sum()), "new_lows": int((valid_today & (today < prior_min)).sum()),
+            "window_sessions": window, "source": "AVSHUNTER price store (board breadth panel)", "source_kind": "MEASURED"}
 
 
 def rolling_z(change: pd.Series, window: int, min_periods: int) -> pd.Series:

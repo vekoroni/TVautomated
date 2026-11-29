@@ -1,0 +1,14 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert'),path=require('path');
+const c={};vm.createContext(c);vm.runInContext(fs.readFileSync(path.join(__dirname,'../../intelligence-lab/static/macro-cycle.js'),'utf8'),c);
+const keys=['what_changed','transmission','house_view','wrong_worlds','central_bank_vs_price','forced_flows','confirmation_divergence','etf_book','what_changes_our_mind'];
+const source={source:'EXACT_SOURCE',value:3.7,observation_date:'2026-11-27',source_kind:'MEASURED_SENTINEL',publication_at_utc:'2026-11-28T12:34:56Z',clock_status:'OBSERVATION_DATE_ONLY',future_metadata:'NEW_SOURCE_FIELD_SENTINEL'};
+const reading={state:'WIDE_WARNING',status:'OBSERVED',owner:'SINGLE_OWNER',source_values:[source],conflicts:[],dimensions:{model:'MODEL_NOT_MEASURED_SENTINEL',value:2.23},rule:'GOVERNED_RULE_SENTINEL',freshness:{status:'STALE_SENTINEL',age_days:8},evidence_status:'LIMITED_SENTINEL',future_metadata:'NEW_READING_FIELD_SENTINEL'};
+const sections=keys.map(key=>({key,data:{status:'MISSING',reason:'Awaiting authored input'}}));
+sections[0].data={drivers:[{driver:'credit',state:'WIDE_WARNING',source_values:[source],change_reason:'CHANGE_REASON_SENTINEL'}],short_windows:[],extra_metadata:'CHANGE_METADATA_SENTINEL'};
+sections[6].data={authored_interpretation:null,readings:{credit:reading},extra_metadata:'CONFIRMATION_METADATA_SENTINEL'};
+const b={authority:'ADVISORY_ONLY',narrative_id:'test',status:'RESEARCH_DRAFT',narrative:{authority:'ADVISORY_ONLY',narrative_id:'test',status:'RESEARCH_DRAFT',sections,driver_readings:{credit:reading}}};
+const before=JSON.stringify(b),host={innerHTML:''};c.MacroCycleView.render(host,b);
+const readable=host.innerHTML.split('<details class="mc-technical">')[0];
+const required=['MEASURED_SENTINEL','2026-11-28T12:34:56Z','NEW_SOURCE_FIELD_SENTINEL','MODEL_NOT_MEASURED_SENTINEL','GOVERNED_RULE_SENTINEL','STALE_SENTINEL','LIMITED_SENTINEL','NEW_READING_FIELD_SENTINEL','CHANGE_REASON_SENTINEL','CHANGE_METADATA_SENTINEL','CONFIRMATION_METADATA_SENTINEL'];
+const missing=required.filter(x=>!readable.includes(x));assert.deepEqual(missing,[],'Readable evidence must retain source type, clocks, all driver dimensions/rules/limits and future metadata');
+assert.equal(JSON.stringify(b),before);assert(!readable.includes('<pre>'));console.log('PASS: all evidence retained outside optional raw JSON; no mutation');

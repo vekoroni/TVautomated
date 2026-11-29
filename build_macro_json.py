@@ -344,43 +344,50 @@ def load_data_payload(market_dir: Path, update_keys=None, prior_macro: dict | No
     return payload
 
 
-def current_usmi_prompt_view(packet: dict) -> dict:
-    """Complete current fields/revision; old revision blocks remain in archived source."""
-    revision=(packet.get('source_payload') or {}).get('packet_revision')
-    import re
-    def current(value):
-        if isinstance(value,dict):
-            out={}
-            for key,item in value.items():
-                if key in ('source_payload','timeline_since_monday','revision_history','historical_revisions'):
-                    continue
-                match=re.match(r'^rev[_ ]?(\d+)(?:_|$)',key,re.I)
-                if match and revision is not None and int(match.group(1))!=revision: continue
-                out[key]=current(item)
-            return out
-        if isinstance(value,list): return [current(x) for x in value]
-        return value
-    view=current(packet)
-    view['source_revision']=revision
-    view['projection_policy']='CURRENT_FIELDS_AND_LATEST_REVISION; FULL_HISTORY_RETAINED_IN_SOURCE_ARCHIVE'
-    return view
+def current_usmi_prompt_view(packet: dict, *, audit=None) -> dict:
+    from contracts.macro_prompt_policy import usmi_view
+    return usmi_view(packet,audit=audit)
 
 def format_data_for_prompt(payload: dict) -> str:
     from contracts.macro_prompt_projection import compact_context, deduplicate, encode, columnar_records
     data = payload["data"]
+    audit=[]
     document = {"authority": "ADVISORY_ONLY",
                 "instructions": "must not replace canonical market-data values; missing remains missing. "
-                "Exact duplicate subtrees use backward JSON-pointer $ref references within this document. Record tables use lossless columns_and_rows arrays, or indexed_records with string column indices as row keys; absent cells remain absent, null stays null.",
+                "Exact duplicate subtrees use backward JSON-pointer $ref references within this document. An outer defs/document envelope stores shared evidence in defs; resolve references before interpreting record tables. Record tables use lossless columns_and_rows arrays, or indexed_records with string column indices as row keys; absent cells remain absent, null stays null.",
                 "projection": "Full original evidence remains archived; omitted fields are explicitly named."}
     if "prior_macro_json" in data:
         document["PRIOR MACRO JSON"] = data["prior_macro_json"]
+    if "measured_overlay" in data:
+        # S7 (ACK D-1/D-2): our measured value wins for the same series; the GPT value is shown beside it.
+        document["MEASURED OVERLAY (OUR MEASURED VALUE WINS FOR THE SAME SERIES)"] = data["measured_overlay"]
+    v3 = {k: data[k] for k in ("v3_news_narrative", "v3_event_calendar") if k in data}
+    if v3 or payload.get("v3_research_status"):
+        # v3 phase 2a (ACK 28 Nov 2026): v3 research ranks above the older feeds it supersedes; the documents are in
+        # the governed context below under their own keys.
+        document["V3 RESEARCH PRECEDENCE"] = {
+            "rule": "Where a v3 research input below is present, it supersedes the older research inputs it names "
+                    "(US Money Index, news enrichment, economic events) where they overlap. Each input keeps its own "
+                    "time and status; a STALE or MISSING input is said so, never treated as current or neutral. "
+                    "v3 carries no market values: our measured data and the measured overlay give every number.",
+            "status": payload.get("v3_research_status"),
+            "inputs": {k: {f: v.get(f) for f in ("status", "age_hours", "generated_at_utc", "run_id", "lineage",
+                                                 "supersedes", "file", "sha256")} for k, v in v3.items()}}
     if "us_money_index_advisory" in data:
-        advisory = current_usmi_prompt_view(data["us_money_index_advisory"])
+        advisory = current_usmi_prompt_view(data["us_money_index_advisory"],audit=audit)
         document["US MONEY INDEX CONSOLIDATED ADVISORY"] = advisory
     if payload.get("input_manifest"):
-        document["GOVERNED MACRO INPUT CONTEXT"] = compact_context(build_macro_prompt_context(payload))
+        document["GOVERNED MACRO INPUT CONTEXT"] = compact_context(build_macro_prompt_context(payload),audit=audit)
     else:
-        document["inputs"] = {k: v for k, v in data.items() if k not in ("us_money_index_advisory", "prior_macro_json")}
+        document["inputs"] = {k: v for k, v in data.items() if k not in ("us_money_index_advisory", "prior_macro_json", "measured_overlay")}
+    if payload.get('update_mode', 'FULL') == 'FULL':
+        from macro_board.full_narrative_handoff import prompt_contract
+        document['MACRO NARRATIVE DRAFT CONTRACT'] = prompt_contract(payload.get('input_manifest') or {})
+    from contracts.macro_prompt_policy import VERSION,digest,policy
+    payload['prompt_projection_audit']={'policy_version':VERSION,'policy_sha256':digest(policy()),
+        'analysis_as_of_utc':payload.get('loaded_at'),'input_manifest_sha256':(payload.get('input_manifest') or {}).get('manifest_sha256'),
+        'measured_overlay_sha256':(data.get('measured_overlay') or {}).get('overlay_sha256'),
+        'omissions':audit}
     return "AUTHORITY: ADVISORY_ONLY\n" + encode(deduplicate(columnar_records(document)))
 
 
@@ -563,6 +570,10 @@ Produce the final macro_intelligence_latest.json. Output ONLY the raw JSON objec
    risk_on_off_switch: RISK_ON | SELECTIVE_RISK_ON | SELECTIVE_RISK_ON_REDUCED_SIZE | RISK_OFF | RISK_OFF_NEAR_TERM
    liquidity_pulse:    EXPANDING | STABLE | CONTRACTING | STRESS | FLAT
 
+If the input includes MACRO NARRATIVE DRAFT CONTRACT, also return the separate
+macro_narrative_draft block it specifies. That block is research-only and is
+removed before legacy packet validation. It must not change the legacy fields,
+grant approval, select contracts, or judge/rank/filter pipeline tickers.
 Output the JSON now. Raw object only."""
 
 
@@ -614,11 +625,18 @@ def _clean_json_response(raw: str) -> str:
     return cleaned
 
 
+class MacroSynthesisResponse(dict):
+    """Parsed legacy-compatible mapping with an out-of-band exact text capture."""
+    def __init__(self, parsed, raw_text):
+        super().__init__(parsed)
+        self.raw_text = raw_text
+
+
 def _parse_macro_response(raw: str) -> dict:
     parsed = json.loads(_clean_json_response(raw))
     if not isinstance(parsed, dict):
         raise ValueError("macro API response must be one JSON object")
-    return parsed
+    return MacroSynthesisResponse(parsed, raw)
 
 
 def _json_error_context(raw: str, error: json.JSONDecodeError, radius: int = 180) -> str:
@@ -635,6 +653,8 @@ def build_synthesis_request(data_str: str) -> dict:
                "system": system + "\nPerform the analysis internally. Return only the final JSON.",
                "messages": [{"role": "user", "content": data_str +
                    "\nAnalyse all blocks internally:" + analysis + "\n" + PROMPT_3}]}
+    from contracts.macro_prompt_policy import enforce_request_budget
+    enforce_request_budget(request)
     return request
 
 
@@ -650,7 +670,12 @@ def call_macro_api(data_str: str, dry_run: bool = False) -> dict:
     if getattr(response, "stop_reason", None) == "max_tokens":
         raise RuntimeError("macro packet truncated at the output limit; no automatic paid repair")
     try:
-        return _parse_macro_response(raw)
+        parsed = _parse_macro_response(raw)
+        parsed.provider_metadata = {'response_id': getattr(response, 'id', None),
+                                    'request_id': getattr(response, '_request_id', None),
+                                    'model': getattr(response, 'model', None),
+                                    'stop_reason': getattr(response, 'stop_reason', None)}
+        return parsed
     except (json.JSONDecodeError, ValueError) as exc:
         raise RuntimeError("Invalid macro JSON; no automatic paid repair: " + str(exc)) from exc
 
@@ -1808,6 +1833,22 @@ def main():
     update_keys : {','.join(update_keys) if update_keys else 'FULL'}
     """)
 
+    # Production input home is reconciled before synthesis; custom standalone
+    # fixture directories without delivery config retain their existing interface.
+    _delivery_root = macro_path.parent.parent
+    _delivery_config_path = _delivery_root / 'config/macro_delivery_v1.json'
+    _producer_checks = {}
+    if _delivery_config_path.is_file():
+        from contracts.macro_intake_integrity import verify_all
+        from contracts.macro_producer_check import load_checks
+        _delivery_config = json.loads(_delivery_config_path.read_text(encoding='utf-8-sig'))
+        try:
+            _accepted_inputs = verify_all(_delivery_root, _delivery_config)
+            _producer_checks = load_checks(_delivery_root, _delivery_config)
+        except (ValueError, OSError, KeyError) as error:
+            log.error('Research intake/consumption mismatch; no synthesis started: %s', error)
+            return 2
+
     # Validate the optional advisory before freshness decides whether a build
     # is needed.  An invalid/newer sidecar must not trigger a paid rebuild.
     if _usmi_path is not None and _usmi_path.is_file():
@@ -1837,6 +1878,12 @@ def main():
         payload  = load_data_payload(market_path, update_keys=update_keys if not args.update_all else None, prior_macro=prior_macro)
         from contracts.macro_health import capture_research_context
         _research_bound = capture_research_context(macro_path)
+        if _delivery_config_path.is_file():
+            for _feed, _entry in _research_bound.items():
+                if _entry.get('sha256') != _accepted_inputs[_feed]['published_sha256']:
+                    raise ValueError('RESEARCH_CHANGED_DURING_CAPTURE:' + _feed)
+            if _usmi is None or _usmi.get('source_file_sha256') != _accepted_inputs['usmi']['published_sha256']:
+                raise ValueError('USMI_CHANGED_DURING_CAPTURE')
         for feed,entry in _research_bound.items():
             if entry['status']=='AVAILABLE':
                 key=feed+'_research_advisory'
@@ -1861,15 +1908,25 @@ def main():
                 [item for item in payload["files_missing"] if ":using_prior_macro_json" not in item],
                 data=payload["data"],
             )
+        # v3 phase 2a (ACK 28 Nov 2026, "switch to v3"): the latest accepted v3 files are the leading research input,
+        # bound by their archive bytes in the same manifest; a missing one is named, never filled.
+        from contracts.macro_v3_intake import attach_v3_research
+        _v3_status = attach_v3_research(payload, BASE_DIR)
+        log.info("v3 research input: %s", _v3_status)
         payload['input_manifest'] = build_macro_input_manifest(
             payload['files_found_by_key'],
             [item for item in payload['files_missing'] if ':using_prior_macro_json' not in item],
             data=payload['data'])
+        # S7 (28 Nov 2026): derived measured overlay from our saved measured files, beside the GPT capture.
+        from macro_board.intake_overlay import overlay_for_build
+        payload["data"]["measured_overlay"] = overlay_for_build(market_path, usmi=_usmi)
+        log.info("Measured overlay: %s", (payload["data"]["measured_overlay"].get("counts")
+                                          or payload["data"]["measured_overlay"].get("status")))
         data_str = format_data_for_prompt(payload)
         log.info("Formatted data payload: %d chars", len(data_str))
-    except (RuntimeError, MacroInputContractError) as e:
+    except (RuntimeError, MacroInputContractError, ValueError) as e:
         log.error("%s", e)
-        sys.exit(1)
+        return 2
 
     # Preserve the validated source bytes before any external synthesis call.
     # If the provider is unavailable the evidence package remains replayable,
@@ -1888,8 +1945,17 @@ def main():
             manifest_receipt.get("evidence_bytes", "0"),
         )
 
+    # Persist the full omission audit outside the bounded analysis prompt.
+    if not args.dry_run:
+        from contracts.macro_prompt_policy import persist_audit
+        payload['prompt_projection_receipt']=persist_audit(
+            PIPELINE_MACRO_DIR/'prompt_projection_audits',payload['prompt_projection_audit'])
+        log.info('Prompt projection audit: %s (%s archived sections/events; current evidence not truncated)',
+            payload['prompt_projection_receipt']['path'],payload['prompt_projection_receipt']['omitted_count'])
+
     # The API wrapper reserves dollars before authorising the existing FULL slot.
     log.info("Calling Anthropic API (single consolidated synthesis request)...")
+    narrative_evidence_cutoff = datetime.now(timezone.utc).isoformat()
     try:
         macro_json = call_macro_api(data_str, dry_run=args.dry_run)
     except (RuntimeError, ValueError) as e:
@@ -1900,6 +1966,12 @@ def main():
     if args.dry_run:
         log.info("[DRY RUN] Done. No files written.")
         return
+
+    # The advisory draft has no route into legacy ticker or trading fields.
+    narrative_response = macro_json
+    narrative_authored_at = datetime.now(timezone.utc).isoformat()
+    from macro_board.full_narrative_handoff import split_response, publish_handoff
+    macro_json, narrative_draft = split_response(narrative_response)
 
     # POST-PROCESSING SAFETY NET v2
     # Ensure all required top-level and extras fields are present.
@@ -2106,7 +2178,7 @@ def main():
                 "error": str(_usmi_error),
             }
 
-    from contracts.macro_health import attach_research_context, assess_macro_health
+    from contracts.macro_health import attach_research_context, assess_macro_health, health_exit_code
     macro_json = attach_research_context(macro_json, macro_path, bound=_research_bound)
     # Normalise horizon routing before validation (ensures 11_20d always present)
     macro_json = normalise_horizon_routing(macro_json)
@@ -2141,11 +2213,31 @@ def main():
     if isinstance(raw_report, str):
         raw_report = json.loads(raw_report)
     macro_json["_builder_metadata"]["schema_validation"] = "PASS" if all_pass else "FAIL"
-    macro_json["macro_health"] = assess_macro_health(macro_json, report=raw_report)
+    macro_json["_builder_metadata"]["prompt_projection"]=payload.get('prompt_projection_receipt')
+    if _delivery_config_path.is_file():
+        for _feed, _binding in _accepted_inputs.items():
+            macro_json.setdefault('extras', {}).setdefault('research_source_manifest', {}).setdefault(_feed, {}).update(
+                accepted_raw_sha256=_binding['accepted_raw_sha256'],
+                accepted_revision=_binding['revision'])
+
+    macro_json["macro_health"] = assess_macro_health(macro_json, report=raw_report, producer_checks=_producer_checks)
     if all_pass and macro_json["macro_health"]["status"] == "DEGRADED":
         macro_json["_builder_metadata"]["validation"] = "DEGRADED"
     macro_json["_builder_metadata"]["input_consumption_status"] = (
-        "COMPLETE_WITH_DEGRADED_EVIDENCE" if macro_json["macro_health"]["issues"] else "COMPLETE")
+        "COMPLETE_WITH_DEGRADED_EVIDENCE" if macro_json["macro_health"]["status"] == "DEGRADED"
+        else "COMPLETE_WITH_LIMITATIONS" if macro_json["macro_health"].get("warnings") else "COMPLETE")
+    from macro_board.operating_cycle import load_policy as load_cycle_policy
+    narrative_receipt = publish_handoff(
+        narrative_draft, response=narrative_response, manifest=payload['input_manifest'],
+        evidence_cutoff=narrative_evidence_cutoff, authored_at=narrative_authored_at,
+        macro_dir=macro_path, state_dir=PIPELINE_MACRO_DIR / 'narrative', policy=load_cycle_policy(),
+        update_mode=payload.get('update_mode', 'FULL'), schema_valid=all_pass,
+        raw_response=getattr(narrative_response, 'raw_text', None),
+        response_metadata=getattr(narrative_response, 'provider_metadata', None))
+    if payload.get('update_mode', 'FULL') == 'FULL':
+        macro_json['_builder_metadata']['narrative_handoff'] = narrative_receipt
+    macro_json['_builder_metadata']['analysis_built_at'] = narrative_authored_at
+    log.info('Narrative handoff: %s (ACK approval remains separate)', narrative_receipt['status'])
 
     # Archive and publish the immutable input identity before advancing the
     # macro latest pointer.
@@ -2200,6 +2292,8 @@ def main():
     print(f"  Schema     : {'PASS' if all_pass else 'FAIL'}")
     print(f"  Health     : {macro_json['macro_health']['status']}")
     print(f"  Issues     : {','.join(macro_json['macro_health']['issues']) or 'NONE'}")
+    print(f"  Blocking   : {','.join(macro_json['macro_health'].get('blocking_issues', [])) or 'NONE'}")
+    print(f"  Limitations: {','.join(macro_json['macro_health'].get('warnings', [])) or 'NONE'}")
     print()
     print("  Key fields:")
     for f in ["regime_state","dir_bias","vol_mode",
@@ -2214,7 +2308,7 @@ def main():
 
 
     if args.health_exit_code:
-        return 1 if not all_pass else 2 if macro_json['macro_health']['issues'] else 0
+        return health_exit_code(macro_json['macro_health'], schema_valid=all_pass)
     return 0
 
 

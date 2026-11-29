@@ -104,7 +104,8 @@ def test_the_reaction_levels_and_releases_ahead_are_carried():
     assert "| SPY | accepted up | +0.30% | +0.60% |" in text and "| TLT | absorbed | -0.10% | -0.20% |" in text
     assert "SPY 778.57 (close): above 252d high 781.62, below GEX flip (2026-10-05) 776.50" in text
     assert "CPI" in text and "FOMC" not in text                                  # 13 sessions away, beyond 5
-    assert "Breadth: CONCENTRATED" in text and "VIX 15.41" in text
+    # S3.3: the concentration state is reported with the RSP-SPY spread it comes from, not as "Breadth".
+    assert "concentration CONCENTRATED" in text and "VIX 15.41" in text
 
 
 def test_the_same_payload_gives_the_same_sheet():
@@ -157,3 +158,31 @@ def test_scheduled_releases_measured_locally_carry_their_surprise_basis_and_even
     assert "SPY moves 1.1x a normal day on its release days (200 days)" in text
     assert "2026-10-15 08:30 PPI (SPY 1.2x a normal day)" in text
     assert "CPI" not in text                                                     # the board calendar is replaced, not merged
+
+
+def test_the_vix_line_is_dated_by_the_vix_observation_not_the_engine_run():
+    # S3.2 (27 Nov 2026): the 26 Nov sheet labelled the 25 Nov Cboe close "as of 2026-11-26" (the engine run date).
+    p = _payload()
+    p.setdefault("intel", {})["vix_engine"] = [{"Date": "2026-11-26", "VIX_Obs_Date": "2026-11-25", "VIX_Direct": 28.29,
+                                               "VIX3M_Proxy": 26.29, "VIX_Structure": "BACKWARDATION", "VIX_Source": "YFINANCE"}]
+    text = ms.render(p, CFG)
+    assert "VIX 28.29" in text and "as of 2026-11-25" in text
+    assert "as of 2026-11-26)" not in text.split("Volatility:")[1].split("\n")[0]
+
+
+def test_a_vix_line_without_an_observation_date_says_so():
+    p = _payload()
+    p.setdefault("intel", {})["vix_engine"] = [{"Date": "2026-11-26", "VIX_Direct": 28.29, "VIX3M_Proxy": 26.29,
+                                               "VIX_Structure": "BACKWARDATION"}]
+    line = ms.render(p, CFG).split("Volatility:")[1].split("\n")[0]
+    assert "observation date MISSING" in line
+
+
+def test_an_empty_levels_section_says_why():
+    # S3.6 (27 Nov 2026): on the 26 Nov holiday build section 3 was empty with no explanation.
+    p = _payload()
+    p["session_plan"] = {"instruments": {}, "instruments_status": {"status": "NONE_MAPPED",
+                         "reason": "current market UNAVAILABLE with no live quotes; levels are mapped only from live quotes in this state"}}
+    text = ms.render(p, CFG)
+    section = text.split("## 3. Levels for the next session")[1].split("## 4.")[0]
+    assert "No levels mapped: current market UNAVAILABLE with no live quotes" in section

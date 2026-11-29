@@ -1,0 +1,4 @@
+horizon,direction,bullish_prob_pct,score,layer_coverage,run_id
+short_1_5d,BEARISH,26.4,-0.4719,1.0,20261126_112848
+medium_6_10d,BEARISH,31.2,-0.3766,1.0,20261126_112848
+long_11_20d,MILDLY_BEARISH,40.3,-0.1935,1.0,20261126_112848

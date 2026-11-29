@@ -1,0 +1,5 @@
+ticker,name,current_price,daily_pct,weekly_pct,monthly_pct,ytd_pct,volume,high_52w,low_52w,pct_from_52w_high,source,obs_date,age_days,data_status,data_flag
+VXX,VIX Short-Term (VXX),24.33,3.974,14.225,34.272,-6.782,21669149,39.9288,16.54,-39.07,POLYGON,2026-11-25,1,OK,DIRECT
+UVXY,Ultra VIX (UVXY),25.82,5.045,18.604,44.569,-26.165,13810577,62.53,15.685,-58.71,POLYGON,2026-11-25,1,OK,DIRECT
+SVXY,Short VIX (SVXY),50.15,-1.859,-8.318,-19.901,-10.158,2687706,65.775,43.29,-23.76,POLYGON,2026-11-25,1,OK,DIRECT
+UUP,Dollar ETF (UUP)        [proxy: DX=F],29.6,-0.101,-0.068,1.648,9.185,1795681,29.84,26.395,-0.8,POLYGON,2026-11-25,1,OK,DIRECT

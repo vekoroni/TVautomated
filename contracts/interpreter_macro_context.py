@@ -387,6 +387,8 @@ def materialize_interpreter_macro_context(
     if core.get("macro_health", {}).get("status") == "DEGRADED":
         context_state = "DEGRADED_CONTEXT"
         quality = "PARTIAL"
+    elif core.get("macro_health", {}).get("status") == "AVAILABLE_WITH_LIMITATIONS":
+        quality = "PARTIAL"
     extras = core.get("extras") if isinstance(core.get("extras"), Mapping) else {}
     narrative = _mapping(enrichment.get("narrative_overlay"))
     plain_language = _text(narrative.get("overlay_summary"))
