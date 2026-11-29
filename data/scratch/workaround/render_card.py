@@ -30,6 +30,7 @@ import re
 from pathlib import Path
 
 import card_record
+import trigger_rules
 
 VERSION = "render_card_v1"
 TEMPLATE = Path(__file__).resolve().with_name("card_template_v1.html")
@@ -39,6 +40,17 @@ SESSION = re.compile(r"(\d{4}-\d{2}-\d{2})")
 
 def esc(value) -> str:
     return html.escape("" if value is None else str(value), quote=True)
+
+
+RULES = trigger_rules.load_rules()       # the any-time trigger rule (config\trigger_rules_v1.json)
+
+
+def _stop_basis(record: dict) -> str:
+    """ "intraday (buffer 0.25 ATR14)" by default; a close-based stop shows its written reason, or says it has none."""
+    basis = str(record.get("stop_basis") or RULES["stop"]["default_stop_basis"])
+    if basis == "close":
+        return html.escape(f"close: {str(record.get('stop_basis_reason') or '').strip() or 'REASON NOT GIVEN'}")
+    return html.escape(f"{basis} (buffer {RULES['stop']['buffer_atr']:g} ATR14)")
 
 
 def show(value) -> str:
@@ -125,7 +137,9 @@ def render(record: dict) -> str:
         note(record, "decision"),
         '<h2 id="t-trade">The trades and their criteria</h2>', _branches(record),
         table([("Entry", show(record.get("entry_type"))),
-               ("Close zone", f"{show(record.get('close_zone_low'))} to {show(record.get('close_zone_high'))}"),
+               ("Entry zone", f"{show(card_record._zone(record, 'low'))} to {show(card_record._zone(record, 'high'))}"),
+               ("Trigger basis", show(record.get("trigger_basis") or RULES["entry"]["default_trigger_basis"])),
+               ("Stop basis", _stop_basis(record)),
                ("Limit", show(record.get("limit"))), ("Max pay", show(record.get("max_pay"))), ("Size", show(record.get("size"))),
                ("Extra conditions", show(record.get("extra_conditions"))), ("Vetoes", show(record.get("vetoes")))]),
         note(record, "trade"),

@@ -26,9 +26,12 @@ import re
 from datetime import datetime
 from pathlib import Path
 
+import trigger_rules
+
 VERSION = "collect_board_rows_v1"
 WORK = Path("data") / "scratch" / "workaround"
 META_KEYS = {"doc_id", "collection", "board", "note", "status", "rows", "data", "row"}
+OWN_OUTPUT = re.compile(r"^board_rows_(?:sweep_)?\d{4}-\d{2}-\d{2}\.json$")   # this collector's files, in any folder: never read back as rows
 NAME_ID = re.compile(r"^board_rows?_(?:\d{4}-\d{2}-\d{2}_)?(?P<id>.+?)(?:_\d{4}-\d{2}-\d{2})?$")
 
 
@@ -86,16 +89,23 @@ def _rows_as_saved(payload, path: Path) -> list[tuple[str, dict]]:
     return found
 
 
-def collect(folders, session: str) -> dict:
-    """Read every board_row*.json in the folders (and their decisions sub-folder). Later files replace earlier ids."""
+def collect(folders, session: str, *, since: str | None = None, own_outputs: bool = False) -> dict:
+    """Read every board_row*.json in the folders (and their decisions sub-folder). Later files replace earlier ids.
+    since (YYYY-MM-DD): files last written before that local day are counted and left out. own_outputs=True skips every
+    collector output by name (the sweep); otherwise only this session's own files are skipped, as before."""
     rows: dict[str, dict] = {}
-    rejected, duplicates, files_read = [], [], 0
+    rejected, duplicates, files_read, before_since = [], [], 0, 0
     for folder in folders:
         folder = Path(folder)
         files = sorted(set(folder.glob("board_row*.json")) | set((folder / "decisions").glob("*board_row*.json")),
                        key=lambda p: (p.stat().st_mtime, p.name))
         for path in files:
-            if path.name == f"board_rows_{session}.json":      # this collector's own output
+            if path.name in (f"board_rows_{session}.json", f"board_rows_sweep_{session}.json") or (own_outputs and OWN_OUTPUT.match(path.name)):
+                continue                                       # this collector's own output
+            mtime = path.stat().st_mtime
+            written = datetime.fromtimestamp(mtime)
+            if since and written.strftime("%Y-%m-%d") < since:
+                before_since += 1
                 continue
             files_read += 1
             try:
@@ -113,9 +123,56 @@ def collect(folders, session: str) -> dict:
                 if doc_id in rows:
                     duplicates.append({"doc_id": doc_id, "kept": path.name, "replaced": rows[doc_id]["source_file"]})
                 rows[doc_id] = {"doc_id": doc_id, "collection": collection, "data": data, "source_file": path.name}
+                if own_outputs:                                # the sweep only: the per-session file keeps its four fields
+                    rows[doc_id].update({"source_folder": folder.name, "source_written_local": written.strftime("%Y-%m-%d %H:%M"),
+                                         "source_mtime": mtime})   # the sweep orders across folders by the time, then drops it
+                basis = trigger_rules.read_row_basis(data)
+                if basis["legacy"]:                      # written under the 15:50 ET close rule: flagged, never rewritten
+                    rows[doc_id]["legacy_flag"] = basis["flag"]
     ordered = [rows[k] for k in sorted(rows)]
     return {"version": VERSION, "session": session, "files_read": files_read, "row_count": len(ordered),
-            "rows": ordered, "rejected": rejected, "duplicates": duplicates}
+            "rows": ordered, "rejected": rejected, "duplicates": duplicates,
+            "legacy_close_rule_rows": [row["doc_id"] for row in ordered if row.get("legacy_flag")],
+            "since": since, "files_before_since": before_since}
+
+
+def sweep(handoff_root, session: str, *, since: str | None = None) -> dict:
+    """Every board row saved in ANY lab_* hand-off folder (AVS-ARCH-LB-001 L11, ACK 25 Nov 2026).
+
+    On 25 Nov deep dives saved rows for live trades (AM, JD, USB) in lab_2026-11-20, and the per-session file read only
+    the folder named for the session, so those trades showed "No card" on the board. The sweep reads every lab_* folder,
+    in file-time order across folders (the newest file for an id wins), and says which folder and when each row was
+    saved. It cannot see the board: a chat with the board compares and inserts the missing rows."""
+    root = Path(handoff_root)
+    folders = sorted(f for f in root.iterdir() if f.is_dir() and f.name.startswith("lab_")) if root.is_dir() else []
+    per_folder = [collect([folder], session, since=since, own_outputs=True) for folder in folders]
+    rows: dict[str, dict] = {}
+    duplicates = [d for result in per_folder for d in result["duplicates"]]
+    for row in sorted((r for result in per_folder for r in result["rows"]), key=lambda r: (r["source_mtime"], r["source_folder"])):
+        if row["doc_id"] in rows:
+            old = rows[row["doc_id"]]
+            duplicates.append({"doc_id": row["doc_id"], "kept": f"{row['source_folder']}/{row['source_file']}",
+                               "replaced": f"{old['source_folder']}/{old['source_file']}"})
+        rows[row["doc_id"]] = row
+    ordered = [{k: v for k, v in rows[key].items() if k != "source_mtime"} for key in sorted(rows)]
+    by_folder: dict[str, int] = {}
+    for row in ordered:
+        by_folder[row["source_folder"]] = by_folder.get(row["source_folder"], 0) + 1
+    return {"version": VERSION, "kind": "SWEEP_ALL_LAB_FOLDERS", "session": session, "since": since,
+            "folders_read": [f.name for f in folders], "files_read": sum(r["files_read"] for r in per_folder),
+            "files_before_since": sum(r["files_before_since"] for r in per_folder), "row_count": len(ordered), "by_folder": by_folder,
+            "rows": ordered, "rejected": [x for r in per_folder for x in r["rejected"]], "duplicates": duplicates,
+            "legacy_close_rule_rows": [row["doc_id"] for row in ordered if row.get("legacy_flag")]}
+
+
+def write_sweep(result: dict, folder: Path, session: str) -> Path:
+    out = Path(folder) / f"board_rows_sweep_{session}.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps({**result, "written_local": datetime.now().strftime("%Y-%m-%d %H:%M"), "written_to_board": "NOT_KNOWN",
+                               "next_step": "a chat with access to the Card Watch Board compares these rows with the board and inserts "
+                                            "the ones that are missing (never overwriting a row edited on the board); this file never "
+                                            "writes to the board and cannot see what is on it"}, indent=1), encoding="utf-8")
+    return out
 
 
 def write(result: dict, folder: Path, session: str) -> Path:
@@ -133,8 +190,19 @@ def main(argv=None) -> int:
     parser.add_argument("--session", required=True, help="session date YYYY-MM-DD")
     parser.add_argument("--handoff-root", default=str(WORK / "handoff"))
     parser.add_argument("--out-folder", help="default: the session's lab_<session> hand-off folder")
+    parser.add_argument("--sweep", action="store_true", help="read every lab_* folder and write board_rows_sweep_<session>.json (the per-session file is untouched)")
+    parser.add_argument("--since", help="with --sweep: leave out files last written before this day (YYYY-MM-DD); default: every file")
     args = parser.parse_args(argv)
     root = Path(args.handoff_root)
+    if args.sweep:
+        result = sweep(root, args.session, since=args.since)
+        out = write_sweep(result, Path(args.out_folder) if args.out_folder else root / f"lab_{args.session}", args.session)
+        print(f"{VERSION} sweep: {result['row_count']} row(s) from {result['files_read']} file(s) in {len(result['folders_read'])} folder(s) "
+              f"({', '.join(f'{k} {v}' for k, v in sorted(result['by_folder'].items()))}), {len(result['rejected'])} rejected, "
+              f"{result['files_before_since']} before {args.since or 'no start date'} -> {out}")
+        for item in result["rejected"]:
+            print(f"  REJECTED {item['folder']}/{item['file']}: {item['reason']}")
+        return 0
     folders = [f for f in root.iterdir() if f.is_dir() and args.session in f.name] if root.is_dir() else []
     result = collect(folders, args.session)
     out = write(result, Path(args.out_folder) if args.out_folder else root / f"lab_{args.session}", args.session)

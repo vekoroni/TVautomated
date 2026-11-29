@@ -9,6 +9,10 @@ Why (verified 21 Nov on this week's 33 decision files and 24 cards): the card wa
 updated card could drop data without anyone seeing it, and the board row, the decision file and the order ticket were
 each typed separately.
 
+Entry and stop follow the any-time rule (trigger_rules.py, config\trigger_rules_v1.json): the record names its
+trigger_basis and stop_basis, the entry zone is entry_zone_low / entry_zone_high (close_zone_* is still read), and a
+board row never carries at1550.
+
 The record is the decision file the deep dives already write, made explicit:
     CORE fields      carried by at least 32 of this week's 33 decision files. Missing or wrong = the record is REJECTED.
     STANDARD fields  the card standard's own parts (thesis sentence, lifecycle stage 1-7, market-player read, liquidity,
@@ -31,6 +35,8 @@ import re
 from datetime import date, datetime
 from pathlib import Path
 
+import trigger_rules
+
 RECORD_VERSION = "card_record_v1"
 VERSION = "card_record_check_v1"
 OCC = re.compile(r"^([A-Z]{1,6})\s*(\d{6})([CP])(\d{8})$")
@@ -48,6 +54,14 @@ THESIS_PARTS = ["macro", "sector", "ticker", "move", "by", "unless"]     # "Beca
 STANDARD_FIELDS = ["thesis", "lifecycle_stage", "player_read", "liquidity", "macro_dependency.kill_switch", "resistance_test",
                    "sources", "lab_rank"]
 EMPTY = (None, "", [], {})
+# The entry zone was named close_zone_* while entries waited for the 15:50 ET close. That rule is gone (ACK 22 Nov 2026):
+# new cards write entry_zone_*; cards already written with close_zone_* are still read.
+ZONE_ALIASES = {"close_zone_low": "entry_zone_low", "close_zone_high": "entry_zone_high"}
+
+
+def _zone(record: dict, edge: str):
+    value = record.get(f"entry_zone_{edge}")
+    return value if value not in EMPTY else record.get(f"close_zone_{edge}")
 
 
 def _issue(rule: str, field: str, detail: str) -> dict:
@@ -122,6 +136,8 @@ def check_record(record: dict, *, strict: bool = False) -> dict:
     ticker = str(record.get("ticker") or "").upper().strip()
 
     for field in CORE_FIELDS:
+        if field in ZONE_ALIASES and record.get(ZONE_ALIASES[field]) not in EMPTY:
+            continue                                   # the entry zone under its own name (22 Nov 2026)
         if field not in record or (record[field] in EMPTY and field not in ("extra_conditions", "events_in_hold")):
             errors.append(_issue("CORE_FIELD_MISSING", field, "the record has no value for this field"))
     if record.get("record_version") not in (RECORD_VERSION,):
@@ -181,6 +197,18 @@ def check_record(record: dict, *, strict: bool = False) -> dict:
                                  "the card standard covers both sides; a one-sided card says why"))
     elif "branches" in record and branches not in EMPTY:
         errors.append(_issue("BRANCHES_NOT_A_LIST", "branches", "branches must be a list"))
+
+    # the any-time trigger rule (config\trigger_rules_v1.json): the basis is named, and a close-based stop gives its reason
+    rules = trigger_rules.load_rules()
+    for where, holder in [("", record)] + [(f"branches[{i}].", b) for i, b in enumerate(branches if isinstance(branches, list) else [])
+                                            if isinstance(b, dict)]:
+        basis = str(holder.get("trigger_basis") or "").strip()
+        if basis and basis not in rules["entry"]["trigger_bases"]:
+            errors.append(_issue("TRIGGER_BASIS_UNKNOWN", f"{where}trigger_basis", f"{basis!r} is not one of {rules['entry']['trigger_bases']}"))
+        problem = trigger_rules.stop_basis_problem(holder.get("stop_basis"), holder.get("stop_basis_reason") or record.get("stop_basis_reason"), rules)
+        if problem:
+            errors.append(_issue(problem, f"{where}stop_basis", "a close-based stop is an opt-in and needs a written reason"
+                                 if problem.endswith("REASON") else f"{holder.get('stop_basis')!r} is not one of {rules['stop']['stop_bases']}"))
 
     # the card standard's own parts
     for field in STANDARD_FIELDS:
@@ -283,8 +311,8 @@ def _board_row(record: dict, side_branches: list[dict], ticker: str, card_day: s
     for index, leg in enumerate(side_branches):
         leg_symbol = _contract(leg.get("contract"), ticker)[0]
         own_contract = bool(leg_symbol) and leg_symbol == card_symbol
-        low = _number(leg.get("zone_low") if leg.get("zone_low") not in EMPTY else (record.get("close_zone_low") if own_contract else None))
-        high = _number(leg.get("zone_high") if leg.get("zone_high") not in EMPTY else (record.get("close_zone_high") if own_contract else None))
+        low = _number(leg.get("zone_low") if leg.get("zone_low") not in EMPTY else (_zone(record, "low") if own_contract else None))
+        high = _number(leg.get("zone_high") if leg.get("zone_high") not in EMPTY else (_zone(record, "high") if own_contract else None))
         if low is None or high is None:
             missing.append(f"rungs[{index}]: the branch states no entry zone as two numbers (zone_low, zone_high)")
             continue
@@ -315,6 +343,25 @@ def _board_row(record: dict, side_branches: list[dict], ticker: str, card_day: s
     else:
         data["stop"] = {"dir": "below" if side == "CALL" else "above", "v": stop}
 
+    # the any-time rule: every row names its trigger basis and its stop basis; at1550 is never written (22 Nov 2026)
+    rules = trigger_rules.load_rules()
+    named = branch.get("trigger_basis") or record.get("trigger_basis")
+    written = " ".join(str(v or "") for v in (branch.get("trigger"), branch.get("stop"), record.get("entry_type")))
+    legacy = not named and "15:50" in written          # a card written under the 15:50 ET close rule: say so, do not relabel it
+    data["trigger_basis"] = str(named or ("close" if legacy else rules["entry"]["default_trigger_basis"]))
+    stop_basis = str(branch.get("stop_basis") or record.get("stop_basis") or ("close" if legacy else rules["stop"]["default_stop_basis"]))
+    if legacy:
+        missing.append(f"trigger_basis: {rules['legacy']['at1550_flag']} (the card was written under the 15:50 ET rule; re-card it)")
+    reason = str(branch.get("stop_basis_reason") or record.get("stop_basis_reason") or "").strip()
+    data["stop_basis"] = stop_basis
+    if isinstance(data.get("stop"), dict):
+        data["stop"]["basis"] = stop_basis
+    if stop_basis == "close":
+        if reason:
+            data["stop_basis_reason"] = reason
+        elif not legacy:
+            missing.append("stop_basis: a close-based stop needs its written reason (stop_basis_reason)")
+
     targets = own("targets")
     target = _number(targets[0]) if isinstance(targets, list) and targets else None
     put("targetStock", target, "the branch states no stock target as a number")
@@ -338,9 +385,7 @@ def _board_row(record: dict, side_branches: list[dict], ticker: str, card_day: s
         data["gtcText"] = str(branch["gtc_text"])
 
     time_stop = own("time_stop", every_branch=True)
-    put("exit", _day(time_stop), "no time stop with a date")
-    if _day(time_stop) and "15:50" in str(time_stop):
-        data["at1550"] = True
+    put("exit", _day(time_stop), "no time stop with a date")       # sold any time that day; no 15:50 ET flag is written
     if branch.get("exit_why") not in EMPTY:
         data["exitWhy"] = str(branch["exit_why"])
     put("from", _day(own("from", "window_start", every_branch=True)), "no first day of the entry window")
@@ -362,8 +407,11 @@ def _board_row(record: dict, side_branches: list[dict], ticker: str, card_day: s
                                   or str(replaced).endswith(f"_{side}")):
         data["supersedes"] = str(replaced)
 
-    return {"doc_id": f"{card_day}_{ticker}_{side}", "collection": BOARD_COLLECTION, "derived_from": RECORD_VERSION,
-            "data": data, "missing": missing}
+    row = {"doc_id": f"{card_day}_{ticker}_{side}", "collection": BOARD_COLLECTION, "derived_from": RECORD_VERSION,
+           "data": data, "missing": missing}
+    if legacy:
+        row["legacy_flag"] = rules["legacy"]["at1550_flag"]
+    return row
 
 
 def write_board_rows(record: dict, out_folder: Path) -> list[Path]:

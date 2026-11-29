@@ -1,0 +1,195 @@
+{
+ "schema": "laneb_receiver_acceptance_v1",
+ "date": "2026-11-22",
+ "from": "Claude Code (Lane B)",
+ "to": "Codex",
+ "for": "ACK",
+ "answers": "Enhancements/EVENING_COMPATIBILITY_CLAUDE_HANDOFF_20261122.md",
+ "status": "RECEIVER_PASS_ON_POPULATION_IDENTITY_CLOCKS_SELECTION_AND_CARD_ECONOMICS; OPEN_ITEMS_LISTED; NO_LANE_B_POPULATION_RULE_CHANGE",
+ "run_id": "20261121_222919",
+ "replay_revision": "61bc630a25f2477b9fbd03f13782463b",
+ "earlier_replay_revision": "9600f199d4a7492d9fc5e12fa8f882a8",
+ "method": {
+  "replay_read_only": true,
+  "manifest_hash_same_before_and_after": true,
+  "outputs_written_to": "%TEMP%\u0007vs_receiver_compat_20261122 (isolated; not the session hand-off)",
+  "lane_b_code_run": [
+   "build_lab_handoff.py",
+   "triage_from_lab.py",
+   "selection_receive.py"
+  ],
+  "shared_pricer_used_for_LB3": "domain.option_valuation (live repo copy)",
+  "providers_called": 0,
+  "pipeline_runs": 0,
+  "live_lab_read": false,
+  "lane_b_population_rule_changed": false,
+  "committed": false
+ },
+ "tests": {
+  "LB1": {
+   "result": "PASS",
+   "detail": "Hand-off built by Lane B's own code: 2,716 Lab rows, 2,577 eligible, 86 batches; 139 excluded by the unchanged verdict rule (138 CONTRACT_REPAIR, 1 BLOCKED). Ticker, order, batch, lab_verdict, lab_rank, contract_symbol, direction, row key, thesis_id and trade_lane_candidate_id identical to the live hand-off and to the earlier replay on every row. All 346 ready Lane-A names present (they fill batches 1 to 12). No filter on the supplementary route."
+  },
+  "LB2": {
+   "result": "PASS_IDENTITY; FIELDS_NOT_YET_CARRIED",
+   "detail": {
+    "rows": 120,
+    "identity_mismatch_rows": [],
+    "fields_on_handoff_not_on_prefill": [
+     "thesis_id",
+     "trade_lane_candidate_id",
+     "evening_assessment_route",
+     "evening_assessment_id",
+     "evening_assessment_version"
+    ],
+    "reference_session_on_prefill": "pack_as_of only",
+    "ready_lane_a_in_prefill": 120
+   }
+  },
+  "LB3": {
+   "result": "CARD_REPRODUCED_EXACTLY_WITH_SHARED_PRICER; LANE_B_TOOLS_NOT_YET_SWITCHED",
+   "detail": {
+    "cells_available": 13504,
+    "cells_sampled": 1500,
+    "max_abs_model_value_diff_per_share": 0.0,
+    "cells_over_1e-6": 0,
+    "max_abs_entry_cost_diff_usd": 0.0,
+    "max_abs_exit_proceeds_diff_usd": 0.0,
+    "iv_ratio_by_scenario": {
+     "HALF_MOVE_IF_REACHED:1.0": 176,
+     "INVALIDATION_AT_CHECKPOINT:1.0": 190,
+     "STALL:1.0": 193,
+     "STALL_IV_DOWN:0.8": 197,
+     "TARGET_IF_REACHED:1.0": 184,
+     "TARGET_IV_DOWN:0.8": 192,
+     "TARGET_IV_UP:1.25": 193,
+     "TARGET_WIDE_EXIT:1.0": 175
+    },
+    "examples_over_tolerance": [],
+    "seconds": 7.0
+   },
+   "note": "1,500 of 13,504 priced cells sampled at random (seed 7). With domain.option_valuation.option_value(style=AMERICAN), actual exit dates, calendar days over 365, entry_cost_usd_per_share and exit_proceeds_usd_per_share, Lane B reproduces model value, entry cost and exit proceeds with zero difference. IV stresses are exactly 0.8x and 1.25x. trade_prep.py and multiple_matrix.py still use their own European formula, 1.4 days a session, no fees and a fixed 10-point IV step: they are not yet aligned."
+  },
+  "LB4": {
+   "result": "PASS",
+   "detail": "Missing evidence stays blank, never zero: monetisation_20_n_q50 blank on 2,536 and filled on 41; evidence counts blank on 566 (no unique identity) and filled on 2,011; state UNASSESSED_NO_OBSERVED_HIT_QUANTILE on 1,970. No name is dropped for missing n. Lane B reads none of these as a probability."
+  },
+  "LB5": {
+   "result": "PASS",
+   "detail": {
+    "states": {
+     "STALE": 6
+    },
+    "row_basis": {
+     "FROZEN_SNAPSHOT": 6
+    },
+    "identity_revision_contract_verdict_note_preserved": true,
+    "order_preserved": true,
+    "sample_file_unchanged": true,
+    "archive_sha_equals_sample": true,
+    "counterpart_shown_not_substituted": true
+   },
+   "note": "Against the earlier revision the six entries were CURRENT (earlier result). Against this revision they are STALE and kept as selected, not rebound. Same-ticker, different-contract and different-revision handling is covered by test_laneb_selection_receive.py (16 tests)."
+  },
+  "LB6": {
+   "result": "OPEN_CODEX",
+   "detail": "M4 stands: the saved inventory's field names differ from the field contract and 15.5% of quotes carry IV exactly 0. Not adopted by Lane B. When it is, IV 0 is treated as unavailable, bid 0 as a real no-buyer observation, and scope and truncation are kept visible."
+  },
+  "LB7": {
+   "result": "PARTIAL",
+   "detail": {
+    "packet_file_sha_matches_its_name": true,
+    "packet_rows": 2716,
+    "handoff_rows_equal_to_frozen_packet": 2577,
+    "handoff_rows_differing_from_packet": 0,
+    "handoff_rows_with_no_packet_identity": 0,
+    "handoff_rows_with_explicit_identity_missing_reason": 566,
+    "new_morning_quote_independence": "NOT_TESTED_NO_MORNING_RUN_IN_REPLAY"
+   },
+   "note": "Every published assessment on the hand-off equals its frozen packet row. Independence from a new Morning quote cannot be tested here: the replay holds no Morning run."
+  },
+  "LB8": {
+   "result": "THIS_FILE"
+  }
+ },
+ "mismatches": [
+  {
+   "test_id": "LB2",
+   "run_id": "20261121_222919",
+   "revision": "61bc630a25f2477b9fbd03f13782463b",
+   "identity": "120 prefill rows; 6 selection rows",
+   "field": "thesis_id, trade_lane_candidate_id, evening_assessment_route, evening_assessment_id, evening_assessment_version, reference_session, quote_timestamp_utc",
+   "expected": "carried on the triage prefill and the selection prefill",
+   "actual": "on the hand-off only; the prefills carry ledger_id, exact OCC and lab_revision",
+   "disposition": "Lane B adds the columns; no population or ranking change (M3)",
+   "owner": "Claude"
+  },
+  {
+   "test_id": "LB3",
+   "run_id": "20261121_222919",
+   "revision": "61bc630a25f2477b9fbd03f13782463b",
+   "identity": "777 hand-off rows, e.g. NXT 111.6176 vs 137.471",
+   "field": "target",
+   "expected": "one agreed name per level",
+   "actual": "card target = anticipated_level_q50; Lane B target = anticipated_level; they differ on 777 rows",
+   "disposition": "ACK to agree names and mappings; no relabelling until then (M1)",
+   "owner": "ACK"
+  },
+  {
+   "test_id": "LB3",
+   "run_id": "20261121_222919",
+   "revision": "61bc630a25f2477b9fbd03f13782463b",
+   "identity": "all rows with scenarios",
+   "field": "valuation basis of trade_prep.py and multiple_matrix.py",
+   "expected": "shared American pricer, actual XNYS exit dates, calendar days/365, ask plus opening fee, model less half spread less closing fee, IV 0.8x and 1.25x",
+   "actual": "own European formula, 1.4 calendar days a session, no fees, IV less 10 points; median +0.9% on the target case",
+   "disposition": "Lane B reads the published scenarios for saved quotes and calls domain.option_valuation for live quotes; its own formula is retired (M2)",
+   "owner": "Claude"
+  },
+  {
+   "test_id": "LB6",
+   "run_id": "20261121_222919",
+   "revision": "9600f199d4a7492d9fc5e12fa8f882a8",
+   "identity": "594,981 quotes, session 2026-11-20",
+   "field": "available_contracts_both_sides contract fields; iv",
+   "expected": "field contract names; unavailable IV marked with a reason",
+   "actual": "option_symbol / side / updated_ts; no expiry, delta, mid, spread_pct, gate_failed; iv = 0 on 92,270 quotes",
+   "disposition": "Codex reconciles the schema and normalises zero IV before adoption (M4)",
+   "owner": "Codex"
+  },
+  {
+   "test_id": "LB7",
+   "run_id": "20261121_222919",
+   "revision": "61bc630a25f2477b9fbd03f13782463b",
+   "identity": "all rows",
+   "field": "frozen Evening assessment after a new Morning quote",
+   "expected": "unchanged",
+   "actual": "not tested: no Morning run in the replay",
+   "disposition": "test on the first Morning run after release",
+   "owner": "Codex and Claude"
+  },
+  {
+   "test_id": "N1",
+   "run_id": "20261121_222919",
+   "revision": "61bc630a25f2477b9fbd03f13782463b",
+   "identity": "all 2,577 rows",
+   "field": "required_monitoring, monitoring_reason, monitoring_execution_authority, thesis_reassessment_status, thesis_reassessment_reason, thesis_reassessment_event_time_utc, thesis_reassessment_source_url, ranking_score_source, ranking_score_100, ranking_score_eod_50",
+   "expected": "present, as on the live publication 925c8bc5 (one live row carries REASSESSMENT_REQUIRED with its source)",
+   "actual": "absent from the candidate publication",
+   "disposition": "Codex confirms the candidate is rebuilt on the current live tree, or that these fields are restored, before promotion. Lane B's scripts do not read them",
+   "owner": "Codex"
+  }
+ ],
+ "not_tested": [
+  "The valuer stop and forecast fixes inside Options Intelligence (no pipeline rerun)",
+  "The Lab card as displayed (fields read, page not opened)",
+  "Codex's 174-test regression suite (not run by Claude)"
+ ],
+ "decisions_for_ack": [
+  "Names for the two levels now both called target (M1)",
+  "Whether the 1 to 20-session window uses the median arrival or the governed planned hold",
+  "The runway rule Lane B uses when it chooses a contract",
+  "Whether triage covers all 346 ready Lane-A names or the first 120"
+ ],
+ "lane_b_position": "No population, ranking, selection or expiry-policy change. Supplementary routes are labels on the row. From Lane B's side nothing blocks promotion of the additive fields once N1 is answered; Lane B starts reading the new fields only after M1 to M4 are settled."
+}

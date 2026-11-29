@@ -1,0 +1,12 @@
+{
+  "version": "multiple_matrix_settings_v2",
+  "approved": "ACK 21 Nov 2026 (AVS-ENH-2026-11-21 E-02, E-03, E-08); v2 ACK 22 Nov 2026: prices, costs and IV stresses come from the shared valuation engine.",
+  "sd_moves": [1, 2, 3],
+  "sessions_held": [3, 10],
+  "sd_horizon_sessions": 10,
+  "multiples_named": [2, 5, 10],
+  "sessions_per_year": 252,
+  "iv_stress": "Not set here. The governed relative stress in config/governed_constants_v1.json (contract_economics.iv_stress): lower, unchanged, and the reciprocal higher.",
+  "costs_and_time": "Not set here. Entry, exit and fees come from domain/option_valuation.py; time left is actual calendar days from the XNYS exit date to expiry, over 365.",
+  "rate_when_not_on_handoff": null
+}

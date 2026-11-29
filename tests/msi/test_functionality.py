@@ -342,7 +342,7 @@ class F05CrossedAndZeroBidQuotes(unittest.TestCase):
         self.assertEqual(record["quote_quality"], "ONE_SIDED")  # matches design §8.2
         self.assertFalse(record["executable_now"])  # matches "non-executable"
         self.assertIn("ZERO_BID", record["quality_flags"])  # matches design §18 wording
-        self.assertEqual(record["mid"], 1.5)  # mid = ask / 2
+        self.assertIsNone(record["mid"])  # IV fix F1 (ACK 28 Nov 2026): no bid, no price (was mid = ask / 2)
 
     def test_design_sections_8_2_and_18_are_not_actually_contradictory(self):
         """Documented finding, not a functional bug: §8.2 states

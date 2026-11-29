@@ -799,11 +799,15 @@ IV_VOL_OF_VOL_HIGH          = 0.30   # std(daily_iv_changes) > 30% → UNCERTAIN
 IV_DIRECTION_RISE_THRESHOLD = 0.05   # IV rising >5% over 5d → RISING (tailwind)
 IV_DIRECTION_FALL_THRESHOLD = -0.05  # IV falling >5% over 5d → FALLING (headwind)
 
-# ── ENHANCEMENT: IV Skew thresholds ──────────────────────────────────────────
-# Risk reversal = 25d put IV − 25d call IV (positive = puts more expensive = normal equities)
-SKEW_STEEP_PUT_THRESHOLD    = 5.0    # RR > 5 pts = steep put skew → confirms PUT thesis
-SKEW_EXTREME_PUT_THRESHOLD  = 15.0   # RR > 15 pts for CALL = expensive crash fear → headwind
-SKEW_CALL_SKEWED_THRESHOLD  = -2.0   # RR < -2 pts = calls more expensive → unusual bullish demand
+# ── IV Skew label thresholds (IV fix F6, ACK 28 Nov 2026: versioned config, values unchanged) ────────────────
+# Risk reversal = 25d put IV − 25d call IV (positive = puts more expensive = normal equities). Labels only: skew is a
+# cost to the buyer shown on the card, never a direction point (F7, D3).
+_GOVERNED_VOL = json.loads((Path(__file__).resolve().parents[1] / "config" / "governed_constants_v1.json").read_text(encoding="utf-8-sig"))
+SKEW_STEEP_PUT_THRESHOLD    = float(_GOVERNED_VOL["iv_skew_labels"]["steep_put_vol_pts"])
+SKEW_NORMAL_PUT_THRESHOLD   = float(_GOVERNED_VOL["iv_skew_labels"]["normal_put_vol_pts"])
+SKEW_CALL_SKEWED_THRESHOLD  = float(_GOVERNED_VOL["iv_skew_labels"]["call_skewed_vol_pts"])
+VOL_STAND_DOWN_IVP_252      = float(_GOVERNED_VOL["vol_stand_down"]["ivp_252_above"])
+VOL_STAND_DOWN_IV_VS_HV     = float(_GOVERNED_VOL["vol_stand_down"]["iv_vs_hv_above"])
 
 # ── ENHANCEMENT: Volume confirmation thresholds ───────────────────────────────
 VOL_CONFIRM_STRONG          = 1.5    # vol_ratio > 1.5 → institutional participation
@@ -1770,7 +1774,8 @@ def _normalise_option_quote(bid_raw: Any, ask_raw: Any, mid_raw: Any) -> Dict[st
     elif bid == 0 and ask is not None and ask > 0:
         quality = "ONE_SIDED"
         flags.append("ZERO_BID")
-        mid = ask / 2.0
+        # IV fix F1 (ACK 28 Nov 2026): no bid, no price. Half the ask is not a price.
+        mid = None
     elif bid is not None and ask is not None and bid > 0 and ask > 0:
         quality = "TWO_SIDED"
         mid = (bid + ask) / 2.0
@@ -1778,6 +1783,8 @@ def _normalise_option_quote(bid_raw: Any, ask_raw: Any, mid_raw: Any) -> Dict[st
         quality = "INCOMPLETE"
 
     spread_pct = quote_spread_fraction(bid, ask) if quality != "INVALID" else None
+    price_state = {"TWO_SIDED": "MID_OF_TWO_SIDED_QUOTE", "ONE_SIDED": "NO_BID", "INVALID": "INVALID_QUOTE"}.get(
+        quality, "PROVIDER_MID_INCOMPLETE_QUOTE" if mid is not None else "NO_PRICE")
     return {
         "bid": bid,
         "ask": ask,
@@ -1786,6 +1793,7 @@ def _normalise_option_quote(bid_raw: Any, ask_raw: Any, mid_raw: Any) -> Dict[st
         "quote_quality": quality,
         "quality_flags": tuple(flags),
         "quote_fields_complete": quality == "TWO_SIDED",
+        "price_state": price_state,
     }
 
 
@@ -1904,8 +1912,20 @@ def enrich_contract_with_real_quotes(contract: Dict) -> Dict:
 
         enriched = dict(contract)   # shallow copy — don't mutate original
 
+        # IV fix F2 (ACK 28 Nov 2026): a newer quote that lost a side never erases the last real two-sided quote;
+        # it is kept beside the newer observation with its own time.
+        if quote["quote_quality"] != "TWO_SIDED" and _positive_quote(contract.get('bid')) and _positive_quote(contract.get('ask')):
+            _prev_bid, _prev_ask = float(contract['bid']), float(contract['ask'])
+            enriched['last_two_sided_bid'] = _prev_bid
+            enriched['last_two_sided_ask'] = _prev_ask
+            enriched['last_two_sided_mid'] = round((_prev_bid + _prev_ask) / 2.0, 6)
+            enriched['last_two_sided_quote_timestamp_utc'] = contract.get('quote_timestamp_utc')
+
         if mid is not None and float(mid) > 0:
             enriched['mark']          = float(mid)
+        elif quote["quote_quality"] != "TWO_SIDED":
+            enriched['mark']          = None      # IV fix F1: no bid, no price
+        enriched['price_state'] = quote["price_state"]
         enriched['mark_synthetic'] = quote["quote_quality"] != "TWO_SIDED"
         enriched['quote_quality'] = quote["quote_quality"]
         enriched['quality_flags'] = list(quote["quality_flags"])
@@ -2725,37 +2745,38 @@ def _resolve_contract_expiry_dte(contract: dict) -> Tuple[Optional[str], Optiona
         expiry = str(expiry)[:10]
     return expiry, dte
 
-def _derive_eod_spread(mark, ivp, ois_score, dte):
-    """
-    Derive bid/ask from mark when real quotes are unavailable.
-    Returns (bid, ask, spread_source). The provenance is explicit so downstream
-    layers can haircut synthetic microstructure instead of treating it as live.
-    """
-    try:
-        mark_f = float(mark)
-    except Exception:
-        return None, None, 'UNAVAILABLE'
-    if pd.isna(mark_f) or mark_f <= 0:
-        return None, None, 'UNAVAILABLE'
+def _resolve_contract_spread(contract: Dict) -> Tuple[Optional[float], Optional[float], str, Optional[str]]:
+    """The contract's bid and ask as observed, or UNAVAILABLE with the cause. Never estimated.
 
-    ivp_label = str(ivp or '').upper().strip()
-    if ivp_label == 'CHEAP':
-        spread_factor = 0.04
-    elif ivp_label == 'FAIR':
-        spread_factor = 0.06
+    IV fix F3 (ACK 28 Nov 2026): the earlier helper derived a bid and ask from the mark, scaled by the Options
+    Intelligence score (a sentiment score setting a microstructure estimate) and wrote them over the real fields. It is
+    retired. A missing side is shown as missing; the quote's own fields are never overwritten.
+    Returns (bid, ask, spread_source, missing_cause).
+    """
+    def _f(value):
+        try:
+            number = float(value)
+            return number if math.isfinite(number) else None
+        except (TypeError, ValueError):
+            return None
+
+    bid, ask = _f(contract.get('bid')), _f(contract.get('ask'))
+    if bid is not None and ask is not None and bid > 0 and ask > 0:
+        return bid, ask, 'MD_REAL', None
+    flags = _quote_flags(contract.get('quality_flags'))
+    if str(contract.get('quote_quality') or '').upper() == 'INVALID' or (bid is not None and ask is not None and bid > ask):
+        cause = 'INVALID_QUOTE'
+    elif bid == 0 or 'ZERO_BID' in flags:
+        cause = 'NO_BID'
+    elif bid is None and ask is None:
+        cause = 'BID_AND_ASK_MISSING'
+    elif bid is None:
+        cause = 'BID_MISSING'
+    elif ask is None or ask <= 0:
+        cause = 'ASK_MISSING'
     else:
-        spread_factor = 0.10
-
-    try:
-        ois_f = float(ois_score)
-    except Exception:
-        ois_f = 50.0
-    ois_weight = max(0.5, 1.0 - (ois_f / 200.0))
-
-    half_spread = mark_f * spread_factor * ois_weight
-    bid = round(max(0.01, mark_f - half_spread), 2)
-    ask = round(max(bid + 0.01, mark_f + half_spread), 2)
-    return bid, ask, 'OI_DERIVED'
+        cause = 'NOT_TWO_SIDED'
+    return bid, ask, 'UNAVAILABLE', cause
 
 def fetch_chain_md(ticker: str) -> pd.DataFrame:
     """
@@ -4333,7 +4354,7 @@ def compute_iv_skew(chain_df: pd.DataFrame, spot: float) -> Dict:
 
     if rr > SKEW_STEEP_PUT_THRESHOLD:
         label = 'STEEP_PUT_SKEW'
-    elif rr > 2.0:
+    elif rr > SKEW_NORMAL_PUT_THRESHOLD:
         label = 'NORMAL_PUT_SKEW'
     elif rr >= SKEW_CALL_SKEWED_THRESHOLD:
         label = 'FLAT_SKEW'
@@ -7474,15 +7495,8 @@ def compute_ois(ctx: Dict, iv_ctx: Dict, econ: Dict,
     elif iv_direction == 'FALLING' and ivp and ivp > IVP_CHEAP_MAX:
         score += 1  # falling expensive vol = mean reversion helps long options slightly
 
-    # Skew scoring
-    if skew_label == 'STEEP_PUT_SKEW' and direction == 'PUT':
-        score += 5; pos.append(f"Put skew steep (RR={rr_val:.1f}pts) — institutions hedging downside, confirms PUT thesis (+5)")
-    elif skew_label == 'STEEP_PUT_SKEW' and direction == 'CALL' and rr_val and rr_val > SKEW_EXTREME_PUT_THRESHOLD:
-        score -= 5; neg.append(f"Extreme put skew (RR={rr_val:.1f}pts) — crash fear dominates; call premium relatively cheap but dangerous environment")
-    elif skew_label == 'CALL_SKEWED' and direction == 'CALL':
-        score += 3; pos.append(f"Call skew present (RR={rr_val:.1f}pts) — unusual bullish demand in options (+3)")
-    elif skew_label == 'CALL_SKEWED' and direction == 'PUT':
-        score -= 2; neg.append(f"Call skewed market contradicts PUT thesis")
+    # Skew (IV fix F7, ACK 28 Nov 2026, D3): a cost to the buyer, never a direction point. The steep-put-skew +5 for
+    # a put, the extreme-skew -5 for a call and the call-skew +3 / -2 are retired. Skew stays on the card as a cost.
 
     # Term structure
     if term == 'CONTANGO':
@@ -7491,7 +7505,7 @@ def compute_ois(ctx: Dict, iv_ctx: Dict, econ: Dict,
         score -= 2; neg.append("Term structure backwardation — near-term vol elevated vs back end")
 
     # Hard gate: 252d IVP at annual high with expensive IV — STAND_DOWN trigger
-    if ivp_252 is not None and ivp_252 > 0.85 and iv_vs_hv is not None and iv_vs_hv > 1.20:
+    if ivp_252 is not None and ivp_252 > VOL_STAND_DOWN_IVP_252 and iv_vs_hv is not None and iv_vs_hv > VOL_STAND_DOWN_IV_VS_HV:
         score -= 8; neg.append(f"VOL_STRUCTURALLY_EXPENSIVE: 252d IVP={ivp_252:.0%} annual high + IV/HV={iv_vs_hv:.2f} — buying premium unjustified")
 
     # ── [B] STRUCTURAL ALIGNMENT (22 pts) ─────────────────────────────────────
@@ -9059,24 +9073,11 @@ def process_ticker(signal_row: pd.Series, macro_context: Optional[Dict[str, Any]
     if resolved_dte is not None:
         contract['dte'] = resolved_dte
 
-    resolved_bid = _oi_float(contract.get('bid'))
-    resolved_ask = _oi_float(contract.get('ask'))
-    spread_source = 'MD_REAL' if resolved_bid is not None and resolved_ask is not None else None
-    if resolved_bid is None or resolved_ask is None:
-        resolved_bid, resolved_ask, spread_source = _derive_eod_spread(
-            contract.get('mark') or contract.get('mid'),
-            iv_ctx.get('ivp_label'),
-            ois,
-            contract.get('dte'),
-        )
-        if resolved_bid is not None:
-            contract['bid'] = resolved_bid
-        if resolved_ask is not None:
-            contract['ask'] = resolved_ask
-    if spread_source is None:
-        spread_source = 'UNAVAILABLE'
+    # IV fix F3 (ACK 28 Nov 2026): the quote as observed, or UNAVAILABLE with its cause; never a spread from a score.
+    resolved_bid, resolved_ask, spread_source, missing_cause = _resolve_contract_spread(contract)
     contract['spread_source'] = spread_source
-    if _oi_float(contract.get('spread_pct')) is None and resolved_bid is not None and resolved_ask is not None:
+    contract['quote_missing_cause'] = missing_cause
+    if spread_source == 'MD_REAL' and _oi_float(contract.get('spread_pct')) is None:
         resolved_mid = _oi_float(contract.get('mark')) or _oi_float(contract.get('mid')) or ((resolved_bid + resolved_ask) / 2.0)
         if resolved_mid and resolved_mid > 0:
             spread_fraction = quote_spread_fraction(resolved_bid, resolved_ask)
@@ -10957,6 +10958,15 @@ def run_options_layer(
         columns=CONTRACT_REJECTION_LOG_COLUMNS,
     ).to_csv(_rej_path, index=False)
     print(f"[SAVE] {_rej_path} ({len(_rejection_rows)} contract rejections logged)")
+
+    # IV fix F4 (ACK 28 Nov 2026): why each quote is missing, by cause, every run. A record only; a failure here is
+    # printed and never stops the run.
+    try:
+        from contracts.quote_missing_causes import write_run_summary
+        _tested_log = Path(output_dir) / f"contracts_tested_{run_id}.jsonl"
+        print(f"[SAVE] {write_run_summary(_tested_log)} (missing-quote causes)")
+    except Exception as _causes_error:
+        print(f"[WARN] missing-quote causes not recorded: {_causes_error}")
 
     # Enriched vanguard — write options fields back to vanguard CSV
     options_fields = [

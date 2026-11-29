@@ -1,0 +1,30 @@
+{
+  "version": "triage_assessment_v1",
+  "approved": "ACK 22 Nov 2026, Enhancements/TRIAGE_ASSESSMENT_CRITERIA_DRAFT_20261122.md, all seven recommendations as drafted.",
+  "authority": "Advisory. Orders and labels names for the triage chat and ACK. Never removes a name, never changes a Lab verdict, rank or contract, never grants entry.",
+  "window_sessions": 20,
+  "window_clock": "median arrival (anticipated_sessions_q50). The long hold (planned_hold_sessions) sets how much time to buy.",
+  "level_names": {"anticipated_level_q50": "First target (median arrival)", "anticipated_level": "Full target (original Lab)"},
+  "level_names_source": "Codex evening_target_roles_v1 (Enhancements/EVENING_TARGET_INVENTORY_CONTRACT_20261122.json): one vocabulary on the card and in Lane B.",
+  "full_target_pricing": "Lane B's own assumption, labelled on the row: the full target reached by the end of the long hold. The Lab publishes the full target as a reference with no arrival clock and the Evening card does not price it.",
+  "inventory_schema": "contract_comparison_inventory_v1 (gzip JSONL). A quote is usable only when quote_state is SAVED_TWO_SIDED_REFERENCE and iv_state is AVAILABLE_SAVED_VALUE. The earlier raw file is still read, with zero IV treated as missing.",
+  "groups": {"READY_FOR_HUMAN_REVIEW": "READY", "WAIT_TRIGGER": "WAITING"},
+  "lane": "A",
+  "liquid_tiers": ["A", "B"],
+  "runway_buffer": "governed: config/governed_constants_v1.json contract_crossing_scenario monitor_buffer_sessions + exit_buffer_sessions",
+  "runway_classes": ["FULL", "MEDIAN_ONLY", "SHORT"],
+  "assessment_contract_rule": "Among liquid contracts of the best runway class on the thesis side, the highest net return at the first target on the median-arrival date. The Lab's contract is always shown beside it.",
+  "state_order": ["TRADEABLE_WITHIN_20", "TRADEABLE_LONGER", "WAITING_FOR_TRIGGER", "NO_LIQUID_CONTRACT", "ASSESSMENT_INCOMPLETE", "THESIS_CLOSED"],
+  "order": ["state", "net return at the first target, highest first", "entry closeness", "board money for the side", "Lab rank"],
+  "money_order": ["WITH", "MIXED", "AGAINST"],
+  "side_change_rule": "The chat may put the other side first only when board money is against the Lab's side and at least two measured price items agree. A side change is a flag, never a reason to rank higher.",
+  "chat_batches": "From 25 Nov 2026 (ACK, Enhancements/LANEB_TRIAGE_QUEUE_DESIGN_20261125.md): the chat triages the triage queue, which is this assessment's order cut into sections. The 22 Nov trial week on the Lab's batches 1 to 4 was ended early on measured triage effort (46 and 81 of 120 chat rows had no liquid contract on 23 and 25 Nov), not on a finding that this order picks better trades. The Lab batches stay available as a fallback.",
+  "queue": {
+    "sections": {"TRADEABLE": ["TRADEABLE_WITHIN_20", "TRADEABLE_LONGER"], "WAITING": ["WAITING_FOR_TRIGGER"]},
+    "triage": {"TRADEABLE": "FULL", "WAITING": "TRIGGER_WATCH"},
+    "max_names": 180,
+    "batch_size": 30,
+    "ceiling_rule": "Every TRADEABLE name is queued. WAITING names are queued in the assessment's order until the queue holds max_names. A name over the ceiling stays in the file as NOT_QUEUED with that reason."
+  },
+  "premium_cap": "A label on the contract (day_settings.json cap), never a filter."
+}

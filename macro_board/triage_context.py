@@ -360,8 +360,9 @@ def board_ticker_impact(intel: Mapping, handoff_root: Path, cfg: Mapping, *, lin
         handoff = pd.read_csv(folder / "handoff.csv", low_memory=False,
                               dtype={"lb_ledger_id": str, "ticker": str, "contract_symbol": str})
         triaged = []
-        for f in sorted(folder.glob(f"batch*_triage_{session}.csv")):
-            m = re.match(r"batch(\d+)_triage_", f.name)
+        # batch = a Lab batch, queue = a triage-queue batch (ACK 25 Nov 2026): both are triage files; the number is the file's own
+        for f in sorted(folder.glob(f"batch*_triage_{session}.csv")) + sorted(folder.glob(f"queue*_triage_{session}.csv")):
+            m = re.match(r"(?:batch|queue)(\d+)_triage_", f.name)
             t = pd.read_csv(f, dtype=str, keep_default_na=False)
             for r in t.to_dict("records"):
                 triaged.append({"batch": int(m.group(1)), "deep_mine_rank": r.get("deep_mine_rank", ""),

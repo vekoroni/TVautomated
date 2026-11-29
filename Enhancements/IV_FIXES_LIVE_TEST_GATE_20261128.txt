@@ -1,0 +1,95 @@
+FILE data/scratch/workaround/test_laneb_card_blocks_and_exits.py :: 18 passed in 0.62s
+FILE data/scratch/workaround/test_laneb_card_strategies.py :: 19 passed in 22.23s
+FILE data/scratch/workaround/test_laneb_card_strategy_block.py :: 6 passed in 0.36s
+FILE data/scratch/workaround/test_laneb_check_triage.py :: 21 passed in 2.58s
+FILE data/scratch/workaround/test_laneb_check_triage_reads.py :: 2 passed in 2.00s
+FILE data/scratch/workaround/test_laneb_contradiction_reads.py :: 11 passed in 0.41s
+FILE data/scratch/workaround/test_laneb_trade_prep.py :: 26 passed in 25.29s
+FILE data/scratch/workaround/test_laneb_triage_assessment.py :: 36 passed in 5.38s
+FILE tests/msi/test_computation.py :: 29 passed, 1 skipped, 3 subtests passed in 2.94s
+FILE tests/msi/test_flow.py :: 19 passed, 1 skipped in 10.97s
+FILE tests/msi/test_functionality.py :: ....s....................
+FILE tests/msi/test_logic.py :: ....................
+FILE tests/msi/test_regression.py :: 29 passed, 52 subtests passed in 193.91s (0:03:13)
+FILE tests/test_actuarial_evidence_wiring.py :: 27 passed in 8.86s
+FILE tests/test_avs_a1_aged_share_price.py :: 5 passed in 6.89s
+FILE tests/test_avs_b6_sample_quality.py :: 4 passed in 11.53s
+FILE tests/test_avs_d01_d13_target_reachability.py :: 9 passed in 8.96s
+FILE tests/test_avs_d13_rr_underlying_reachable.py :: 5 passed in 6.01s
+FILE tests/test_avs_direction_unvalidated_label.py :: 5 passed in 4.56s
+FILE tests/test_avs_e15_spread_units.py :: 10 passed in 9.36s
+FILE tests/test_avs_ev2_retired.py :: 4 passed in 2.42s
+FILE tests/test_avs_fix_001_w33_contract_rejection_taxonomy.py :: 24 passed, 9 subtests passed in 12.87s
+FILE tests/test_avs_fix_002_stage6_outcome_learning.py :: 2 failed, 20 passed in 13.19s
+   FAILED tests/test_avs_fix_002_stage6_outcome_learning.py::TestStage6StoredRunReplay::test_stored_lab_population_is_replayable_without_model_activation[20260910_150045-2026-09-09]
+   FAILED tests/test_avs_fix_002_stage6_outcome_learning.py::TestStage6StoredRunReplay::test_stored_lab_population_is_replayable_without_model_activation[20260911_115904-2026-09-10]
+FILE tests/test_avs_fix_002_stages2_5.py :: 2 failed, 77 passed in 14.92s
+   FAILED tests/test_avs_fix_002_stages2_5.py::TestStoredRunReplay::test_stored_macro_rate_and_options_population_replay[20260910_150045]
+   FAILED tests/test_avs_fix_002_stages2_5.py::TestStoredRunReplay::test_stored_macro_rate_and_options_population_replay[20260911_115904]
+FILE tests/test_avs_int001_scenario_interpreter_war.py :: 22 passed, 1 skipped in 10.77s
+FILE tests/test_avs_l4_gex_display_only_gate.py :: 5 passed in 10.32s
+FILE tests/test_avs_phantom_writes_own_fields.py :: 2 passed in 18.25s
+FILE tests/test_avs_quote_age_disclosed_not_gated.py :: 6 passed in 7.52s
+FILE tests/test_avs_rr_removed_from_scoring.py :: 6 passed in 4.14s
+FILE tests/test_avs_runway_no_estimate_and_hold_lineage.py :: 16 passed in 4.19s
+FILE tests/test_avs_runway_pooled_and_vol_fallback.py :: 8 passed in 3.76s
+FILE tests/test_avs_sd003_blocker_closure.py :: 7 passed in 2.57s
+FILE tests/test_avs_sot_s0_characterisation.py :: 9 passed in 2.65s
+FILE tests/test_b1_shadow_valuer_forecast_source.py :: 9 passed in 4.54s
+FILE tests/test_book_integrity_leftovers_l1_l2_l3.py :: 24 passed in 6.02s
+FILE tests/test_book_integrity_reselected_liquidity.py :: 17 passed in 3.07s
+FILE tests/test_broker_quote_observation.py :: 8 passed, 7 subtests passed in 2.28s
+FILE tests/test_contract_selection_horizon_not_a_gate.py :: 28 passed in 5.52s
+FILE tests/test_contract_value_selection.py :: 10 passed in 4.86s
+FILE tests/test_crossing_no_operational_effect.py :: 10 passed in 5.88s
+FILE tests/test_d6_d7_gex_macro_display_only.py :: 3 passed in 3.86s
+FILE tests/test_dynamic_options_non_discard_policy.py :: 4 passed in 2.06s
+FILE tests/test_dynamic_session_phase2.py :: 15 passed in 4.51s
+FILE tests/test_eod_options_research_handoff.py :: 5 passed in 2.95s
+FILE tests/test_ev3_options_handoff.py :: 38 passed in 4.09s
+FILE tests/test_ev3_stage0.py :: 13 passed in 1.59s
+FILE tests/test_ev_engine_v3.py :: 20 passed in 2.00s
+FILE tests/test_evening_target_inventory_contract.py :: 25 passed in 0.98s
+FILE tests/test_evening_valuer_ladder.py :: 1 failed, 8 passed in 4.42s
+   FAILED tests/test_evening_valuer_ladder.py::test_inventory_truncation_is_per_side_and_explicit
+FILE tests/test_f7_call_put_iv_spread.py :: 3 passed in 5.09s
+FILE tests/test_f7_delta_weighted_pcr.py :: 13 passed in 4.11s
+FILE tests/test_governed_dte_policy_alignment.py :: 9 passed in 4.78s
+FILE tests/test_handoff_contract_audit.py :: 3 passed in 1.75s
+FILE tests/test_ila_selected_contract_identity.py :: 1 failed, 6 passed in 4.20s
+   FAILED tests/test_ila_selected_contract_identity.py::test_fix_adds_only_the_two_identity_fields
+FILE tests/test_lab_priority_and_journal_ev_no_legacy.py :: 8 passed in 2.45s
+FILE tests/test_lab_publication_disclosures.py :: 9 passed in 3.41s
+FILE tests/test_layer3_price_history_integrity.py :: 7 passed, 14 warnings in 2.34s
+FILE tests/test_layer3_volatility_leftovers.py :: 27 passed, 18 warnings in 3.68s
+FILE tests/test_long_option_policy.py :: 3 passed in 2.09s
+FILE tests/test_morning_marketdata_stock_price.py :: 5 passed in 1.99s
+FILE tests/test_msi_agent1_data_foundation.py :: 12 passed in 3.15s
+FILE tests/test_msi_morning_capture.py :: 5 passed in 1.83s
+FILE tests/test_msi_options_chain_v2_integration.py :: 2 passed in 3.81s
+FILE tests/test_msi_provider_fixtures.py :: 2 passed in 1.76s
+FILE tests/test_msi_quote_and_size_lineage.py :: 6 passed in 2.18s
+FILE tests/test_no_invented_option_price_20261128.py :: 7 passed in 3.87s
+FILE tests/test_options_crossed_quote_integration.py :: 8 passed in 3.85s
+FILE tests/test_options_liquidity_lifecycle.py :: 38 passed in 0.56s
+FILE tests/test_options_research_contract.py :: 11 passed in 3.79s
+FILE tests/test_ot1_direction_claims.py :: 4 passed in 2.09s
+FILE tests/test_ot6_iv_labels.py :: 7 passed in 4.39s
+FILE tests/test_p5_dropoff_dispositions.py :: 6 passed in 2.03s
+FILE tests/test_p8_intraday_completeness.py :: 13 passed in 5.96s
+FILE tests/test_phantom_advisory_capture.py :: 27 passed in 5.96s
+FILE tests/test_phantom_scoring_reliability.py :: 15 passed in 4.94s
+FILE tests/test_pse_retired_authority.py :: 10 passed in 1.46s
+FILE tests/test_quote_missing_causes_20261128.py :: 4 passed in 0.45s
+FILE tests/test_research_score_handoff.py :: 10 passed in 2.18s
+FILE tests/test_skew_is_a_cost_not_a_direction_20261128.py :: 4 passed in 5.50s
+FILE tests/test_war_advisory_only_authority.py :: 11 passed in 2.52s
+FILE tests/test_war_exact_contract_quote_join.py :: 20 passed in 2.16s
+FILE tests/test_war_report_assembler.py :: 5 passed in 2.05s
+FILE tests/test_war_report_provenance.py :: 8 passed in 0.59s
+FILE tests/test_wbs_eod_advisory_contract.py :: 3 passed in 3.22s
+FILE tests/test_worker3_avshunter_source_bridge.py :: 21 passed, 8 subtests passed in 9.07s
+FILE tests/test_wp1_expression_tradeability_rules.py :: 13 passed in 4.87s
+FILE tests/test_wp1_select_best_contract_characterisation.py :: 1 passed in 4.61s
+FILE tests/test_ws2_trigger_spine.py :: 6 passed in 3.14s
+DONE

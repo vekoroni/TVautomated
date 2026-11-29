@@ -164,10 +164,144 @@ def check_macro(T: pd.DataFrame, macro: dict, tag: str, warns: list, notes: list
     notes.append(f"{tag} macro: {matched} of {len(T)} rows match the board macro context")
 
 
+def load_reads(folder: Path, session: str, warns: list, notes: list) -> dict | None:
+    """The contradiction reads by ledger_id (triage_assessment.py writes them), or None with one WARN when missing."""
+    path = folder / f"contradiction_reads_{session}.json"
+    if not path.is_file():
+        warns.append(f"contradiction reads not built for {session} ({path.name} missing in {folder.name}): run triage_assessment.py; "
+                     "the deep dives have no reads to answer, which is not the same as none firing")
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8")).get("names") or {}
+    except (OSError, ValueError) as error:
+        warns.append(f"contradiction reads unreadable ({path.name}): {error}")
+        return None
+
+
+def check_reads(T: pd.DataFrame, reads: dict, tag: str, warns: list, notes: list) -> None:
+    """WARN only (ACK 28 Nov 2026, R-D1): each fired or partial warned read on a triage row is a line the card must answer.
+    Which reads are warned is config/contradiction_reads_v1.json warn_reads; R2 is held back."""
+    if "ledger_id" not in T.columns:
+        return
+    import contradiction_reads
+    settings = contradiction_reads.load_settings()
+    named = 0
+    for _, row in T.sort_values("_rank").iterrows():
+        lines = contradiction_reads.warn_lines(reads.get(s(row.get("ledger_id"))) or {}, settings)
+        warns.extend(lines)
+        named += bool(lines)
+    notes.append(f"{tag} reads: {named} of {len(T)} rows carry a warned contradiction read ({', '.join(settings['warn_reads'])}; "
+                 f"held back: {', '.join(settings['held_back_from_warn'])})")
+
+
+def check_watchlist(T: pd.DataFrame, H: pd.DataFrame, tag: str, warns: list, notes: list) -> None:
+    """WARN only (ACK 25 Nov 2026, design W4): the triage's watchlist_ columns against the Lab's research watchlist on the
+    hand-off. The Lab owns the label: a triage that changes or drops it is told the Lab's value. Never a FAIL, never a gate."""
+    import triage_from_lab
+    if "convexity_research_candidate" not in H.columns:
+        notes.append(f"{tag} watchlist: NOT_PUBLISHED on this hand-off (the Lab publication predates it); nothing checked")
+        return
+    by_ticker = {s(r["ticker"]).upper(): triage_from_lab.watchlist_fields(r) for r in H.to_dict("records")}
+    members, unconfirmed, changed = [], [], 0
+    has_columns = "watchlist_state" in T.columns
+    for row in T.to_dict("records"):
+        t = s(row.get("ticker")).upper()
+        lab = by_ticker.get(t)
+        if lab is None:
+            continue
+        if lab["watchlist_state"] == "MEMBER":
+            members.append(t)
+        elif lab["watchlist_screen_status"] == triage_from_lab.WATCHLIST_UNVERIFIED:
+            unconfirmed.append(t)
+        if not has_columns:
+            continue
+        issues = [f"{column} {s(row.get(column)) or 'blank'} vs Lab {lab[column] or 'blank'}"
+                  for column in ("watchlist_state", "watchlist_group", "watchlist_screen_status")
+                  if column in T.columns and s(row.get(column)) != lab[column]]
+        if issues:
+            changed += 1
+            warns.append(f"{t} watchlist: " + "; ".join(issues) + " (the Lab owns the watchlist: keep the prefilled value)")
+    if not has_columns and (members or unconfirmed):
+        warns.append(f"{tag} watchlist: the triage file has no watchlist_ columns; Lab watchlist members in it: "
+                     + (", ".join(members) or "none") + "; payoff unconfirmed: " + (", ".join(unconfirmed) or "none")
+                     + " (start from the prefill, which carries them; research preparation only, not entry permission)")
+    notes.append(f"{tag} watchlist: {len(members)} of {len(T)} rows are Lab watchlist members, {len(unconfirmed)} payoff unconfirmed"
+                 + (f", {changed} with a changed label" if changed else "") + " (a label: research preparation only, not entry permission)")
+
+
+# ---------------------------------------------------------------- the triage queue (ACK 25 Nov 2026)
+# Enhancements/LANEB_TRIAGE_QUEUE_DESIGN_20261125.md. queue<N>_triage_<session>.csv is checked against triage_queue_<session>.csv
+# (owned by triage_assessment.py), not against a Lab batch. FULL batches get the batch rules; TRIGGER_WATCH batches a shorter list.
+
+WATCH_NEED = ["deep_mine_rank", "ticker", "ledger_id", "side", "entry_criterion", "kill", "trade_contract"]
+WATCH_FILLED = ["entry_criterion", "kill", "trade_contract"]
+
+
+def read_queue(folder: Path, session: str) -> dict:
+    """{queue batch: {"section", "triage", "ledger_ids" in queue order}} from triage_queue_<session>.csv; {} when it is not built."""
+    path = folder / f"triage_queue_{session}.csv"
+    if not path.exists():
+        return {}
+    Q = pd.read_csv(path, dtype=str, keep_default_na=False)
+    Q = Q[Q["queue_batch"].str.strip().str.fullmatch(r"\d+")]
+    Q = Q.assign(_o=pd.to_numeric(Q["queue_order"], errors="coerce")).sort_values("_o")
+    out = {}
+    for number, group in Q.groupby(Q["queue_batch"].astype(int), sort=True):
+        out[int(number)] = {"section": group["queue_section"].iloc[0], "triage": group["queue_triage"].iloc[0], "ledger_ids": list(group["ledger_id"])}
+    return out
+
+
+def handoff_for_queue(H: pd.DataFrame, queue: dict) -> pd.DataFrame:
+    """A copy of the hand-off whose batch column is the queue batch ("" for a name that is not queued). H is not changed."""
+    place = {ledger: str(number) for number, item in queue.items() for ledger in item["ledger_ids"]}
+    Hq = H.copy()
+    Hq["lb_batch"] = [place.get(ledger, "") for ledger in Hq["lb_ledger_id"]]
+    return Hq
+
+
+def check_watch_batch(tri: Path, Hq: pd.DataFrame, number: int, fails: list, warns: list, notes: list) -> None:
+    """A trigger-watch queue batch: the names and ledger ids of the queue batch, and the watch columns. No live quote is asked for."""
+    tag = f"queue {number}"
+    T = pd.read_csv(tri, dtype=str, keep_default_na=False)
+    if "ticker" not in T.columns:
+        fails.append(f"{tag}: {tri.name} has no ticker column")
+        return
+    T["ticker"] = T["ticker"].str.upper().str.strip()
+    Hb = Hq[Hq["lb_batch"].astype(str) == str(number)]
+    by = {t: r for t, r in zip(Hq["ticker"], Hq.to_dict("records"))}
+    miss = [c for c in WATCH_NEED if c not in T.columns]
+    if miss:
+        fails.append(f"{tag}: missing columns: " + ", ".join(miss))
+    gone = sorted(set(Hb["ticker"]) - set(T["ticker"]))
+    extra = sorted(set(T["ticker"]) - set(Hq["ticker"]))
+    other = sorted(t for t in set(T["ticker"]) & set(Hq["ticker"]) if t not in set(Hb["ticker"]))
+    if gone:
+        fails.append(f"{tag}: queue-batch names missing from the triage: " + ", ".join(gone))
+    if extra:
+        fails.append(f"{tag}: names on the triage that the hand-off does not carry: " + ", ".join(extra))
+    if other:
+        warns.append(f"{tag}: names that are not in queue batch {number}: " + ", ".join(other))
+    if "ledger_id" in T.columns:
+        bad = [f"{t} ({l} vs hand-off {by[t].get('lb_ledger_id')})" for t, l in zip(T["ticker"], T["ledger_id"]) if t in by and l != by[t].get("lb_ledger_id")]
+        if bad:
+            fails.append(f"{tag}: ledger_id differs from the hand-off: " + "; ".join(bad))
+    for row in T.to_dict("records"):
+        blank = [c for c in WATCH_FILLED if c in T.columns and not s(row.get(c))]
+        if blank:
+            warns.append(f"{row['ticker']}: trigger watch without " + ", ".join(blank) + " (the watch names the entry, what cancels it and the contract to price)")
+    for c in EMPTY:
+        if c in T.columns and (T[c].str.strip() != "").any():
+            warns.append(f"{tag}: decision column {c} already filled for: " + ", ".join(T.loc[T[c].str.strip() != "", "ticker"]))
+    check_watchlist(T, Hq, tag, warns, notes)
+    notes.append(f"{tag}: trigger watch, {len(T)} names on the triage, {len(Hb)} names in the queue batch; no live contract quote is asked for")
+
+
 def check_batch(tri: Path, H: pd.DataFrame, lab: bool, session: str, cap: float, packs, handoff_folder: Path,
-                fails: list, warns: list, notes: list, macro: dict | None = None) -> None:
-    b = batch_number(tri)
-    tag = f"batch {b}"
+                fails: list, warns: list, notes: list, macro: dict | None = None, number: int | None = None,
+                label: str = "batch", reads: dict | None = None) -> None:
+    # number and label: a triage-queue batch (label "queue") is checked against the queue's batch, passed in H's batch column
+    b = batch_number(tri) if number is None else number
+    tag = f"{label} {b}"
     T = pd.read_csv(tri, dtype=str, keep_default_na=False)   # keep_default_na=False: the ticker NAN is a real ticker
     if "ticker" not in T.columns:
         fails.append(f"{tag}: {tri.name} has no ticker column")
@@ -216,6 +350,20 @@ def check_batch(tri: Path, H: pd.DataFrame, lab: bool, session: str, cap: float,
             (fails if (lab_built or not lab) else warns).append(f"{tag}: ledger_id differs from the hand-off: " + "; ".join(bad))
 
     # rank
+    # Lane B's triage assessment (ACK 22 Nov 2026): the batch starts from the code-built prefill. Warnings only.
+    if lab_built and "ta_state" not in T.columns:
+        warns.append(f"{tag}: no triage assessment columns (ta_state, ta_order): the batch did not start from the code-built prefill")
+    elif "ta_order" in T.columns and "deep_mine_rank" in T.columns:
+        both = T[T["ta_order"].str.strip().str.fullmatch(r"\d+") & T["deep_mine_rank"].str.match(r"^\s*\d+")]
+        if len(both) >= 2:
+            chat = list(both.assign(_r=both["deep_mine_rank"].str.extract(r"^\s*(\d+)")[0].astype(int)).sort_values("_r")["ticker"])
+            code = list(both.assign(_o=both["ta_order"].astype(int)).sort_values("_o")["ticker"])
+            moved = [t for t, c in zip(chat, code) if t != c]
+            notes.append(f"{tag}: {len(both)} rows carry the assessment order; the triage rank differs from it at {len(moved)} positions"
+                         + (" (each moved row says why in rank_reason)" if moved else ""))
+            silent = sorted(set(moved) & set(T.loc[T.get("rank_reason", "").astype(str).str.strip() == "", "ticker"])) if "rank_reason" in T.columns else []
+            if silent:
+                warns.append(f"{tag}: moved out of the assessment order with no rank_reason: " + ", ".join(silent))
     if "deep_mine_rank" in T.columns:
         nums = T["deep_mine_rank"].str.extract(r"^\s*(\d+)")[0]
         if nums.isna().any():
@@ -246,7 +394,7 @@ def check_batch(tri: Path, H: pd.DataFrame, lab: bool, session: str, cap: float,
         else:
             und, yy, mm, dd, cp, strike = m.groups()
             symbol = und + yy + mm + dd + cp + strike
-            if und != t:
+            if und != re.sub(r"[^A-Z0-9]", "", str(t).upper()):          # option symbols drop the dot or slash: BF.B trades as BFB
                 fails.append(f"{t}: contract underlying {und} is not the ticker")
             exp = date(2000 + int(yy), int(mm), int(dd))
             if exp <= sess:
@@ -301,7 +449,7 @@ def check_batch(tri: Path, H: pd.DataFrame, lab: bool, session: str, cap: float,
                 warns.append(f"{t}: earnings Tastytrade {d1.group()} vs hand-off {d2.group()}: the deep dive confirms which")
 
     # prompts
-    prm = prompts_file(tri.parent, session, b)
+    prm = prompts_file(tri.parent, session, b) if label == "batch" else tri.parent / f"deep_dive_prompts_{session}_q{b}.md"
     if not prm.exists():
         fails.append(f"{tag}: {prm.name} is missing: the deep dives have no prompts (the triage must save it)")
     else:
@@ -352,6 +500,14 @@ def check_batch(tri: Path, H: pd.DataFrame, lab: bool, session: str, cap: float,
     if macro is not None:
         check_macro(T, macro, tag, warns, notes)
 
+    # contradiction reads (ACK 28 Nov 2026): WARN only
+    if reads is not None:
+        check_reads(T, reads, tag, warns, notes)
+
+    # the Lab's research watchlist (W4): WARN only
+    if lab:
+        check_watchlist(T, H, tag, warns, notes)
+
     # packs
     if packs and packs.exists():
         nopack = [t for t in T["ticker"] if not (packs / f"{t}_pack.zip").exists()]
@@ -397,18 +553,35 @@ def main(argv=None) -> int:
     notes.append(f"hand-off {folder.name}: {'Lab publication' if lab else 'old split layout'}, {len(H)} names; triage files read from {tfolder}")
 
     macro = load_macro_context(folder, session, Path(a.macro_intelligence), warns, notes) if lab else None
+    reads = load_reads(folder, session, warns, notes) if lab else None
     found = {batch_number(f): f for f in sorted(tfolder.glob(f"batch*_triage_{session}.csv"))}
     if a.batch:
         wanted = a.batch
     elif a.all or lab:
-        wanted = sorted(found) or [1]
+        # a session triaged from the queue only (queue<N>_triage files, no batch file) is not reported as "batch 1 missing"
+        wanted = sorted(found) or ([] if any(tfolder.glob(f"queue*_triage_{session}.csv")) else [1])
     else:
         wanted = [1]
     for b in wanted:
         if b not in found:
             fails.append(f"batch{b}_triage_{session}.csv is missing in {tfolder}: the triage did not run or did not save")
             continue
-        check_batch(found[b], H, lab, session, cap, packs, folder, fails, warns, notes, macro)
+        check_batch(found[b], H, lab, session, cap, packs, folder, fails, warns, notes, macro, reads=reads)
+    # the triage queue (ACK 25 Nov 2026): every queue<N>_triage file found is checked against the queue
+    queue_files = {int(re.match(r"queue(\d+)_triage_", f.name).group(1)): f for f in sorted(tfolder.glob(f"queue*_triage_{session}.csv"))}
+    if queue_files and lab:
+        queue = read_queue(folder, session)
+        if not queue:
+            warns.append(f"queue triage files found but no triage_queue_{session}.csv in {folder.name}: they are not checked (run triage_assessment.py)")
+        else:
+            Hq = handoff_for_queue(H, queue)
+            for number, tri in sorted(queue_files.items()):
+                if number not in queue:
+                    warns.append(f"{tri.name}: the queue has no batch {number}: not checked")
+                elif queue[number]["triage"] == "TRIGGER_WATCH":
+                    check_watch_batch(tri, Hq, number, fails, warns, notes)
+                else:
+                    check_batch(tri, Hq, lab, session, cap, packs, folder, fails, warns, notes, macro, number=number, label="queue", reads=reads)
     unchecked = sorted(set(found) - set(wanted))
     if unchecked:
         notes.append("batch triage files not checked in this run: " + ", ".join(f"batch {b}" for b in unchecked) + " (use --all or --batch N)")

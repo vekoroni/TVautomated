@@ -890,6 +890,70 @@ Review owed by Claude Code: Codex's legacy Interpreter commits `a179378` and `bb
 
 Combined check before the run, at `1323f35`: the 14 changed pipeline modules compile and import; 167 tests across 12 files pass, including Codex's 41 retirement tests and 23 eligibility tests beside the above.
 
+## 21. Claude Code builds of 21 November after `80d5dd7`
+
+Recorded 22 November at ACK's instruction. Each item was built on ACK's go-ahead of 21 November. Columns as in section 20.
+
+| Item | Commit | Built | Wired | Tested | Validated | Authorised |
+|---|---|---|---|---|---|---|
+| Lane B collector refreshes `today_context` only for its own hand-off folder | `bb96786` | YES | YES | 10 collector tests | not applicable (test-safety fix) | ACK 21 Nov |
+| G2: focus names are a flag in Lab order; CF-02: strategy layer S1 to S6 retired; CF-03: X17 test rewritten for the 11 Nov liquidity tiers | `b109afc` | YES | YES | 30 hand-off tests; 7 X17 tests | 21 Nov Evening hand-off (23 Nov session) shows 113 names flagged, 18 in batches 1 to 4, Lab order kept | ACK 21 Nov |
+| VOL-02, orchestrator half: price forecast runs before Options Intelligence | `2acba40` | YES | YES | 7 new tests | **PARTLY.** Run `20261121_222919`: stage published 03:33 UTC, 2,767 usable forecasts, before Options ran. The aim was not met: contract valuation still read UNAVAILABLE on all 2,011 rows, for a different cause (section 23, V1) | ACK 21 Nov |
+| Triage prefill from the Lab hand-off; Phantom impact review; ARCH-LB validation files | `db61049` | YES | YES since `a6a286c` (day script `packs` step) | 11 tests then; 28 now | NOT YET on a session | ACK 21 Nov |
+| AVS-ARCH-LB-001 D1, D1a, D1b: the card as one data record, checker and versioning (`card_record_v1`) | `6dd5ade` | YES | NOT YET: no deep dive writes the record | 13 tests then; 31 now | 22 Nov trial: five unattended records passed the strict checker. ACK failed the trial because it did not follow the manual process | ACK 21 Nov |
+| D2: HTML card rendered from its record by one fixed template | `5167ec5` | YES | NOT YET | 12 tests then; 13 now | Five trial cards rendered | ACK 21 Nov |
+| D5: board row produced from the card record; collector reads three more saved shapes | `0ae1626` | YES | Collector YES; row builder NOT YET | 24 + 30 tests | Compared with 41 hand-written rows of 16, 18 and 20 Nov: entry rungs matched on 0, because the cards state zone and ladder as sentences | ACK 21 Nov |
+| AVS-ENH E-02, E-03, E-08: SD units, breakeven daily move, Multiple Matrix on the triage prefill | `bb3c53e`, `01b00d9` | YES | YES | 12 tests then; 16 now | On the 20 Nov hand-off: 2,032 rows priced; 10x reachable on 0, 5x on 191. Superseded in pricing basis by `85faec8` | ACK 21 Nov |
+
+## 22. Claude Code builds of 22 November
+
+Each item was built on ACK's instruction of 22 November. None has run on a live session yet.
+
+| Item | Commit | Built | Wired | Tested | Validated | Authorised |
+|---|---|---|---|---|---|---|
+| Any-time trigger rule replaces the 15:50 ET / daily-close rule at source: `config/trigger_rules_v1.json`, `trigger_rules.py`, card record, board row, tickets, prefill, trigger scan, guard, pack tool, launcher and standard prompts | `1bf0802` (branch `fix/anytime-trigger`, fast-forwarded into `laneb/lab-first-handoff`) | YES | YES | 201 Lane B tests at merge | NOT YET on a session. 23 Nov triage was written before the merge and still carries 15:50 wording | ACK 22 Nov (brief, then "OK, go ahead", then "Yes, merge it") |
+| Trade preparation sheet: strike comparison from the run's saved contracts, sale price at target, IV rank, what-ifs | `0612333` | YES | NOT in the day script; run by hand | 21 tests then; 22 now | 23 Nov top 10: 1.3x to 1.6x at the triage's own level; none reaches 5x | ACK 22 Nov |
+| Think-tank what-ifs in the launcher and standard prompts | `0612333` | YES | Prompt text | not applicable | NOT YET | ACK 22 Nov ("the think tank mentality is missing like what if") |
+| Manual selection receive from the Lab basket (Codex `lab_manual_selection_v1`), to the contract in `LAB_MANUAL_SELECTION_CODEX_REVIEW_20261122.md` | `ee6cffb` | YES | YES (`avs_day.ps1 selection`, prompt 3b) | 16 tests then; 17 now | Live basket was empty (v0). Codex's six-entry sample received on two replays. Not yet run with real picks | ACK 22 Nov |
+| M2: trade preparation and Multiple Matrix price through the shared engine `domain/option_valuation.py`; own formula removed | `85faec8` | YES | YES | 16 + 22 tests; a published card value is a test | 800 cases sampled from 8,440 on replay `61bc630a`: within 0.50 USD per contract of the card (cent rounding); cost exact | ACK 22 Nov |
+| M3: Evening assessment, identities, the card's costed cases and profit clocks on the triage and selection prefills | `a6a286c` | YES | YES | 28 + 17 tests | Replay `61bc630a`: 120 rows, identities and target return equal to the card on all. Live hand-off reads NOT_PUBLISHED | ACK 22 Nov |
+| Triage assessment to the approved criteria: `config/triage_assessment_v1.json`, `triage_assessment.py`, prefill columns, check warning, prompts, day script | `a6a286c` | YES | YES in `avs_day.ps1` evening and packs; not run end to end | 14 new tests; 276 across 17 Lane B files | Replay `61bc630a` with the saved both-side quotes: 510 names; 100 of 346 ready names TRADEABLE_WITHIN_20, 227 NO_LIQUID_CONTRACT | ACK 22 Nov ("Approve as drafted") |
+| Documents: notes to Codex, two receiver results, criteria drafts | `63dd878`, `a6a286c` | YES | not applicable | not applicable | not applicable | ACK 22 Nov |
+
+ACK decisions of 22 November recorded here:
+
+- The 15:50 ET rule is gone at source; an entry is the level crossed at any time and accepted; a stop acts intraday with a 0.25 ATR14 buffer; a close basis needs a written reason.
+- Mining and every function work as an options data-mining intelligence think tank: lead with the option, ask "what if", answer with our data.
+- An automated deep dive must follow the manual process step for step. The five-name unattended trial of 22 November failed on that ground.
+- Triage stays and is made consistent; it is not bypassed.
+- Codex's Evening routes are labels on the row, never a count of viable trades and never a filter.
+- Triage assessment criteria approved with seven recommendations, including: the median arrival sets the 20-session window; contracts prefer the long hold plus the governed buffer; all 346 ready names are assessed; the chat's batches are unchanged for the first week.
+
+## 23. Open items after 22 November
+
+| ID | Item | Owner | State |
+|---|---|---|---|
+| V1 | Contract valuer never built in production: it read the stop from `invalidation_spot`, a field the ticker context never carried (`avshunter_options_intelligence.py:6005`, since `675b5e3`). Traced 22 Nov; 2,002 of 2,011 rows on run `20261121_222919` had every other input | Codex | Codex reports it fixed inside the Evening fix package. **Not confirmed:** no Options Intelligence rerun; confirm on the next Evening (rows valued, source `L3_PRE_OPTIONS_ON_DISK`) |
+| N1 | Ten fields on the live Lab publication are absent from Codex's candidate (required monitoring, thesis reassessment, ranking score). Still absent on replay `328d685f` | Codex | RESOLVED per Codex's final promotion review, 22 Nov (revision `0136050a`, 25,770 comparisons, no mismatch). Not rechecked by Claude |
+| R5 | Codex promotion blocker `LEGACY_TRADE_PREP_INVALID_IV`: `trade_prep.py` priced a contract whose saved IV was zero or negative (reproduced on NXT) | Claude | BUILT 22 Nov (ACK approved): flagged `IV_UNAVAILABLE_AS_SAVED`, no sale price, payoff or pricing packet; a missing IV is still solved from the mid. Test first; uncommitted; Codex to re-run his probes |
+| R1 | Receiver acceptance on Codex's latest replay `328d685f` (target roles and normalised inventory) | Claude | CLOSED 22 Nov: checklist rerun, LB1 to LB6 pass, result in `EVENING_M1_M4_LANEB_ACCEPTANCE_20261122.json`. Built, tested, uncommitted at the time of writing |
+| R2 | Target roles (`evening_target_roles_v1`): Lane B reads `targets.first_target` and `targets.full_target` with their states; a level marked missing or invalid is never priced | Claude | CLOSED 22 Nov. Still open for ACK: the 84-column template names the median level `first_profit` |
+| R3 | Full target: priced by Lane B at the end of the long hold, which the card does not do | Claude | CLOSED 22 Nov by labelling: every row carrying the figure says it is Lane B's assumption (`ta_full_target_basis`). ACK may still choose to drop the figure |
+| R4 | Normalised inventory (`contract_comparison_inventory_v1`, gzip) | Claude | CLOSED 22 Nov: read with its own quote and IV states; assessment identical to the raw file on all 510 names |
+| R5 | Frozen Evening assessment after a new Morning quote | Codex and Claude | NOT TESTED: needs a Morning run |
+| T1 | `tests/test_x17_check_triage_spread_gate.py` failed in 2 of 9 runs on 22 Nov and passed in 7; cause not established | Claude | OPEN |
+| T2 | `avs_day.ps1` steps added on 22 Nov (`selection`, assessment in `evening`, prefill in `packs`) parse but have not been run end to end | Claude | OPEN until the next run |
+| B1 | Card Watch Board page still treats every stop as a 15:50 ET check and does not read `trigger_basis` or the stop basis | Claude (artifact) | Deferred by ACK 22 Nov ("Not now") |
+| B2 | Outcome scorers (`track_outcomes.py`, `capture_score.py`) still take entry as the first close beyond the trigger | Claude | OPEN, flagged |
+| D1 | Two picks for one ticker and side collide at the deep-dive stage: decision files, cards and board rows are named by ticker and side | Claude | OPEN |
+| D2 | Unattended deep dives: about 270,000 tokens each on the trial; must follow the launcher step for step before a second trial | Claude | OPEN |
+| A1 | First-week review of the assessment order against what is carded (criteria decision 7) | ACK and Claude | Due after the first week of use |
+| P1 | Phantom score scale and chain-coverage health: impact review written 21 Nov (`PHANTOM_IMPACT_REVIEW_20261121.md`) | ACK | Awaiting decision |
+| BF-02 | Direction picks a primary side and carries an alternative | ACK | Parked to the weekend of 28 and 29 Nov |
+| I1 | Review of Codex's legacy Interpreter commits `a179378` and `bbc6212` | Claude | Deferred by ACK 21 Nov |
+
+Still as listed in section 20 and not built: the Wave 0 parts outside the repo (the 15:40 push, the monitor's reason codes, the write to the board), and Parts A (outside Wave 0), B and the rest of C of the AVS-ENH brief.
+
 ## Dated correction — 29 November: Codex-only independent candidate
 
 This append does not supersede later live-register entries or mark a fix closed. Candidate branch: `integration/codex-independent-20261129`, parent `efccffa`; not activated or committed. Scope/deferrals: `Enhancements/CODEX_RECONCILIATION_CANDIDATE_20261129.md`.

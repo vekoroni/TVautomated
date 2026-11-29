@@ -71,12 +71,12 @@ class C01_QuoteArithmetic(unittest.TestCase):
         self.assertAlmostEqual(spread_pct, 1.0 / 2.5)
         self.assertEqual(spread_pct, 0.4)
 
-    def test_zero_bid_positive_ask_is_one_sided_half_ask_mid(self):
-        # Hand computation: bid=0, ask=4.00 -> mid = ask/2 = 2.00
+    def test_zero_bid_positive_ask_is_one_sided_with_no_price(self):
+        # IV fix F1 (ACK 28 Nov 2026): no bid, no price. Until then this pinned mid = ask/2 = 2.00, an invented price.
         #   spread_value (design) = 4.00 - 0.00 = 4.00
-        #   spread_pct = 4.00 / 2.00 = 2.00
+        #   spread_pct = 4.00 / 2.00 = 2.00 (the quoted width against the quote's centre; unchanged)
         bid, ask, mid, spread_pct, quality, flags = _quote(0.0, 4.0, None)
-        self.assertEqual(mid, 2.0)
+        self.assertIsNone(mid)
         self.assertEqual(quality, "ONE_SIDED")
         self.assertIn("ZERO_BID", flags)
         self.assertEqual(spread_pct, 2.0)

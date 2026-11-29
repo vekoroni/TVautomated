@@ -41,7 +41,7 @@ class MarketDataContractTests(unittest.TestCase):
 
     def test_zero_bid_is_observed_one_sided_not_missing(self):
         quote = parse_exact_option_quote(fixture("option_chain_list_sizes.json"), ticker="AAPL", symbol="AAPL260918P00200000")
-        self.assertEqual(quote["bid"], 0.0); self.assertEqual(quote["mid"], 1.5)
+        self.assertEqual(quote["bid"], 0.0); self.assertIsNone(quote["mid"])   # IV fix F1, 28 Nov 2026 (was ask / 2 = 1.5)
         self.assertEqual(quote["quote_quality"], "ONE_SIDED"); self.assertFalse(quote["executable_now"])
         self.assertIn("ZERO_BID", quote["quality_flags"])
 

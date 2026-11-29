@@ -1,0 +1,20 @@
+{
+  "version": "card_strategies_v1",
+  "approved": "ACK 28 Nov 2026: D1 (Strategy B bands) and D2 (card crush scenario), design Enhancements/IV_FIXES_AND_CARD_STRATEGIES_DESIGN_20261128.md section 4",
+  "authority": "DISPLAY_ONLY_HUMAN_REVIEW: Strategy B never replaces the selected contract, the rank, the verdict or any gate",
+  "alternative_abs_delta": {
+    "CALL": {"pick": [0.30, 0.45], "pick_basis": "near OTM: the call wing is usually the cheap side",
+             "if_call_wing_rich": [0.45, 0.55]},
+    "PUT": {"pick": [0.45, 0.55], "pick_basis": "ATM: the insurance premium sits in the OTM put wing",
+            "otm_line_only_until_wing_measured_cheap": [0.30, 0.45]}
+  },
+  "band_basis": "starting values from ACK's desktop chat of 28 Nov 2026; textbook, not calibrated on our data. Hypothesis H6 tests them before any preference.",
+  "expiry_rule": "among expiries whose exit session (as-of + the monetisation clock n, else the Lab's median time) falls before expiry, the lowest IV at the band; a longer contract is never dropped",
+  "crush": {
+    "iv_rank_above": 50,
+    "high_rank_rule": "IV falls to the lower of the 1-year median IV and realised volatility (hv_30d), never above the entry IV",
+    "otherwise": "the governed iv_stress lower multiple (config/governed_constants_v1.json contract_economics.iv_stress[0])",
+    "pass_rule": "the sale at the target under the crush scenario returns at least the governed monetisation profit level (config/monetisation_clock_v1.json, max of profit_levels) on the cost"
+  },
+  "wing_cost_state_until_built": "UNMEASURED"
+}
