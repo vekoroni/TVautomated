@@ -6,6 +6,15 @@ chain_snapshots Greek columns consumed by PHANTOM IV/gamma mechanisms.
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from canonical_data.option_expiry import expiry_evidence
+
+
 from datetime import datetime, timezone
 import json
 import sqlite3
@@ -107,6 +116,8 @@ def upsert_greek_records(conn: sqlite3.Connection, records: List[Dict[str, Any]]
     now = utc_now()
     rows = []
     for rec in records:
+        expiry = expiry_evidence(rec.get('contract_symbol'), rec.get('expiration_ts'))
+        rec = {**rec, 'expiration_ts': expiry['expiration_ts'], 'expiration_date': expiry['expiry_date']}
         rows.append(
             (
                 rec.get("ticker"),

@@ -94,7 +94,9 @@ class SingleContractClassification(unittest.TestCase):
     def test_evidence_is_recorded_for_every_contract(self) -> None:
         result = classify_contract(contract("EV"), direction="CALL", **BANDS)
         self.assertEqual(
-            set(result), {"symbol", "dte", "delta", "spread_pct", "mid", "gate_failed"}
+            set(result), {"symbol", "dte", "delta", "spread_pct", "mid", "gate_failed",
+                          "right", "strike", "expiry", "bid", "ask", "iv", "open_interest",
+                          "volume", "quote_timestamp_utc"}
         )
 
 
@@ -187,12 +189,12 @@ class EdgeCases(unittest.TestCase):
         self.assertEqual(result["primary_rejection_reason"], "")
         self.assertEqual(result["funnel"]["passing_spread"], 1)
 
-    def test_recording_is_capped_but_the_count_is_not(self) -> None:
+    def test_recording_keeps_every_contract_even_with_legacy_limit_hint(self) -> None:
         chain = [contract(f"C{i}", dte=45) for i in range(500)]
         result = classify_chain(chain, direction="CALL", max_recorded=100, **BANDS)
         self.assertEqual(result["contracts_tested_count"], 500)
-        self.assertEqual(len(result["contracts_tested"]), 100)
-        self.assertTrue(result["contracts_tested_truncated"])
+        self.assertEqual(len(result["contracts_tested"]), 500)
+        self.assertFalse(result["contracts_tested_truncated"])
 
     def test_the_taxonomy_version_is_stamped(self) -> None:
         result = classify_chain([contract("A")], direction="CALL", **BANDS)

@@ -12,6 +12,10 @@ for(const s of ['$35.00','Put','2027-01-15','87','61','2026-10-20','not a live c
 assert.ok(render({strike:35.125}).includes('$35.125'));
 assert.ok(render({calendar_dte:0,trading_sessions_remaining:0}).includes('<dd>0</dd>'));
 assert.ok(!render({}).includes('NaN'));
+const quotes=render({saved_bid:4.8,saved_ask:5,saved_spread:.2,saved_spread_pct_mid:.2/4.9*100,saved_quote_state:'AVAILABLE_SAVED_QUOTE'});
+for(const s of ['Saved bid / share','$4.80','Saved ask / share','$5.00','Spread / share','$0.20','Spread (% of midpoint)','4.08%','not live'])assert.ok(quotes.includes(s),s);
+assert.ok(render({saved_bid:0,saved_ask:2,saved_spread_pct_mid:200}).includes('$0.00'));
+assert.ok(render({}).includes('Unavailable'));
 const app=fs.readFileSync(path.join(root,'intelligence-lab/static/review-app.js'),'utf8');
 assert.ok(app.includes('window.LabContractDetails.render(contractDisplay)'));
 console.log('PASS: shared trade-card/watchlist contract details, exact strike, zero/missing DTE, escaped disclosures');

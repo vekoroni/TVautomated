@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import sqlite3
+import socket
 import pytest
 
 from canonical_data.benchmark_option_chain import CanonicalBenchmarkOptionChainStore
@@ -16,6 +17,12 @@ from orchestrator.completed_session_gex import (
 
 
 SESSION = date(2026, 9, 11)
+
+@pytest.fixture(autouse=True)
+def _deny_network(monkeypatch):
+    def denied(*args,**kwargs):raise AssertionError('OFFLINE_GEX_TEST_NO_NETWORK')
+    monkeypatch.setattr(socket.socket,'connect',denied)
+    monkeypatch.setattr(socket,'create_connection',denied)
 UPDATED = int(datetime(2026, 9, 11, 20, 0, tzinfo=timezone.utc).timestamp())
 EXPIRY = int(datetime(2026, 10, 16, 0, 0, tzinfo=timezone.utc).timestamp())
 
@@ -206,6 +213,8 @@ def test_end_to_end_completed_session_refresh_updates_phantom_gex_and_macro(
         fetch_chain=fetch,
     )
     assert result["status"] == "COMPLETE", result.get("error")
+    assert result['iv_finalization']['status']=='COMPLETE'
+    assert result['iv_finalization']['pending_pairs']==[]
     assert result["session_date"] == SESSION.isoformat()
     assert len(result["dataset_ids"]) == 2
     with sqlite3.connect(tmp_path / "data" / "phantom" / "phantom_history.db") as connection:
@@ -271,6 +280,79 @@ def test_end_to_end_completed_session_refresh_updates_phantom_gex_and_macro(
     assert replay["dataset_ids"] == result["dataset_ids"]
     assert calls == ["SPY", "QQQ"]
     assert replay["macro_overlay"]["net_gex_bn"] == result["macro_overlay"]["net_gex_bn"]
+
+
+def _iv_paths(root):
+    return root/'data/phantom/phantom_history.db',root/'data/cache/iv_history_cache.db'
+
+
+def test_reference_iv_handoff_is_scoped_and_preserves_older_conflicts(tmp_path):
+    first=refresh_completed_session_gex(repository_root=tmp_path,run_id='FIRST',session_date=SESSION,fetch_chain=_payload,publish_macro_overlay=False)
+    assert first['status']=='COMPLETE'
+    phantom,cache=_iv_paths(tmp_path)
+    older=('ARKF','ARKG','SQQQ','TQQQ')
+    with sqlite3.connect(phantom) as c:
+        c.executemany("INSERT INTO phantom_maintenance_pairs(ticker,quote_date,status,updated_at_utc,last_error,attempts) VALUES(?,'2026-09-10','IV_CONFLICT','original','preserve me',9)",[(t,) for t in older])
+        c.execute("INSERT INTO phantom_maintenance_pairs(ticker,quote_date,status,updated_at_utc) VALUES('OTHER','2026-09-09','PENDING_IV','original')")
+        c.execute("UPDATE phantom_maintenance_pairs SET status='PENDING_IV' WHERE ticker IN ('SPY','QQQ')")
+        before=c.execute("SELECT * FROM phantom_maintenance_pairs WHERE ticker IN ('ARKF','ARKG','SQQQ','TQQQ','OTHER') ORDER BY ticker").fetchall()
+        raw=c.execute('SELECT * FROM chain_snapshots ORDER BY ticker,option_symbol').fetchall()
+    with sqlite3.connect(cache) as c:
+        c.executemany("INSERT INTO iv_history VALUES(?,'2026-09-10',.4673,'marketdata','original')",[(t,) for t in older])
+        vendor=c.execute("SELECT * FROM iv_history WHERE source='marketdata' ORDER BY ticker").fetchall()
+    def no_fetch(ticker):raise AssertionError('saved cache must be reused')
+    result=refresh_completed_session_gex(repository_root=tmp_path,run_id='REPLAY',session_date=SESSION,fetch_chain=no_fetch,publish_macro_overlay=False)
+    assert result['status']=='COMPLETE' and result['iv_finalization']['drain']['pairs']==2
+    with sqlite3.connect(phantom) as c:
+        assert c.execute("SELECT * FROM phantom_maintenance_pairs WHERE ticker IN ('ARKF','ARKG','SQQQ','TQQQ','OTHER') ORDER BY ticker").fetchall()==before
+        assert c.execute('SELECT * FROM chain_snapshots ORDER BY ticker,option_symbol').fetchall()==raw
+        assert c.execute("SELECT count(*) FROM phantom_maintenance_pairs WHERE ticker IN ('SPY','QQQ') AND status='PENDING_IV'").fetchone()[0]==0
+    with sqlite3.connect(cache) as c:assert c.execute("SELECT * FROM iv_history WHERE source='marketdata' ORDER BY ticker").fetchall()==vendor
+
+
+def test_reference_iv_vendor_disagreement_visible_without_losing_gex(tmp_path):
+    first=refresh_completed_session_gex(repository_root=tmp_path,run_id='FIRST',session_date=SESSION,fetch_chain=_payload,publish_macro_overlay=False)
+    assert first['status']=='COMPLETE'
+    phantom,cache=_iv_paths(tmp_path)
+    with sqlite3.connect(cache) as c:
+        c.execute("UPDATE iv_history SET atm_iv=.37,source='marketdata',updated_at='original' WHERE ticker='SPY'")
+        before=c.execute("SELECT * FROM iv_history WHERE ticker='SPY'").fetchone()
+    with sqlite3.connect(phantom) as c:c.execute("UPDATE phantom_maintenance_pairs SET status='PENDING_IV' WHERE ticker='SPY'")
+    result=refresh_completed_session_gex(repository_root=tmp_path,run_id='REPLAY',session_date=SESSION,fetch_chain=_payload,publish_macro_overlay=False)
+    assert result['status']=='COMPLETE' and result['gex_status']=='COMPLETE'
+    assert result['iv_finalization']['status']=='COMPLETE_WITH_EXCLUSIONS'
+    assert result['iv_finalization']['warnings'][0]['status']=='IV_CONFLICT'
+    with sqlite3.connect(cache) as c:assert c.execute("SELECT * FROM iv_history WHERE ticker='SPY'").fetchone()==before
+
+
+def test_reference_iv_cache_failure_partial_then_saved_retry(tmp_path,monkeypatch):
+    from scripts import finalize_phantom_weekly_snapshot as finalizer
+    original=finalizer._write_iv_cache
+    def fail(*a,**kw):raise RuntimeError('SAVED_FIXTURE_CACHE_FAILURE')
+    monkeypatch.setattr(finalizer,'_write_iv_cache',fail)
+    result=refresh_completed_session_gex(repository_root=tmp_path,run_id='FAIL',session_date=SESSION,fetch_chain=_payload,publish_macro_overlay=False)
+    assert result['status']=='PARTIAL' and result['gex_status']=='COMPLETE'
+    assert result['iv_finalization']['status']=='STOPPED_PARTIAL'
+    phantom,cache=_iv_paths(tmp_path)
+    with sqlite3.connect(phantom) as c:assert c.execute("SELECT count(*) FROM phantom_maintenance_pairs WHERE status='PENDING_IV'").fetchone()[0]==2
+    monkeypatch.setattr(finalizer,'_write_iv_cache',original)
+    def no_fetch(ticker):raise AssertionError('no repeated provider calls')
+    replay=refresh_completed_session_gex(repository_root=tmp_path,run_id='RETRY',session_date=SESSION,fetch_chain=no_fetch,publish_macro_overlay=False)
+    assert replay['status']=='COMPLETE' and replay['iv_finalization']['status']=='COMPLETE'
+
+
+def test_reference_iv_reused_daily_and_lost_cache_receipt(tmp_path):
+    first=refresh_completed_session_gex(repository_root=tmp_path,run_id='FIRST',session_date=SESSION,fetch_chain=_payload,publish_macro_overlay=False)
+    assert first['status']=='COMPLETE'
+    phantom,cache=_iv_paths(tmp_path)
+    with sqlite3.connect(cache) as c:c.execute("DELETE FROM iv_history WHERE ticker='QQQ'")
+    base=tmp_path/'base.json';base.write_text(json.dumps({'extras':{},'macro_authority':'ADVISORY_ONLY'}))
+    def no_fetch(ticker):raise AssertionError('no provider in daily reuse')
+    result=synchronise_completed_session_gex(repository_root=tmp_path,run_id='REUSED',session_date=SESSION,base_macro_path=base,fetch_chain=no_fetch)
+    assert result['publication_action']=='REUSED_DAILY_CURRENT'
+    assert result['status']=='COMPLETE'
+    assert result['iv_finalization']['missing_receipts_requeued']==[('QQQ',SESSION.isoformat())]
+    with sqlite3.connect(cache) as c:assert c.execute("SELECT atm_iv FROM iv_history WHERE ticker='QQQ'").fetchone()[0]==.25
 
 
 def test_gex_greek_preparation_does_not_invent_prices_or_mutate_raw_data():

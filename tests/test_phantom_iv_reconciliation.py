@@ -138,13 +138,15 @@ def test_queue_failure_reports_both_store_commits_and_retry_is_idempotent(tmp_pa
 def test_weekly_failure_writes_partial_report(tmp_path,monkeypatch):
     from scripts import phantom_weekly_maintenance as weekly
     path,cache=fixture(tmp_path)
+    price_root=weekly_price_fixture(tmp_path)
     roster=tmp_path/'roster.csv';roster.write_text('ticker\nAAA\nBBB\n')
     report=tmp_path/'report.json'
     def fail(*a,**k):raise RuntimeError('injected cache failure')
     monkeypatch.setattr(finalizer,'_write_iv_cache',fail)
     with pytest.raises(RuntimeError):
         weekly.main(['--db-path',str(path),'--iv-cache-path',str(cache),'--universe-path',str(roster),
-                     '--sessions',DAY,'--report',str(report),'--execute-local','--max-local-pairs','2'])
+                     '--sessions',DAY,'--report',str(report),'--execute-local','--max-local-pairs','2',
+                     '--price-data-root',str(price_root)])
     saved=json.loads(report.read_text())
     assert saved['status']=='STOPPED_PARTIAL' and saved['provider_calls']==0
     assert saved['local_reports'][0]['failed_batch']['surface_committed'] is True
@@ -153,12 +155,25 @@ def test_weekly_failure_writes_partial_report(tmp_path,monkeypatch):
 def test_weekly_success_exposes_conflict_not_complete(tmp_path):
     from scripts import phantom_weekly_maintenance as weekly
     path,cache=fixture(tmp_path)
+    price_root=weekly_price_fixture(tmp_path)
     with sqlite3.connect(cache) as c:c.execute("INSERT INTO iv_history VALUES('AAA',?,.4,'marketdata','original')",(DAY,))
     roster=tmp_path/'roster.csv';roster.write_text('ticker\nAAA\nBBB\n')
     report=tmp_path/'report.json'
     assert weekly.main(['--db-path',str(path),'--iv-cache-path',str(cache),'--universe-path',str(roster),
-                       '--sessions',DAY,'--report',str(report),'--execute-local','--max-local-pairs','2'])==0
+                       '--sessions',DAY,'--report',str(report),'--execute-local','--max-local-pairs','2',
+                       '--price-data-root',str(price_root)])==0
     saved=json.loads(report.read_text())
     assert saved['status']=='COMPLETE_WITH_EXCLUSIONS'
     assert saved['iv_queue_statuses']['IV_CONFLICT']==1
     assert saved['iv_conflicts'][0]['ticker']=='AAA'
+
+
+def weekly_price_fixture(tmp_path):
+    """Explicit second-store fixture; never resolve the live/candidate store."""
+    from canonical_data.historical_prices import HistoricalPriceDatabase
+    root=tmp_path/'prices'
+    db=HistoricalPriceDatabase(root/'data/canonical/historical_prices.sqlite')
+    db.initialise()
+    for ticker in ('AAA','BBB'):
+        db.ingest(ticker,[dict(date=DAY,open=100.,high=101.,low=99.,close=100.,volume=10)],provider='POLYGON',source_kind='TEST')
+    return root

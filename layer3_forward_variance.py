@@ -462,7 +462,8 @@ def _garch_forecast(returns: np.ndarray, horizon: int = 20) -> Optional[dict]:
     # ── Fallback: arch library models ─────────────────────────────────────────
     try:
         from arch import arch_model  # type: ignore
-    except ImportError:
+    except ImportError as exc:
+        log.warning('[L3] GARCH(1,1) dependency unavailable (%s); downstream EWMA/ATR fallback remains in effect', exc)
         return None
 
     r_pct = returns * 100.0

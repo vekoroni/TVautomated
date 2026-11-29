@@ -1,0 +1,11 @@
+{
+  "contract_version": "macro_feed_lifecycle_v1",
+  "authority": "ADVISORY_ONLY",
+  "effective_from": "2026-11-29",
+  "approval": "ACK: USMI, News enrichment delta and US Economic Event payload retired; agreed GPT outputs are News Narrative and Event Calendar",
+  "retired_legacy_feeds": ["usmi", "news", "events"],
+  "active_feed_families": ["news_narrative", "event_calendar"],
+  "evening_consumption": "ACCEPTED_FULL_PACKET_ONLY_NO_SEPARATE_LEGACY_REMERGE",
+  "historical_capture_policy": "PRESERVE_ORIGINAL_PUBLICATION_AND_INPUT_MANIFEST_NO_COUNTERFACTUAL_REWRITE",
+  "replacement_examples": ["avshunter_news_narrative_20261128T122714Z.json", "avshunter_event_calendar_20261128T123749Z.json"]
+}

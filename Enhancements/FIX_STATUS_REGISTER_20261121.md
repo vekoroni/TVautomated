@@ -889,3 +889,22 @@ Not built, still on the list:
 Review owed by Claude Code: Codex's legacy Interpreter commits `a179378` and `bbc6212` have not been reviewed against the decommission plan (deferred by ACK on 21 Nov). Their first real test is the Evening of 21 Nov and the Morning of 23 Nov.
 
 Combined check before the run, at `1323f35`: the 14 changed pipeline modules compile and import; 167 tests across 12 files pass, including Codex's 41 retirement tests and 23 eligibility tests beside the above.
+
+## Dated correction — 29 November: Codex-only independent candidate
+
+This append does not supersede later live-register entries or mark a fix closed. Candidate branch: `integration/codex-independent-20261129`, parent `efccffa`; not activated or committed. Scope/deferrals: `Enhancements/CODEX_RECONCILIATION_CANDIDATE_20261129.md`.
+
+| Item | Candidate state | Closure remaining |
+|---|---|---|
+| Phantom assessment-history regression | Assessment-driven exact-key lookups, one raw history read, compact ordered IV merge; valuation/assessment identity unchanged | Full saved-run parity/performance receipt, commit, approved integration/activation and a future run |
+| Phantom stage timings | Append-only stage/per-ticker checkpoints and timeout-receipt linkage; 1,200-second limit unchanged | Final saved-data receipt, commit/integration and future production evidence |
+| Codex IV inventory/expiry/publication follow-ups | Task-only hunks from `0634aca`; original Lab wiring retained; no Claude quote/scoring hunks | Final combined tests and independent source review; Claude's broader IV package remains separate |
+| GEX-to-IV handoff | Logic/tests from `8d8a768`; targeted queue scope/vendor protections retained | Candidate source review and controlled future-run proof; no live drain invoked here |
+| GARCH runtime | Pins/warning/real-fit acceptance from `2bde2cb`; existing staged runtime only | No installation or activation authorised here |
+| Weekly daily prices | Recover untracked Codex helper/tests, weekly integration and opt-in preserve-existing guard from the prior unified tree; explicit session cap remains mandatory | Combined tests, commit/integration and future controlled maintenance; no requests here |
+| Lab saved watchlist/spreads | Restore Codex `b04d440` screening reasons, handoff fields, immediate saved summaries and exact bid/ask/spread display; verdict/entry authority unchanged | Final combined source review; no live publication here |
+| Macro successor / Claude packages | Deferred explicitly, not omitted silently or declared complete | Reconcile required foundation and committed Claude work separately; preserve current live board |
+
+Saved-data evidence lives at `C:\Users\ACKVerissimo\Documents\Codex\2026-07-24\a\PHANTOM_HISTORY_FULL_SAVED_20261129_V2`. No providers, pipeline rerun, live-store changes, Lane B edits or scheduler enablement. Production closure stays **AWAITING_RUN**.
+
+29 November verification update: full 2,783-row saved scoring/history/coverage comparison PASS with zero mismatches; history+score 747.213924 seconds. Private capture/shadow replay completed all candidates with no remainder, while 2,442 historical entries remained unassessed (no invented entry evidence). Final scoped suite: 315 regular tests + 9 subtests, zero failures/errors/skips; seven frontend harnesses PASS. `ACCEPTANCE_FINAL.json` holds source hashes and data-preservation proofs. These are offline results only: candidate remains uncommitted/unactivated, broader macro/Claude packages deferred, production run evidence **AWAITING_RUN**.

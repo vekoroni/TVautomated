@@ -2035,6 +2035,10 @@ def run_discovery(
 
 
 def apply_macro_enrichment_to_discovery(run_id: str, macro_path: Path) -> bool:
+    from contracts.macro_feed_lifecycle import legacy_feed_enabled
+    if not legacy_feed_enabled('news'):
+        logger.info('Retired enrichment delta: no separate Discovery overlay; accepted FULL macro packet retained')
+        return True
     """Stamp additive macro-enrichment context onto discovery for Options scoring."""
     discovery_csv = cfg.OUTPUT_DIR / f"discovery_candidates_ultimate_{run_id}.csv"
     if not discovery_csv.exists():
@@ -2074,6 +2078,10 @@ def merge_macro_enrichment_into_macro_latest(macro_path: Path, source_macro_path
     Attach the GPT macro enrichment delta to macro_intelligence_latest.json before
     discovery. The merge is augment-only and cannot replace protected macro gates.
     """
+    from contracts.macro_feed_lifecycle import legacy_feed_enabled
+    if not legacy_feed_enabled('news'):
+        logger.info('Retired enrichment delta: no legacy remerge; accepted FULL macro packet retained')
+        return True
     try:
         selected = (pin_macro_enrichment_delta(macro_path, source_macro_path)
                     if source_macro_path is not None else find_macro_enrichment_delta(macro_path))
@@ -6330,8 +6338,9 @@ def evening_workflow(
     # ─────────────────────────────────────────────────────────────────────────
 
     # ── US MONEY INDEX SIDECAR: advisory context only ───────────────────────
+    from contracts.macro_feed_lifecycle import legacy_feed_enabled
     _usmi_path = cfg.MACRO_DIR / "avshunter_us_money_index.json"
-    if _usmi_path.exists():
+    if legacy_feed_enabled('usmi') and _usmi_path.exists():
         try:
             _usmi = load_us_money_index_sidecar(_usmi_path)
             with open(macro_path, "r", encoding="utf-8") as _mf:
@@ -6351,7 +6360,8 @@ def evening_workflow(
                 _usmi_error,
             )
     else:
-        logger.info("ℹ️  US Money Index sidecar not found — advisory context unavailable")
+        logger.info("USMI sidecar retired — accepted FULL macro packet retained" if not legacy_feed_enabled('usmi')
+                    else "ℹ️  US Money Index sidecar not found — advisory context unavailable")
     # ─────────────────────────────────────────────────────────────────────────
 
     # ── PHASE 4.6: Actuarial Cache Build ─────────────────────────────────────
@@ -6872,10 +6882,23 @@ def evening_workflow(
             )
     except Exception as _e_phantom:
         if type(_e_phantom).__name__ == "TimeoutExpired":
+            _timing_path = (_phantom_output.parent / f"phantom_stage_timings_{canonical_run_id}.jsonl")
+            _last_timing = None
+            try:
+                # Checkpoints are flushed by the child even when captured
+                # stdout/stderr are unavailable after the parent deadline.
+                from collections import deque as _timing_deque
+                with _timing_path.open(encoding="utf-8") as _timing_stream:
+                    _timing_tail = _timing_deque(_timing_stream, maxlen=1)
+                if _timing_tail:
+                    _last_timing = json.loads(_timing_tail[0])
+            except (OSError, ValueError):
+                pass
             logger.warning(
                 "[PHANTOM_BYPASSED] Phase 7.5 timed out after 1200s — "
                 "original OI CSV used downstream. "
-                "Increase DB coverage or check phantom_engine batch load."
+                "Last checkpoint=%s; stage timings=%s",
+                _last_timing, _timing_path,
             )
             try:
                 _bypass_path = (
@@ -6886,7 +6909,9 @@ def evening_workflow(
                 _bypass_path.write_text(
                     json.dumps(
                         {"status": "PHANTOM_BYPASSED", "reason": "timeout_1200s",
-                         "run_id": canonical_run_id},
+                         "run_id": canonical_run_id,
+                         "stage_timings_path": str(_timing_path),
+                         "last_checkpoint": _last_timing},
                         indent=2,
                     ),
                     encoding="utf-8",
@@ -7557,7 +7582,8 @@ def evening_workflow(
                 import pandas as _pd_exp
                 import importlib.util as _exp_ilu
                 _exp_script = cfg.SCRIPTS_DIR / "macro_exposure_resolver.py"
-                if _exp_script.exists() and _morning_csv_path.exists():
+                from contracts.macro_feed_lifecycle import legacy_feed_enabled
+                if _exp_script.exists() and _morning_csv_path.exists() and legacy_feed_enabled('news'):
                     _exp_spec = _exp_ilu.spec_from_file_location("macro_exposure_resolver", str(_exp_script))
                     _exp_mod  = _exp_ilu.module_from_spec(_exp_spec)
                     _exp_spec.loader.exec_module(_exp_mod)

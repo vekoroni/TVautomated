@@ -18,6 +18,7 @@ from canonical_data.macro_gex_overlay import (
 from canonical_data.phantom_option_projection import deliver_phantom_option_events
 from canonical_data.projection_outbox import ProjectionOutbox
 from scripts.build_local_gex import build_local_gex
+from orchestrator.gex_iv_handoff import finalize_reference_iv
 
 
 def _assert_benchmark_projection_receipts(
@@ -129,6 +130,9 @@ def refresh_completed_session_gex(
             # chain must never be registered here, so the roll stays off.
             fallback=False,
         )
+        # Finish after all projection/GEX preparation, including EXACT_HIT
+        # reuse. Otherwise a later producer can leave fresh IV work stranded.
+        iv_finalization = finalize_reference_iv(root, session_date.isoformat())
         if publish_macro_overlay:
             overlay = apply_completed_gex_overlay(
                 macro_path=macro_path,
@@ -144,7 +148,10 @@ def refresh_completed_session_gex(
             )
         return {
             "contract_version": "completed-session-gex-refresh-v1",
-            "status": "COMPLETE",
+            "status": "PARTIAL" if iv_finalization['status']=='STOPPED_PARTIAL' else "COMPLETE",
+            "gex_status": "COMPLETE",
+            "iv_finalization": iv_finalization,
+            "error": iv_finalization.get('error') if iv_finalization['status']=='STOPPED_PARTIAL' else None,
             "session_date": session_date.isoformat(),
             "dataset_ids": dataset_ids,
             "resolutions": resolutions,
@@ -208,6 +215,11 @@ def synchronise_completed_session_gex(
             "macro_overlay": overlay,
             "authority": "ADVISORY_ONLY",
         }
+        refresh['gex_status'] = 'COMPLETE'
+        refresh['iv_finalization'] = finalize_reference_iv(root, session_date.isoformat())
+        if refresh['iv_finalization']['status']=='STOPPED_PARTIAL':
+            refresh['status']='PARTIAL'
+            refresh['error']=refresh['iv_finalization'].get('error')
     except Exception as error:
         daily_error = f"{type(error).__name__}: {error}"
         action = "REFRESHED_RUN_SCOPED"
@@ -219,7 +231,7 @@ def synchronise_completed_session_gex(
             output_dir=run_macro_dir / "gex_source",
             publish_macro_overlay=False,
         )
-        overlay = refresh.get("macro_overlay") if refresh.get("status") == "COMPLETE" else None
+        overlay = refresh.get("macro_overlay") if refresh.get("gex_status", refresh.get("status")) == "COMPLETE" else None
 
     if overlay is not None:
         materialize_runtime_macro(

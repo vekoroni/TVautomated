@@ -86,6 +86,10 @@ def main(argv=None):
     p.add_argument('--max-local-pairs',type=int,default=5000,help='Bound IV drain work; pending work stays visible.')
     p.add_argument('--max-label-rows',type=int,default=20000,help='Bound latest-session provenance label work, without scanning historical sessions.')
     p.add_argument('--max-assessment-rows',type=int,default=20000,help='Bound new/stale exact-session model assessments; existing vendor values are never changed.')
+    p.add_argument('--price-data-root',type=Path,default=ROOT,help='Root containing canonical daily prices and legacy daily readers.')
+    p.add_argument('--execute-prices',action='store_true',help='Explicit paid daily-price stage; requires a new session-specific credit cap. Never implied by --execute-local.')
+    p.add_argument('--price-credit-cap',type=int,default=0)
+    p.add_argument('--price-evidence-dir',type=Path,help='Durable session-specific scope, raw responses and cumulative credit journal.')
     args=p.parse_args(argv)
     tickers=load_roster(args.universe_path)
     days=args.sessions or [latest_friday()]
@@ -94,6 +98,23 @@ def main(argv=None):
     for day in days:
         if not is_xnys_session(date.fromisoformat(day)):
             p.error('Not an XNYS session: '+day)
+    if args.execute_prices and (len(days)!=1 or args.price_credit_cap<=0 or args.price_evidence_dir is None):
+        p.error('--execute-prices requires one session, --price-credit-cap > 0 and --price-evidence-dir')
+    from scripts.weekly_price_refresh import coverage as price_coverage, refresh as refresh_prices
+    # This is an independent store, not inferred from Phantom or IV freshness.
+    price_db=args.price_data_root/'data/canonical/historical_prices.sqlite'
+    try:
+        daily_prices=[price_coverage(price_db,d,tickers) for d in days]
+    except (sqlite3.Error,OSError,ValueError) as exc:
+        # Stop before ANY local/paid work, with an actionable receipt. A missing
+        # canonical store is not zero missing bars and must never be recreated
+        # implicitly by the weekly stage.
+        failure=dict(status='STOPPED_PREFLIGHT',failed_store='daily_prices',
+                     error=f'{type(exc).__name__}: {exc}',provider_calls=0,
+                     source_writes=0,local_reports=[],price_database=str(price_db))
+        args.report.parent.mkdir(parents=True,exist_ok=True)
+        args.report.write_text(json.dumps(failure,indent=2),encoding='utf-8')
+        raise
     with sqlite3.connect(args.db_path.as_uri()+'?mode=ro',uri=True,timeout=60) as c:
         sessions=[plan_session(c,d,tickers) for d in days]
         provenance_before=[provenance_health(c,d,tickers) for d in days]
@@ -101,6 +122,19 @@ def main(argv=None):
       'sessions':sessions,'roster_count':len(tickers),'local_reports':[],'open_interest_policy':
       'Historical date D OI is settled from previous XNYS session; quote/volume are as of D close. Not same-day OI.'}
     result['provenance_before']=provenance_before
+    result['daily_prices']=daily_prices
+    result['price_paid_authority']='EXPLICIT_SESSION_CAP' if args.execute_prices else 'NOT_AUTHORISED'
+    if args.execute_prices:
+        try:
+            result['price_stage']=refresh_prices(args.price_data_root,days[0],tickers,args.price_evidence_dir,
+                                                 args.price_credit_cap,execute=True)
+        except Exception as exc:
+            result.update(status='STOPPED_PARTIAL',error=str(exc),price_stage_report=str(args.price_evidence_dir/'REPORT.json'))
+            args.report.parent.mkdir(parents=True,exist_ok=True)
+            args.report.write_text(json.dumps(result,indent=2),encoding='utf-8')
+            raise
+        result['provider_calls']=result['price_stage']['provider_calls']
+        result['daily_prices']=[result['price_stage']['after']]
     if args.execute_local:
         for session in sessions:
             repair_stored_pairs(args.db_path,session['session'],session['present_tickers'])
@@ -139,9 +173,16 @@ def main(argv=None):
         or any(a['status']=='ASSESSMENT_BATCH_LIMIT_REMAINDER' for a in result.get('greek_assessments',[]))
         or result.get('provenance_labels',{}).get('status')=='BATCH_LIMIT_REMAINDER_UNASSESSED'):
         result['status']='NEEDS_LOCAL_FOLLOW_UP'
+    result['store_statuses']={
+      'daily_prices':'NEEDS_PRICE_REFRESH' if any(s['missing_count'] for s in result['daily_prices']) else 'COVERED',
+      'phantom_iv':result['status']}
+    if result.get('price_stage',{}).get('status')=='COMPLETE_WITH_EXCLUSIONS':
+        result['store_statuses']['daily_prices']='COMPLETE_WITH_EXCLUSIONS'
+    if result['store_statuses']['daily_prices']=='NEEDS_PRICE_REFRESH' and result['status'] in {'COMPLETE','COMPLETE_WITH_EXCLUSIONS'}:
+        result['status']='NEEDS_PRICE_REFRESH'
     args.report.parent.mkdir(parents=True,exist_ok=True)
     args.report.write_text(json.dumps(result,indent=2),encoding='utf-8')
-    print(json.dumps({'mode':result['mode'],'provider_calls':0,'missing_pairs':sum(r['missing_pairs'] for r in sessions),'report':str(args.report)}))
+    print(json.dumps({'mode':result['mode'],'provider_calls':result['provider_calls'],'missing_pairs':sum(r['missing_pairs'] for r in sessions),'price_missing':sum(s['missing_count'] for s in result['daily_prices']),'report':str(args.report)}))
     return 0
 
 if __name__=='__main__':

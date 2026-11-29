@@ -1,8 +1,6 @@
 # Phantom Greek completion — exact-session American assessment
 
-ACK approved the saved-data-only end-to-end fix and a narrowly patched isolated production release. No provider, pipeline, scheduler, Lane B decision or promotion-policy change is part of this release.
-
-Publication is isolated on `fix/phantom-greek-completion-e2e-20261128`, based on published commit `67d9ec9eb1d3ca1ce4151813032eaabfb26ab307`. Only the 15-path Phantom delta from local production commits `25bb22959cd97cf0b48ae7bbfa3ad0d2afa541cb` and `568953d8c9ff0eba902737e8cb3d1491ced748f6` is carried here. Their unpublished Evening/Lane B ancestry is deliberately not published. The already activated production release and launcher pin remain unchanged; this publication is not a new activation. Git and the activation receipt, not this prose, identify the active release.
+ACK approved the saved-data-only end-to-end fix and a narrowly patched isolated production release. No provider, pipeline, scheduler, Lane B decision or promotion-policy change is part of this release. Parent: cf3171454b2e51a9f8a6f5ce094c35ce0d59eb0a (the exact parent is recorded by Git and the activation receipt; do not use this prose as a launcher pin).
 
 ## One analytical result, protected raw facts
 

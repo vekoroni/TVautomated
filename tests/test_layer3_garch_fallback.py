@@ -16,12 +16,14 @@ Rules:
   F5 when HAR-RV and GARCH(1,1) are both unavailable, compute_forward_variance uses EWMA;
   F6 with the real arch package (test environment), a GARCH-like numpy series yields a finite GARCH forecast.
 
-The production venv does not include `arch`; F1–F5 use a stand-in module so they run everywhere.
+The reviewed candidate requires pinned `arch`; F6 must fail, not skip, if its
+runtime is incomplete. F1–F5 still isolate model-selection and failure rules.
 """
 
 from __future__ import annotations
 
 import logging
+import importlib
 import math
 import sys
 import types
@@ -118,7 +120,7 @@ def test_f5_ewma_when_har_rv_and_garch_unavailable(monkeypatch):
 
 
 def test_f6_real_arch_garch_forecast_from_numpy_series():
-    pytest.importorskip("arch")
+    importlib.import_module("arch")
     rng = np.random.default_rng(11)
     omega, alpha, beta, n = 0.02, 0.08, 0.9, 600
     var, r = omega / (1 - alpha - beta), []
@@ -136,3 +138,31 @@ def test_f6_real_arch_garch_forecast_from_numpy_series():
     assert result is not None and result["method_used"] == "GARCH"
     realised = float(np.std(returns)) * math.sqrt(252)
     assert 0.5 * realised < result["ann_vol"] < 2.0 * realised
+
+
+def test_missing_arch_is_visible_and_does_not_change_fallback(monkeypatch, caplog):
+    import builtins
+    original=builtins.__import__
+    def missing(name,*args,**kwargs):
+        if name=='arch':raise ImportError('saved missing-arch probe')
+        return original(name,*args,**kwargs)
+    monkeypatch.setattr(builtins,'__import__',missing)
+    monkeypatch.setattr(l3,'_har_rv_forecast',lambda *_a,**_k:None)
+    with caplog.at_level(logging.WARNING,logger='layer3_forward_variance'):
+        assert l3._garch_forecast(_returns(),20) is None
+    assert 'dependency unavailable' in caplog.text and 'saved missing-arch probe' in caplog.text
+
+
+def test_real_arch_reaches_public_forecast_and_preserves_cumulative_windows(monkeypatch):
+    importlib.import_module('arch')
+    rng=np.random.default_rng(11);variance=.02/(1-.08-.9);values=[]
+    for _ in range(600):
+        shock=rng.normal()*math.sqrt(variance);values.append(shock/100)
+        variance=.02+.08*shock**2+.9*variance
+    prices=pd.DataFrame({'close':100*np.exp(np.cumsum(values[-253:]))})
+    monkeypatch.setattr(l3,'_har_rv_forecast',lambda *_a,**_k:None)
+    result=l3.compute_forward_variance('SAVED_GARCH_PROCESS',prices,implied_vol=.3,regime='')
+    assert result.method=='GARCH'
+    assert 0<result.expected_move_1_5d<result.expected_move_6_10d<result.expected_move_11_20d
+    assert result.expected_move_6_10d/result.expected_move_1_5d==pytest.approx(math.sqrt(2))
+    assert result.expected_move_11_20d/result.expected_move_1_5d==pytest.approx(2)

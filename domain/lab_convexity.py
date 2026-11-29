@@ -6,11 +6,16 @@ Only the explicit offline publisher calls the pure saved-input pricing model.
 from datetime import date
 import math
 import re
+from collections import Counter
 
 VERSION = "lab_convexity_v1"
 POLICY = {"waiting_min_target_return": 0.75, "max_spread_pct_mid": 15.0,
           "min_open_interest": 500, "min_target_runway_after_trigger": 0.5,
           "delay_multiplier": 2, "iv_multiplier": 0.8}
+HANDOFF_FIELDS = ('convexity_research_candidate', 'convexity_watchlist_group',
+                  'convexity_comparison_state', 'convexity_restrictions_json',
+                  'convexity_screen_status', 'convexity_screening_reasons_json',
+                  'convexity_handoff_authority')
 
 
 def number(value):
@@ -104,14 +109,27 @@ def build_watchlist(rows):
     """Create research-only comparisons from the exact published source population."""
     groups = {"waiting": [], "entry_ready": [], "review_only": []}
     exclusions = []
+    screened_out = Counter()
+    row_screening = []
+    def record(ordinal, row, status, reasons, comparison_state, restrictions=()):
+        row_screening.append({
+            'source_row_ordinal':ordinal,
+            **{key:row.get(key) for key in ('ticker','thesis_id','trade_lane_candidate_id','contract_symbol')},
+            'status':status,'reasons':list(reasons),'comparison_state':comparison_state,
+            'research_restrictions':list(restrictions)})
     for ordinal, row in enumerate(rows):
         target_return = number(row.get("scenario_target_return_on_premium"))
         verdict = _token(row.get("lab_verdict"))
         ready = _token(row.get("thesis__readiness"))
         is_entry = verdict in {"GO", "GO_LIMIT", "GO_LMT", "GO_WITH_LIMIT"}
         if not is_entry and (target_return is None or target_return < POLICY["waiting_min_target_return"]):
+            reason='TARGET_RETURN_UNAVAILABLE' if target_return is None else 'BELOW_RESEARCH_PAYOFF_THRESHOLD'
+            screened_out[reason] += 1
+            record(ordinal,row,'MISSING_PAYOFF_EVIDENCE' if target_return is None else 'BELOW_PAYOFF_THRESHOLD',
+                   [reason],'UNASSESSED_MISSING_TARGET_RETURN' if target_return is None else 'NOT_TESTED_BELOW_THRESHOLD')
             continue
         reasons = []
+        restrictions = []
         bid, ask = number(row.get("contract_bid")), number(row.get("contract_ask"))
         spread = (ask-bid)/((ask+bid)/2)*100 if bid is not None and ask is not None and 0 < bid <= ask else None
         side = _token(row.get("direction"))
@@ -124,45 +142,57 @@ def build_watchlist(rows):
         trigger = number(row.get("thesis_trigger_level"))
         if side not in {"CALL", "PUT"} or _token(row.get("direction_governance_status")) != "CONFIRMED":
             reasons.append("DIRECTION_NOT_CONFIRMED")
-        if _token(row.get("direction_conflict_status")) not in {"NO_CONFLICT"}:
+        conflict = _token(row.get("direction_conflict_status"))
+        if conflict and conflict not in {"NO_CONFLICT", "UNKNOWN", "NOT_RECORDED"}:
             reasons.append("DIRECTION_CONFLICT_OR_UNKNOWN")
+        elif conflict != 'NO_CONFLICT':
+            restrictions.append('DIRECTION_CONFLICT_EVIDENCE_UNASSESSED')
         if verdict in {"BLOCK", "BLOCKED", "CONTRACT_REPAIR"} or ready.startswith("CLOSED"):
             reasons.append("BLOCKED_REPAIR_OR_CLOSED")
         if str(row.get("thesis__event_failed_at") or "").strip():
             reasons.append("THESIS_EVENT_FAILED")
         if _token(row.get("execution_viability_state")) != "EXECUTABLE_QUOTE":
-            reasons.append("QUOTE_NOT_EXECUTABLE")
+            restrictions.append("QUOTE_NOT_EXECUTABLE")
+        if bid is None or ask is None or not 0 < bid <= ask:
+            reasons.append('INVALID_OR_MISSING_SAVED_QUOTE')
         if row.get("anticipated_time_fit") != "CONTRACT_OUTLASTS_Q80":
-            reasons.append("EXPIRY_BEFORE_Q80_OR_UNKNOWN")
+            restrictions.append("EXPIRY_BEFORE_THESIS_Q80_OR_UNKNOWN_NOT_MONETISATION_CLOCK")
         if (spot is None or target is None or inval is None or sign*(target-spot) <= 0
                 or sign*(spot-inval) <= 0 or number(row.get("scenario_invalidation_return_on_premium")) is None):
             reasons.append("TARGET_OR_INVALIDATION_INCOMPLETE")
         runway = (target-trigger)/(target-spot) if all(v is not None for v in (spot,target,trigger)) and target != spot else None
         if ready == "WAIT_TRIGGER":
             if runway is None or runway < POLICY["min_target_runway_after_trigger"]:
-                reasons.append("TRIGGER_CONSUMES_MOST_MODELLED_MOVE_OR_UNKNOWN")
+                restrictions.append("TRIGGER_CONSUMES_MOST_MODELLED_MOVE_OR_UNKNOWN")
             if spread is None or spread > POLICY["max_spread_pct_mid"]:
-                reasons.append("RESEARCH_SPREAD_LIMIT")
+                restrictions.append("RESEARCH_SPREAD_LIMIT")
             if (number(row.get("contract_oi")) or 0) < POLICY["min_open_interest"]:
-                reasons.append("RESEARCH_OPEN_INTEREST_LIMIT")
+                restrictions.append("RESEARCH_OPEN_INTEREST_LIMIT")
         elif ready != "READY_FOR_HUMAN_REVIEW":
             reasons.append("READINESS_NOT_SUPPORTED")
         if is_entry and row.get("geometry_justification") != "JUSTIFIED":
-            reasons.append("ENTRY_GEOMETRY_NOT_JUSTIFIED")
+            restrictions.append("ENTRY_GEOMETRY_NOT_JUSTIFIED")
         if is_entry and (_token(row.get("morning_execution_lane")) != "MORNING_VALIDATED"
                          or _token(row.get("morning_execution_permission")) not in
                          {"GO", "GO_LIMIT", "GO_LMT", "GO_WITH_LIMIT"}):
-            reasons.append("CURRENT_ENTRY_PERMISSION_NOT_CONFIRMED")
+            restrictions.append("CURRENT_ENTRY_PERMISSION_NOT_CONFIRMED")
         if reasons:
             exclusions.append({"ticker": row.get("ticker"), "source_row_ordinal": ordinal,
                                "target_return": target_return, "reasons": reasons})
+            record(ordinal,row,'EXCLUDED_SCREENING',reasons,'UNASSESSED_SCREEN_BLOCKED',restrictions)
             continue
         stress = _stress(row)
         if not stress.get("baseline_reproduced"):
             exclusions.append({"ticker": row.get("ticker"), "source_row_ordinal": ordinal,
                                "target_return": target_return, "reasons": [stress["reason"]]})
+            record(ordinal,row,'EXCLUDED_UNVERIFIED_COMPARISON',[stress['reason']],
+                   'UNVERIFIED_BASELINE' if stress['reason']=='SAVED_BASELINE_NOT_REPRODUCED' else 'UNAVAILABLE_COMPARISON',restrictions)
             continue
         group = "waiting" if ready == "WAIT_TRIGGER" else "entry_ready" if is_entry else "review_only"
+        # Research visibility is not entry clearance. Existing entry requirements
+        # remain mandatory even when a candidate is retained for preparation.
+        if is_entry and restrictions:
+            group = 'review_only'
         keep = ("ticker direction contract_symbol thesis_id trade_lane_candidate_id lab_rank lab_verdict "
                 "final_action execution_authorized execution_can_grant_capital final_capital_permission "
                 "morning_entry_action morning_execution_permission thesis__readiness thesis__readiness_reason "
@@ -172,6 +202,11 @@ def build_watchlist(rows):
                 "geometry_justification geometry_reason execution_lock_reason earnings_disclosure "
                 "valuation_cost_basis").split()
         item = {k: row.get(k) for k in keep}
+        from contracts.monetisation_clock import MONETISATION_FIELDS
+        item.update({k:row.get(k) for k in MONETISATION_FIELDS})
+        item.update(research_restrictions=restrictions,
+                    comparison_state=stress['state'],
+                    handoff_authority='RESEARCH_PREPARATION_ONLY_NO_ENTRY_PERMISSION')
         item.update(source_row_ordinal=ordinal, group=group, target_spot=target, stock_reference=spot,
                     target_return=target_return, target_sessions=number(row.get("scenario_exit_sessions")),
                     invalidation_return=number(row.get("scenario_invalidation_return_on_premium")),
@@ -181,13 +216,25 @@ def build_watchlist(rows):
                     automatic_execution_authorized=False,
                     source_execution_authorized=_truth(row.get("execution_authorized")))
         groups[group].append(item)
+        record(ordinal,row,'MEMBER',['RESEARCH_SCREEN_PASSED'],stress['state'],restrictions)
     for group in groups.values():
         group.sort(key=lambda d: (-(d["stress"]["combined_return"] if d["stress"]["combined_return"] is not None else -999),
                                   -(d["target_return"] if d["target_return"] is not None else -999), str(d["ticker"])))
     return {"schema": VERSION, "authority": "RESEARCH_DISPLAY_ONLY", "policy": POLICY,
+            "classification_version": "opportunity_monetisation_research_v2",
+            "row_screening_version": "convexity_screening_reasons_v1",
+            "row_screening":row_screening,
             "population": len(rows), "groups": groups, "exclusions": exclusions,
             "counts": {k: len(v) for k,v in groups.items()},
+            "screening_summary": {"source_rows":len(rows), "retained":sum(len(v) for v in groups.values()),
+                "excluded":len(exclusions), "not_screened_in":sum(screened_out.values()),
+                "not_screened_in_reasons":dict(screened_out),
+                "row_screen_status_counts":dict(Counter(r['status'] for r in row_screening)),
+                "exclusion_reasons":dict(Counter(r for item in exclusions for r in item['reasons'])),
+                "restriction_reasons":dict(Counter(r for group in groups.values() for item in group for r in item['research_restrictions']))},
             "disclosures": [
+                "Research restrictions do not disappear: liquidity, pending validation and full-thesis runway warnings remain visible. They do not grant entry permission.",
+                "The +20%/+30% monetisation clocks are descriptive conditional-hit evidence, not expiry-selection rules or calibrated forecasts. Missing clocks remain unassessed.",
                 "Screening thresholds are unvalidated research filters, not trading or capital rules.",
                 "All prices are saved references. Confirmation may change premium, IV and remaining runway.",
                 "Entry-ready means the saved published gate allows human review/sizing, not automatic execution.",
@@ -196,3 +243,32 @@ def build_watchlist(rows):
                 "Target/invalidation/stall values use the median horizon. Invalidation loss is not a guaranteed stop fill.",
                 "All long options can lose the whole premium. Scenarios are not EV or probabilities.",
                 "Missing or nonreproducible stresses are explicit; no providers, fallback prices or pipeline are used."]}
+
+
+def annotate_handoff(rows, watchlist):
+    """Additive fields copied automatically by the existing Lab receiver.
+
+    Exact source ordinal is bound to the immutable publication; row keys are
+    attached by the publisher. Never changes identity, ordering or decisions.
+    """
+    import json
+    by_ordinal={item['source_row_ordinal']:item for group in watchlist['groups'].values() for item in group}
+    screening=watchlist.get('row_screening')
+    if not isinstance(screening,list) or len(screening)!=len(rows):
+        raise ValueError('CONVEXITY_PER_ROW_SCREENING_NOT_PUBLISHED')
+    screens={item['source_row_ordinal']:item for item in screening}
+    if set(screens)!=set(range(len(rows))):raise ValueError('CONVEXITY_SCREENING_POPULATION_MISMATCH')
+    for ordinal,row in enumerate(rows):
+        screen=screens[ordinal]
+        if (any(screen.get(k)!=row.get(k) for k in ('ticker','thesis_id','trade_lane_candidate_id','contract_symbol'))
+                or not isinstance(screen.get('reasons'),list) or not screen['reasons']
+                or (screen.get('status')=='MEMBER')!=(ordinal in by_ordinal)):
+            raise ValueError('CONVEXITY_SCREENING_IDENTITY_OR_STATE_MISMATCH')
+    return [{**row,
+        'convexity_research_candidate':ordinal in by_ordinal,
+        'convexity_watchlist_group':by_ordinal.get(ordinal,{}).get('group'),
+        'convexity_comparison_state':screens[ordinal]['comparison_state'],
+        'convexity_restrictions_json':json.dumps(screens[ordinal]['research_restrictions']),
+        'convexity_screen_status':screens[ordinal]['status'],
+        'convexity_screening_reasons_json':json.dumps(screens[ordinal]['reasons']),
+        'convexity_handoff_authority':'RESEARCH_PREPARATION_ONLY_NO_ENTRY_PERMISSION'} for ordinal,row in enumerate(rows)]

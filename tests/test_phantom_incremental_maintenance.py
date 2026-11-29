@@ -92,18 +92,23 @@ def test_unknown_legacy_health_is_not_reported_as_zero_needs(tmp_path):
     assert health['needs_greeks_rows'] is None
 
 def test_weekly_command_read_only_plan_then_bounded_local_execution(tmp_path):
+    from canonical_data.historical_prices import HistoricalPriceDatabase
+    HistoricalPriceDatabase(tmp_path/'data/canonical/historical_prices.sqlite').initialise()
     db,path=setup(tmp_path); r=row('NAN')
     with sqlite3.connect(path) as c:
         c.execute('INSERT INTO chain_snapshots('+','.join(r)+') VALUES('+','.join('?' for _ in r)+')',list(r.values()))
     roster=tmp_path/'roster.csv'; roster.write_text('ticker\nNAN\nSYM\n',encoding='utf-8')
     report=tmp_path/'report.json'; cache=tmp_path/'cache.db'
     command=[sys.executable,'-B',str(ROOT/'scripts/phantom_weekly_maintenance.py'),'--db-path',str(path),
-      '--iv-cache-path',str(cache),'--universe-path',str(roster),'--sessions','2026-10-02','--report',str(report)]
+      '--iv-cache-path',str(cache),'--universe-path',str(roster),'--sessions','2026-10-02','--report',str(report),
+      '--price-data-root',str(tmp_path)]
     plan=subprocess.run(command,capture_output=True,text=True)
     assert plan.returncode==0,plan.stderr
     evidence=json.loads(report.read_text())
     assert evidence['provider_calls']==0
     assert evidence['sessions'][0]['missing_tickers']==['SYM']
+    assert evidence['daily_prices'][0]['missing_count']==2
+    assert evidence['price_paid_authority']=='NOT_AUTHORISED'
     with sqlite3.connect(path) as c:
         assert c.execute('SELECT iv FROM chain_snapshots').fetchone()[0] is None
     run=subprocess.run(command+['--execute-local','--max-local-pairs','1'],capture_output=True,text=True)

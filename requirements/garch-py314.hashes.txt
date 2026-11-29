@@ -1,0 +1,5 @@
+# CPython 3.14 / Windows x64 wheels. Official PyPI SHA256, 28 Nov 2026.
+# The existing NumPy/Pandas/SciPy versions stay unchanged; install with --no-deps.
+arch==8.0.0 --hash=sha256:4849380bb831a1dc09891cd424f6623f163bde2403c66e376f9d0b5f8c1791c5
+statsmodels==0.14.6 --hash=sha256:151b73e29f01fe619dbce7f66d61a356e9d1fe5e906529b78807df9189c37721
+patsy==1.0.2 --hash=sha256:37bfddbc58fcf0362febb5f54f10743f8b21dd2aa73dec7e7ef59d1b02ae668a

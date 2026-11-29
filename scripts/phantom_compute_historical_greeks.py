@@ -2,16 +2,23 @@
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from canonical_data.option_expiry import expiry_evidence
+
+
 import argparse
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime, timezone
 import json
 import os
-from pathlib import Path
 import sqlite3
 import shutil
-import sys
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -181,15 +188,21 @@ def fetch_batch(conn: sqlite3.Connection, args: argparse.Namespace, tickers: Seq
 
 
 def expiration_date_from_ts(value: Any) -> str:
-    try:
-        if value is None or value == "":
-            return ""
-        return datetime.fromtimestamp(int(value), tz=timezone.utc).date().isoformat()
-    except Exception:
-        return ""
+    return expiry_evidence(None, value)['expiry_date'] or ''
 
 
 def compute_record(row: Dict[str, Any], risk_free_rate: float) -> Dict[str, Any]:
+    expiry = expiry_evidence(row.get('option_symbol'), row.get('expiration_ts'))
+    row = dict(row)
+    if expiry['expiry_date']:
+        try:
+            from datetime import date
+            row['dte'] = (date.fromisoformat(expiry['expiry_date']) - date.fromisoformat(str(row.get('quote_date'))[:10])).days
+        except ValueError:
+            row['dte'] = None
+    else:
+        row['dte'] = None
+    row['expiration_ts'] = expiry['expiration_ts']
     result = compute_greeks_from_row(row, risk_free_rate=risk_free_rate)
     payload = result.as_dict()
     return {
@@ -197,7 +210,8 @@ def compute_record(row: Dict[str, Any], risk_free_rate: float) -> Dict[str, Any]
         "contract_symbol": str(row.get("option_symbol") or ""),
         "snapshot_date": str(row.get("quote_date") or ""),
         "expiration_ts": row.get("expiration_ts"),
-        "expiration_date": expiration_date_from_ts(row.get("expiration_ts")),
+        "expiration_date": expiry["expiry_date"],
+        "expiry_evidence": expiry,
         "strike": row.get("strike"),
         "dte": row.get("dte"),
         "side": row.get("side"),

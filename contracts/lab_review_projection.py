@@ -25,9 +25,14 @@ import zlib
 from contracts.lab_review_display import display_sector, display_policy, valuation_disclosure
 from contracts.handoff_reliability import RELIABILITY_FIELDS, reliability_fields
 from contracts.monetisation_clock import MONETISATION_FIELDS, clock_fields
+from contracts.lab_publication_disclosures import FIELDS as PUBLICATION_DISCLOSURE_FIELDS, VERSION as PUBLICATION_DISCLOSURE_VERSION
+from contracts.required_research_monitor import coverage_records, disclosure as monitoring_disclosure
+from domain.evening_assessment import FIELDS as EVENING_ASSESSMENT_FIELDS, HOME_FIELDS as EVENING_HOME_FIELDS
+from domain.lab_convexity import HANDOFF_FIELDS as CONVEXITY_HANDOFF_FIELDS
 from contracts.actuarial_evidence import FIELDS as ACTUARIAL_EVIDENCE_FIELDS
 from canonical_data.instrument_identity import IDENTITY_FIELDS
 
+VOL_COST_FIELDS = tuple('risk_reversal put_25d_iv call_25d_iv skew_label term_structure term_ratio iv_direction iv_direction_pct hv_30d iv_vs_hv'.split())
 SCHEMA = "lab_review_projection_v1"
 FAMILIES = ("structure", "option_risk", "context", "morning", "audit")
 HOME_FIELDS = tuple("ticker sector sector_etf direction thesis_id trade_lane_candidate_id contract_symbol lab_rank rank_basis rank_group rank_expected_multiple lab_verdict final_action trade_lane trade_lane_setup thesis__readiness thesis__event_status thesis__trigger_age_sessions validation_transition anticipated_move_pct anticipated_sessions_q50 anticipated_value_multiple_q50 anticipated_contract_basis planned_hold_sessions earnings_disclosure".split())
@@ -43,6 +48,35 @@ HOME_FIELDS = (*HOME_FIELDS, 'instrument_type', 'instrument_identity_state', 'in
 CARD_FIELDS = tuple(dict.fromkeys((*CARD_FIELDS, *IDENTITY_FIELDS)))
 from contracts.lab_control import CROSSING_BOOK_FIELDS
 CARD_FIELDS = tuple(dict.fromkeys((*CARD_FIELDS, *CROSSING_BOOK_FIELDS)))
+HOME_FIELDS = tuple(dict.fromkeys((*HOME_FIELDS, *EVENING_HOME_FIELDS)))
+CARD_FIELDS = tuple(dict.fromkeys((*CARD_FIELDS, *EVENING_ASSESSMENT_FIELDS, *CONVEXITY_HANDOFF_FIELDS)))
+HOME_FIELDS = tuple(dict.fromkeys((*HOME_FIELDS, *PUBLICATION_DISCLOSURE_FIELDS)))
+CARD_FIELDS = tuple(dict.fromkeys((*CARD_FIELDS, *PUBLICATION_DISCLOSURE_FIELDS)))
+
+
+CARD_FIELDS = tuple(dict.fromkeys((*CARD_FIELDS, *VOL_COST_FIELDS,
+    'iv_rank', 'iv_percentile', 'ivp_source', 'iv_rank_window_sessions', 'iv_history_state',
+    'iv_median_252', 'iv_median_252_samples', 'iv_median_252_state')))
+
+
+def vol_cost_disclosure(row):
+    side = row.get('direction')
+    try:
+        rr = float(row.get('risk_reversal'))
+    except (TypeError, ValueError):
+        rr = None
+    interpretation = 'UNAVAILABLE'
+    if isinstance(rr, (int, float)) and math.isfinite(rr):
+        interpretation = ('PUT_WING_MORE_EXPENSIVE' if rr > 0 else
+                          'CALL_WING_MORE_EXPENSIVE' if rr < 0 else 'EQUAL_WING_IV')
+    return {'authority': 'DISPLAY_ONLY', 'side': side,
+            'skew': {'interpretation': interpretation, 'basis': 'RELATIVE_WING_COST_NOT_DIRECTION',
+                     'own_side_iv': row.get('put_25d_iv' if side == 'PUT' else 'call_25d_iv') if side in ('PUT', 'CALL') else None},
+            'windows': {'skew': '10–35 DTE', 'term': '10–25 vs 40–60 DTE',
+                        'iv_direction': 'Current ATM IV vs up to 5 recent samples within 21 calendar days',
+                        'hv_30d': '30 daily close returns, annualised',
+                        'iv_vs_hv': 'Current ATM IV / 30 daily close return HV'},
+            'missing_reasons': {f: row.get(f + '_reason') or 'NOT_RECORDED' for f in VOL_COST_FIELDS if _missing(row.get(f))}}
 
 
 class ReviewRevisionConflict(ValueError):
@@ -155,6 +189,9 @@ def publish_review_projection(book: Mapping[str, Any], runs_dir: Path | str, *,
         raise ValueError("Governed population count mismatch")
     if any(not isinstance(r, Mapping) or r.get("run_id") not in (None, "", run_id) for r in rows):
         raise ValueError("Cross-run or malformed governed row")
+    from domain.lab_convexity import build_watchlist, annotate_handoff
+    convexity = build_watchlist(rows)
+    rows = annotate_handoff(rows, convexity)
     folder.mkdir(parents=True, exist_ok=True)
     revision = uuid4().hex
     database = folder / f"review-{revision}.sqlite"
@@ -188,6 +225,10 @@ def publish_review_projection(book: Mapping[str, Any], runs_dir: Path | str, *,
             identity_counts[_json(identity)] += 1
             # Ordinal conserves duplicate source identities; it is not a thesis ID.
             key = hashlib.sha256(_json([run_id, identity, ordinal]).encode("utf-8")).hexdigest()
+            # Some legacy producers leave a numeric zero beside an unavailable trend.
+            if str(row.get('iv_direction') or '').upper() in ('', 'UNAVAILABLE', 'UNKNOWN'):
+                row['iv_direction_pct'] = None
+                row['iv_direction_pct_reason'] = 'IV_DIRECTION_UNAVAILABLE'
             fields = {f: row.get(f) for f in CARD_FIELDS}
             home = {f: row.get(f) for f in HOME_FIELDS}
             spread, state = _spread(row)
@@ -205,7 +246,7 @@ def publish_review_projection(book: Mapping[str, Any], runs_dir: Path | str, *,
             home['snapshot_disclosure'] = row['snapshot_disclosure']
             # Field names live once in the versioned schema. A single-card GET
             # expands this typed vector; missing values/reasons remain explicit.
-            card = {"values": [fields[f] for f in CARD_FIELDS],
+            card = {"vol_cost_disclosure": vol_cost_disclosure(row), "values": [fields[f] for f in CARD_FIELDS],
                     "snapshot_disclosure": row['snapshot_disclosure'],
                     "timing_details": timing,
                     "missing_fields": [i for i, f in enumerate(CARD_FIELDS) if _missing(fields[f])],
@@ -240,6 +281,8 @@ def publish_review_projection(book: Mapping[str, Any], runs_dir: Path | str, *,
         if conn.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
             raise ReviewIntegrityError("Projection index integrity failed")
     manifest = {"schema": SCHEMA, "run_id": run_id, "revision": revision,
+        "evening_assessment_version": "evening_opportunity_assessment_v1",
+        "publication_disclosure_version": PUBLICATION_DISCLOSURE_VERSION,
         "snapshot_disclosure_version": "lab_snapshot_disclosure_v1",
         "publication_state": "COMPLETE", "authority": "DISPLAY_ONLY", "row_count": len(rows),
         "card_fields": list(CARD_FIELDS), "display_policy_version": display_policy()["version"],
@@ -261,7 +304,7 @@ def publish_review_projection(book: Mapping[str, Any], runs_dir: Path | str, *,
     # Derived, saved-input research is built at publication, never on a page request.
     # It has separate display authority and cannot alter the governed rows above.
     from contracts.lab_convexity_watchlist import publish_convexity
-    manifest["convexity_watchlist"] = publish_convexity(manifest, database, rows)
+    manifest["convexity_watchlist"] = publish_convexity(manifest, database, rows, prepared_watchlist=convexity)
     _atomic_manifest(folder, manifest)
     return manifest
 
@@ -341,8 +384,16 @@ def _connect(path: Path) -> sqlite3.Connection:
 
 
 def read_review_summary(runs_dir: Path | str, run_id: str) -> dict:
-    manifest, _ = _read_manifest(runs_dir, run_id)
-    return manifest
+    manifest, path = _read_manifest(runs_dir, run_id)
+    # Current, dated notice is separate from the immutable saved fields.
+    required = coverage_records([], stage='SAVED_REVIEW')['rows']
+    records = []
+    with closing(_connect(path)) as conn:
+        for item in required:
+            records.extend(json.loads(r[0]) for r in conn.execute(
+                "SELECT home_json FROM rows WHERE UPPER(json_extract(home_json, '$.ticker'))=?",
+                (item['ticker'],)))
+    return {**manifest, 'current_required_monitoring':coverage_records(records, stage='SAVED_REVIEW')}
 
 
 def _published_rank(value):
@@ -397,6 +448,7 @@ def read_review_rows(runs_dir: Path | str, run_id: str, *, revision: str | None 
         for field in ("contract_ask", "selected_quote_timestamp_utc", "quote_provider_timestamp_utc",
                       "live_price", "live_price_as_of", "live_price_state", "signal_price", "bar_data_asof"):
             home[field] = values[published_fields.index(field)] if field in published_fields else None
+        home['current_monitoring'] = {**monitoring_disclosure(home), 'authority':'DISPLAY_ONLY_CURRENT_NOTICE'}
         rows.append(home)
     return {"run_id": run_id, "revision": manifest["revision"], "rows": rows,
             "total_rows": manifest["row_count"], "filtered_rows": count, "page": page,
@@ -434,6 +486,7 @@ def _record(runs_dir, run_id, row_key, revision, family=None):
         record["field_states"] = {published_fields[i]: "NOT_RECORDED" for i in missing}
         from contracts.lab_contract_display import saved_contract_details
         record["contract_details"] = saved_contract_details(record["fields"])
+        record['current_monitoring'] = {**monitoring_disclosure(record['fields']), 'authority':'DISPLAY_ONLY_CURRENT_NOTICE'}
     return {**record, "run_id": run_id, "revision": manifest["revision"],
             "row_key": row_key, "authority": "DISPLAY_ONLY"}
 

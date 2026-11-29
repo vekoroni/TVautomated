@@ -6,6 +6,7 @@ import argparse
 import json
 import math
 import logging
+from contextlib import contextmanager
 from datetime import date, datetime
 from time import perf_counter
 from pathlib import Path
@@ -33,6 +34,36 @@ from contracts.phantom_prospective_evidence import capture_candidates, capture_p
 # evidence; a separately approved authority implementation would be required.
 PHANTOM_AUTHORITY_MODE = "ADVISORY_PROMOTION"
 logger = logging.getLogger(__name__)
+
+
+class StageTimings:
+    """Append-only checkpoints survive a parent timeout/terminated scorer."""
+    def __init__(self, path):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.attempt = datetime.now().isoformat(timespec='microseconds')
+        self.seconds = {}
+
+    def emit(self, stage, event, **details):
+        record = dict(attempt=self.attempt, at=datetime.now().astimezone().isoformat(),
+                      stage=stage, event=event, **details)
+        with self.path.open('a', encoding='utf-8') as stream:
+            stream.write(json.dumps(record, sort_keys=True) + '\n')
+            stream.flush()
+
+    @contextmanager
+    def stage(self, name):
+        started = perf_counter()
+        self.emit(name, 'START')
+        try:
+            yield
+        except BaseException as exc:
+            self.emit(name, 'FAILED', elapsed_seconds=round(perf_counter()-started,6),
+                      error=type(exc).__name__)
+            raise
+        else:
+            self.seconds[name] = round(perf_counter()-started,6)
+            self.emit(name, 'COMPLETE', elapsed_seconds=self.seconds[name])
 
 
 TRUE_HARD_VETO_KEYWORDS = {
@@ -238,17 +269,20 @@ def resolve_evidence_session(repo_root: Path, run_id: str) -> Tuple[str, str]:
 
 
 def run_phantom(input_csv: Path, output_csv: Path, run_id: str, db_path: Path, repo_root: Path) -> Dict[str, Any]:
+    timings = StageTimings(output_csv.parent / f'phantom_stage_timings_{run_id}.jsonl')
     db = PhantomDatabase(db_path=db_path, repo_root=repo_root)
-    db.initialise()
-    df = pd.read_csv(input_csv, low_memory=False, keep_default_na=False, na_values=[''])
-    evidence_session, session_basis = resolve_evidence_session(repo_root, run_id)
-    df, actuarial_receipt = wire_frame(df, Path(repo_root)/'data/output/runs'/run_id, evidence_session)
-    records = df.to_dict(orient="records")
+    with timings.stage('initialise_and_input'):
+        db.initialise()
+        df = pd.read_csv(input_csv, low_memory=False, keep_default_na=False, na_values=[''])
+        evidence_session, session_basis = resolve_evidence_session(repo_root, run_id)
+        df, actuarial_receipt = wire_frame(df, Path(repo_root)/'data/output/runs'/run_id, evidence_session)
+        records = df.to_dict(orient="records")
 
     # Finish any local index maintenance before fingerprinting quote inputs;
     # creating an index is not a change to their economic values.
     started = perf_counter()
-    index_created = db.ensure_scoring_index()
+    with timings.stage('scoring_index'):
+        index_created = db.ensure_scoring_index()
     index_seconds = perf_counter() - started
 
     # Freeze the full candidate set and exact-session quote inputs BEFORE the
@@ -256,16 +290,19 @@ def run_phantom(input_csv: Path, output_csv: Path, run_id: str, db_path: Path, r
     # a receipt or grant authority when capture is unavailable.
     candidate_capture = {"status": "FAILED"}
     try:
-        candidate_capture = capture_candidates(Path(repo_root)/'data/output/runs'/run_id,
-            input_csv, records, run_id=run_id, session=evidence_session,
-            database=db_path, score_version=SCORE_VERSION)
+        with timings.stage('candidate_capture'):
+            candidate_capture = capture_candidates(Path(repo_root)/'data/output/runs'/run_id,
+                input_csv, records, run_id=run_id, session=evidence_session,
+                database=db_path, score_version=SCORE_VERSION)
     except Exception as exc:
         candidate_capture = {"status": "FAILED", "error": f"{type(exc).__name__}: {exc}"[:500]}
         logger.warning('PHANTOM prospective candidate capture FAILED: %s', candidate_capture['error'])
 
     unique_tickers = list({str(r.get("ticker") or "").upper() for r in records if r.get("ticker")})
     preload_started = perf_counter()
-    db.preload_tickers(unique_tickers, as_of=evidence_session)
+    with timings.stage('history_preload'):
+        db.preload_tickers(unique_tickers, as_of=evidence_session,
+            progress=lambda detail: timings.emit('history_preload', 'TICKER_COMPLETE', **detail))
     preload_seconds = perf_counter() - preload_started
 
     rows_out: List[Dict[str, Any]] = []
@@ -274,22 +311,24 @@ def run_phantom(input_csv: Path, output_csv: Path, run_id: str, db_path: Path, r
     scores: List[float] = []
     score_payloads: List[tuple] = []
 
-    for record in records:
-        payload = score_row(record, db, run_id)
-        score_payloads.append((str(record.get("ticker") or ""), payload))
-        if payload.get("phantom_promoted_verdict") in {"EXECUTE", "ARMED"} and not payload.get("phantom_hard_veto_respected"):
-            promoted += 1
-        if payload.get("phantom_hard_veto_respected"):
-            hard_vetoes += 1
-        if payload.get('phantom_score') is not None:
-            scores.append(float(payload['phantom_score']))
-        rows_out.append(apply_payload(record, payload))
+    with timings.stage('score_rows'):
+        for record in records:
+            payload = score_row(record, db, run_id)
+            score_payloads.append((str(record.get("ticker") or ""), payload))
+            if payload.get("phantom_promoted_verdict") in {"EXECUTE", "ARMED"} and not payload.get("phantom_hard_veto_respected"):
+                promoted += 1
+            if payload.get("phantom_hard_veto_respected"):
+                hard_vetoes += 1
+            if payload.get('phantom_score') is not None:
+                scores.append(float(payload['phantom_score']))
+            rows_out.append(apply_payload(record, payload))
 
     prediction_capture = {"status": "BLOCKED_NO_CANDIDATE_CAPTURE"}
     if candidate_capture['status'] == 'CAPTURED':
         try:
-            prediction_capture = capture_predictions(Path(repo_root)/'data/output/runs'/run_id,
-                candidate_capture, [payload for _, payload in score_payloads], run_id=run_id)
+            with timings.stage('prediction_capture'):
+                prediction_capture = capture_predictions(Path(repo_root)/'data/output/runs'/run_id,
+                    candidate_capture, [payload for _, payload in score_payloads], run_id=run_id)
         except Exception as exc:
             prediction_capture = {"status": "FAILED", "error": f"{type(exc).__name__}: {exc}"[:500]}
             logger.warning('PHANTOM prospective publication capture FAILED: %s', prediction_capture['error'])
@@ -298,18 +337,21 @@ def run_phantom(input_csv: Path, output_csv: Path, run_id: str, db_path: Path, r
     if prediction_capture['status'] == 'CAPTURED':
         try:
             from contracts.phantom_profit_shadow import evening_cycle
-            profit_shadow = evening_cycle(repo_root, run_id, candidate_capture, database=db_path)
+            with timings.stage('profit_shadow'):
+                profit_shadow = evening_cycle(repo_root, run_id, candidate_capture, database=db_path)
             if profit_shadow['status'] not in ('COMPLETE_SHADOW_CAPTURE', 'DISABLED'):
                 logger.warning('PHANTOM profit shadow capture incomplete: %s', profit_shadow['status'])
         except Exception as exc:
             profit_shadow = {"status": "FAILED", "error": f"{type(exc).__name__}: {exc}"[:500]}
             logger.warning('PHANTOM profit shadow FAILED: %s', profit_shadow['error'])
 
-    db.batch_write_phantom_scores(run_id, score_payloads)
+    with timings.stage('write_scores'):
+        db.batch_write_phantom_scores(run_id, score_payloads)
 
     out_df = pd.DataFrame(rows_out)
     output_csv.parent.mkdir(parents=True, exist_ok=True)
-    out_df.to_csv(output_csv, index=False)
+    with timings.stage('write_csv'):
+        out_df.to_csv(output_csv, index=False)
     summary = {
         "run_id": run_id,
         "rows_processed": len(out_df),
@@ -335,8 +377,11 @@ def run_phantom(input_csv: Path, output_csv: Path, run_id: str, db_path: Path, r
         "provider_calls": 0,
         "scoring_index_created": index_created,
         "scoring_index_seconds": round(index_seconds, 3),
+        "stage_seconds": timings.seconds,
+        "stage_timings_path": str(timings.path),
     }
-    db.write_run_audit(run_id, str(input_csv), str(output_csv), len(out_df), promoted, hard_vetoes, summary)
+    with timings.stage('write_audit'):
+        db.write_run_audit(run_id, str(input_csv), str(output_csv), len(out_df), promoted, hard_vetoes, summary)
     summary_path = output_csv.parent / f"phantom_summary_{run_id}.json"
     summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
     return summary

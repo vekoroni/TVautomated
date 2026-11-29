@@ -13,7 +13,7 @@ def _json(value):
     return json.dumps(value, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":"))
 
 
-def publish_convexity(manifest, database, rows=None):
+def publish_convexity(manifest, database, rows=None, *, prepared_watchlist=None):
     """Explicit saved-input publication only; never called by a read endpoint."""
     from contracts.lab_review_projection import _connect
     from domain.lab_convexity import build_watchlist, VERSION
@@ -38,11 +38,13 @@ def publish_convexity(manifest, database, rows=None):
                 rows.append(fields)
     if len(rows) != manifest["row_count"] or len(indexed) != len(rows):
         raise ValueError("Convexity source population mismatch")
-    payload = build_watchlist(rows)
+    payload = prepared_watchlist if prepared_watchlist is not None else build_watchlist(rows)
     keys = {ordinal:key for key, ordinal in indexed}
     for group in payload["groups"].values():
         for item in group:
             item["row_key"] = keys[item["source_row_ordinal"]]
+    for item in [*payload['exclusions'], *payload.get('row_screening',[])]:
+        item['row_key']=keys[item['source_row_ordinal']]
     payload.update(run_id=manifest["run_id"], revision=manifest["revision"],
                    source_database_sha256=manifest["database_sha256"],
                    source_publication_utc=manifest["created_at_utc"],

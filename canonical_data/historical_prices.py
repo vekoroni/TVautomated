@@ -257,6 +257,7 @@ class HistoricalPriceDatabase:
         adjustment_convention: str = DEFAULT_ADJUSTMENT,
         fetched_at: datetime | None = None,
         partial_dates: Iterable[date | str] = (),
+        preserve_existing: bool = False,
     ) -> PriceIngestResult:
         frame, rejected = normalise_daily_ohlcv(data)
         duplicate_rows = int(frame.attrs.get("duplicate_rows", 0))
@@ -313,6 +314,10 @@ class HistoricalPriceDatabase:
                 if _same_price_row(current, incoming):
                     unchanged += 1
                     continue
+                if preserve_existing:
+                    raise DatasetValidationError(
+                        f"EXISTING_PRICE_CONFLICT_PRESERVED: {symbol} {incoming[0]}"
+                    )
                 previous_values = {
                     key: current[key]
                     for key in ("open", "high", "low", "close", "volume", "bar_status")

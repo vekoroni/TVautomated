@@ -68,13 +68,9 @@ def test_go_is_human_review_not_automatic_capital():
 
 
 @pytest.mark.parametrize("changes,reason",[
-    ({"thesis_trigger_level":126},"TRIGGER_CONSUMES_MOST_MODELLED_MOVE_OR_UNKNOWN"),
-    ({"thesis_trigger_level":124},"TRIGGER_CONSUMES_MOST_MODELLED_MOVE_OR_UNKNOWN"),
-    ({"contract_oi":10},"RESEARCH_OPEN_INTEREST_LIMIT"),
-    ({"contract_bid":1},"RESEARCH_SPREAD_LIMIT"),
+    ({"contract_bid":1},"SAVED_BASELINE_NOT_REPRODUCED"),
     ({"lab_verdict":"BLOCKED"},"BLOCKED_REPAIR_OR_CLOSED"),
     ({"thesis__event_failed_at":"2026-10-19"},"THESIS_EVENT_FAILED"),
-    ({"anticipated_time_fit":"CONTRACT_EXPIRES_BEFORE_Q80"},"EXPIRY_BEFORE_Q80_OR_UNKNOWN"),
     ({"valuation_rate_annual":None},"SAVED_VALUATION_INPUTS_INCOMPLETE"),
     ({"anticipated_contract_symbol":"OTHER"},"CONTRACT_LINEAGE_MISMATCH"),
     ({"scenario_target_return_on_premium":10},"SAVED_BASELINE_NOT_REPRODUCED"),
@@ -83,6 +79,91 @@ def test_unsafe_or_noncomparable_rows_are_named_not_promoted(changes,reason):
     out=build_watchlist([candidate(**changes)])
     assert not any(out["groups"].values())
     assert reason in out["exclusions"][0]["reasons"]
+
+
+@pytest.mark.parametrize('changes,restriction',[
+    ({'thesis_trigger_level':124},'TRIGGER_CONSUMES_MOST_MODELLED_MOVE_OR_UNKNOWN'),
+    ({'contract_oi':10},'RESEARCH_OPEN_INTEREST_LIMIT'),
+    ({'anticipated_time_fit':'CONTRACT_EXPIRES_BEFORE_Q80'},'EXPIRY_BEFORE_THESIS_Q80_OR_UNKNOWN_NOT_MONETISATION_CLOCK'),
+    ({'execution_viability_state':'PENDING_MORNING_REQUOTE'},'QUOTE_NOT_EXECUTABLE'),
+])
+def test_research_restrictions_are_visible_not_hidden(changes,restriction):
+    original=candidate(**changes);saved=deepcopy(original)
+    out=build_watchlist([original]);item=out['groups']['waiting'][0]
+    assert restriction in item['research_restrictions']
+    assert not out['groups']['entry_ready'] and original==saved
+    assert item['handoff_authority']=='RESEARCH_PREPARATION_ONLY_NO_ENTRY_PERMISSION'
+
+
+def test_clock_is_disclosed_not_used_as_forecast_or_expiry_selector():
+    row=candidate(anticipated_time_fit='CONTRACT_EXPIRES_BEFORE_Q80',
+        monetisation_20_n_q50=2,monetisation_20_n_q80=4,monetisation_20_evidence_n=3,
+        monetisation_30_n_q50=None,monetisation_30_state='UNASSESSED_NO_OBSERVED_HIT_QUANTILE')
+    item=build_watchlist([row])['groups']['waiting'][0]
+    assert item['monetisation_20_n_q80']==4 and item['monetisation_30_n_q50'] is None
+    assert item['contract_symbol']==row['contract_symbol'] and not item['automatic_execution_authorized']
+
+
+def test_screening_population_reconciles_and_missing_is_not_zero():
+    out=build_watchlist([candidate(),candidate(scenario_target_return_on_premium=None),
+        candidate(scenario_target_return_on_premium=.1),candidate(contract_bid=-1)])
+    s=out['screening_summary']
+    assert s['source_rows']==s['retained']+s['excluded']+s['not_screened_in']==4
+    assert s['not_screened_in_reasons']=={'TARGET_RETURN_UNAVAILABLE':1,'BELOW_RESEARCH_PAYOFF_THRESHOLD':1}
+    assert s['exclusion_reasons']['INVALID_OR_MISSING_SAVED_QUOTE']==1
+
+
+def test_publication_exposes_membership_to_existing_receiver_without_decision_changes(tmp_path):
+    row=candidate(ticker='NAN',run_id='TEST',thesis_id='TH1',lab_rank=7)
+    before=deepcopy(row)
+    receipt=publish_review_projection({'run_id':'TEST','candidate_count':1,'rows':[row]},tmp_path)
+    from contracts.lab_review_projection import read_review_rows,read_review_card
+    home=read_review_rows(tmp_path,'TEST')['rows'][0]
+    fields=read_review_card(tmp_path,'TEST',home['row_key'])['fields']
+    assert fields['convexity_research_candidate'] is True
+    assert fields['convexity_watchlist_group']=='waiting'
+    assert fields['lab_verdict']==row['lab_verdict'] and fields['lab_rank']==7
+    assert fields['convexity_handoff_authority']=='RESEARCH_PREPARATION_ONLY_NO_ENTRY_PERMISSION'
+    assert row==before
+
+
+def test_d4_every_row_distinguishes_unverified_below_threshold_missing_and_member(tmp_path):
+    rows=[candidate(ticker='MEMBER'),candidate(ticker='UNVERIFIED',scenario_target_return_on_premium=10),
+        candidate(ticker='LOW',scenario_target_return_on_premium=.1),
+        candidate(ticker='MISSING',scenario_target_return_on_premium=None),
+        candidate(ticker='BLOCKED',lab_verdict='BLOCKED')]
+    before=deepcopy(rows)
+    from domain.lab_convexity import annotate_handoff
+    watch=build_watchlist(rows);annotated=annotate_handoff(rows,watch)
+    expected=[('MEMBER','RESEARCH_SCREEN_PASSED'),
+        ('EXCLUDED_UNVERIFIED_COMPARISON','SAVED_BASELINE_NOT_REPRODUCED'),
+        ('BELOW_PAYOFF_THRESHOLD','BELOW_RESEARCH_PAYOFF_THRESHOLD'),
+        ('MISSING_PAYOFF_EVIDENCE','TARGET_RETURN_UNAVAILABLE'),
+        ('EXCLUDED_SCREENING','BLOCKED_REPAIR_OR_CLOSED')]
+    for row,(status,reason) in zip(annotated,expected):
+        assert row['convexity_screen_status']==status
+        assert reason in json.loads(row['convexity_screening_reasons_json'])
+    assert annotated[1]['convexity_comparison_state']=='UNVERIFIED_BASELINE'
+    assert annotated[2]['convexity_comparison_state']=='NOT_TESTED_BELOW_THRESHOLD'
+    assert rows==before and len(watch['row_screening'])==len(rows)
+    m=publish_review_projection({'run_id':'TEST','candidate_count':len(rows),'rows':rows},tmp_path)
+    payload=read_convexity(tmp_path,'TEST',m['revision'])
+    from contracts.lab_review_projection import read_review_card
+    for screen in payload['row_screening']:
+        card=read_review_card(tmp_path,'TEST',screen['row_key'],m['revision'])['fields']
+        assert card['ticker']==screen['ticker']
+        assert card['convexity_screen_status']==screen['status']
+        assert json.loads(card['convexity_screening_reasons_json'])==screen['reasons']
+    assert all(item['row_key'] for item in payload['exclusions'])
+
+
+def test_d4_missing_or_misaligned_screening_never_inferred_as_not_member():
+    from domain.lab_convexity import annotate_handoff
+    rows=[candidate(ticker='NAN'),candidate(ticker='SYM',scenario_target_return_on_premium=.1)]
+    watch=build_watchlist(rows)
+    with pytest.raises(ValueError,match='NOT_PUBLISHED'):annotate_handoff(rows,{**watch,'row_screening':None})
+    watch['row_screening'][0]['contract_symbol']='WRONG'
+    with pytest.raises(ValueError,match='IDENTITY'):annotate_handoff(rows,watch)
 
 
 def test_delay_beyond_expiry_is_missing_not_priced_at_expiry():

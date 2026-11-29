@@ -686,6 +686,17 @@ FINAL_BOOK_FIELDS = [
     "iv_rank_window_sessions",
     "iv_history_state",
     "iv_history_first_date",
+    "risk_reversal",
+    "put_25d_iv",
+    "call_25d_iv",
+    "skew_label",
+    "term_ratio",
+    "iv_direction",
+    "iv_direction_pct",
+    "iv_median_252",
+    "iv_median_252_samples",
+    "iv_median_252_state",
+
     "atm_iv",
     "hv_30d",
     "iv_vs_hv",
@@ -845,6 +856,10 @@ FINAL_BOOK_FIELDS += [f for f in (*_WALL_FIELDS, *_GOVERNED_WALL_FIELDS, "gamma_
 # Compact shared handoff consumed by both Intelligence Lab and Pipeline Interpreter.
 from contracts.handoff_reliability import RELIABILITY_FIELDS, reliability_fields
 from contracts.monetisation_clock import MONETISATION_FIELDS, clock_fields
+from contracts.lab_publication_disclosures import FIELDS as PUBLICATION_DISCLOSURE_FIELDS, publication_disclosures
+FINAL_BOOK_FIELDS += [f for f in (*PUBLICATION_DISCLOSURE_FIELDS, 'options_research_score') if f not in FINAL_BOOK_FIELDS]
+from domain.evening_assessment import FIELDS as EVENING_ASSESSMENT_FIELDS, assess_evening
+FINAL_BOOK_FIELDS += [f for f in EVENING_ASSESSMENT_FIELDS if f not in FINAL_BOOK_FIELDS]
 from canonical_data.instrument_identity import IDENTITY_FIELDS, attach_identities, load_registry
 FINAL_BOOK_FIELDS += [f for f in IDENTITY_FIELDS if f not in FINAL_BOOK_FIELDS]
 FINAL_BOOK_FIELDS += [f for f in MONETISATION_FIELDS if f not in FINAL_BOOK_FIELDS]
@@ -3398,6 +3413,7 @@ def opportunity_book_row(
     rank: int,
     *,
     contract_quote_lookup: Any = None,
+    disclosure_as_of: Any = None,
 ) -> Dict[str, Any]:
     canonical_direction = first(sig, "final_direction", "canonical_direction", "resolved_direction", "direction", "options_direction", "selected_contract_side", "option_direction")
     aligned_instrument = _instrument_for_direction(
@@ -3988,6 +4004,17 @@ def opportunity_book_row(
         "iv_rank_window_sessions": first(sig, "iv_rank_window_sessions", "opt__iv_rank_window_sessions"),
         "iv_history_state": first(sig, "iv_history_state", "opt__iv_history_state"),
         "iv_history_first_date": first(sig, "iv_history_first_date", "opt__iv_history_first_date"),
+        "risk_reversal": first(sig, "risk_reversal", "opt__risk_reversal"),
+        "put_25d_iv": first(sig, "put_25d_iv", "opt__put_25d_iv"),
+        "call_25d_iv": first(sig, "call_25d_iv", "opt__call_25d_iv"),
+        "skew_label": first(sig, "skew_label", "opt__skew_label"),
+        "term_ratio": first(sig, "term_ratio", "opt__term_ratio"),
+        "iv_direction": first(sig, "iv_direction", "opt__iv_direction"),
+        "iv_direction_pct": first(sig, "iv_direction_pct", "opt__iv_direction_pct"),
+        "iv_median_252": first(sig, "iv_median_252", "opt__iv_median_252"),
+        "iv_median_252_samples": first(sig, "iv_median_252_samples", "opt__iv_median_252_samples"),
+        "iv_median_252_state": first(sig, "iv_median_252_state", "opt__iv_median_252_state"),
+
         "atm_iv": first(sig, "atm_iv", "opt__atm_iv"),
         "hv_30d": first(sig, "hv_30d", "opt__hv_30d"),
         "iv_vs_hv": first(sig, "iv_vs_hv", "opt__iv_vs_hv"),
@@ -4262,6 +4289,12 @@ def opportunity_book_row(
     row.update(reliability_fields({**sig, **row}))
     row.update({f:sig.get(f) for f in MONETISATION_FIELDS} if sig.get('monetisation_clock_state') else clock_fields())
     row.update({f: sig.get(f, "") for f in CROSSING_BOOK_FIELDS})   # as recorded upstream; blank is not available
+    # A separate research assessment must never grant/relax execution authority.
+    # Morning carries the frozen Evening packet instead of re-estimating it.
+    for field in EVENING_ASSESSMENT_FIELDS:
+        if sig.get(field) not in (None, ''):
+            row[field] = sig[field]
+    row.update(assess_evening({**sig, **row}, run_id=run_id))
     for field in ('scenario_exit_date', 'valuation_time_basis', 'anticipated_reach_state',
                   'exit_clock_as_of', 'exit_clock_state', 'exit_target_basis'):
         row[field] = first(sig, field)
@@ -4270,6 +4303,10 @@ def opportunity_book_row(
     row["field_provenance_json"] = _json_safe(provenance)
     # Normalization is pure: doing the complete row once per output field caused
     # quadratic work (982 complete passes for one captured Morning row).
+    # Metadata restoration only; no selector, rank or execution permission reads it.
+    if 'options_research_score' in sig:
+        row['options_research_score'] = sig['options_research_score']
+    row.update(publication_disclosures({**sig, **row}, as_of=disclosure_as_of))
     normalized = csv_safe_row(row)
     return {key: normalized.get(key, "") for key in FINAL_BOOK_FIELDS}
 
@@ -4299,7 +4336,8 @@ def build_final_opportunity_book(
     from domain.opportunity_rank import rank_key
     enriched.sort(key=rank_key)
     rows = [
-        opportunity_book_row(sig, run_id, rank, contract_quote_lookup=contract_quote_lookup)
+        opportunity_book_row(sig, run_id, rank, contract_quote_lookup=contract_quote_lookup,
+                             disclosure_as_of=manifest.get('evidence_cutoff_utc') or manifest.get('decision_clock') or utc_now())
         for rank, sig in enumerate(enriched, 1)
     ]
     # Live run 20261008_220129: the materializer can block a row after the sort (e.g. INVALIDATION_MISSING), so the
@@ -4490,6 +4528,17 @@ def _lab_extract_field_aliases() -> Dict[str, List[str]]:
         "iv_rank_window_sessions": ["iv_rank_window_sessions", "opt__iv_rank_window_sessions"],
         "iv_history_state": ["iv_history_state", "opt__iv_history_state"],
         "iv_history_first_date": ["iv_history_first_date", "opt__iv_history_first_date"],
+        "risk_reversal": ["risk_reversal", "opt__risk_reversal"],
+        "put_25d_iv": ["put_25d_iv", "opt__put_25d_iv"],
+        "call_25d_iv": ["call_25d_iv", "opt__call_25d_iv"],
+        "skew_label": ["skew_label", "opt__skew_label"],
+        "term_ratio": ["term_ratio", "opt__term_ratio"],
+        "iv_direction": ["iv_direction", "opt__iv_direction"],
+        "iv_direction_pct": ["iv_direction_pct", "opt__iv_direction_pct"],
+        "iv_median_252": ["iv_median_252", "opt__iv_median_252"],
+        "iv_median_252_samples": ["iv_median_252_samples", "opt__iv_median_252_samples"],
+        "iv_median_252_state": ["iv_median_252_state", "opt__iv_median_252_state"],
+
         "atm_iv": ["atm_iv", "opt__atm_iv"],
         "hv_30d": ["hv_30d", "opt__hv_30d"],
         "iv_vs_hv": ["iv_vs_hv", "opt__iv_vs_hv"],
@@ -4576,6 +4625,7 @@ def _lab_field_source_priority(field: str) -> List[str]:
     if field in {
         "options_score", "iv_rank", "ivp_label", "iv_percentile", "ivp_source",
         "iv_rank_definition", "iv_rank_window_sessions", "iv_history_state", "iv_history_first_date", "atm_iv", "hv_30d",
+        "risk_reversal","put_25d_iv","call_25d_iv","skew_label","term_ratio","iv_direction","iv_direction_pct","iv_median_252","iv_median_252_samples","iv_median_252_state",
         "iv_vs_hv", "term_structure", "theta_drag_pct", "vega_risk_pct",
         "theta_constrained", "contract_mark_synthetic", "positive_factors",
         "negative_factors", "pcr_vol", "pcr_vol_status", "pcr_vol_missing_reason",
@@ -5119,6 +5169,20 @@ def write_final_opportunity_book(
             raise RuntimeError("C8 valuation packet does not reconcile with C5/C6")
     forecast_population_before = len(rows)
     rows[:] = project_lab_descriptive_rows(rows, packet, expression_packet, valuation_packet)
+    # All hydration is complete before source-bound Evening economics are made.
+    # This does not select a contract or promote an execution permission.
+    evening_clock_receipt = {'state': 'NOT_APPLICABLE_MORNING'}
+    from contracts.evening_assessment_handoff import freeze_assessments, carry_frozen_assessments
+    evening_mode = _u((run_manifest or {}).get('pipeline_mode')) in {'EOD','LIVE_EOD','INTRADAY_EOD'}
+    if evening_mode:
+        from contracts.monetisation_clock import complete_evening_history
+        rows[:], evening_clock_receipt = complete_evening_history(
+            rows, packet_root, Path(runs_dir).parent.parent / 'phantom' / 'phantom_history.db')
+    else:
+        rows[:], evening_clock_receipt = carry_frozen_assessments(rows, packet_root)
+    from domain.evening_assessment import attach_assessments
+    rows[:], evening_assessment_counts = attach_assessments(rows, run_id=run_id)
+    evening_freeze_receipt = freeze_assessments(rows, packet_root) if evening_mode else {'state':'READ_ONLY_MORNING'}
     for row in rows:
         provenance = json.loads(row.get("field_provenance_json") or "{}")
         for field in FINAL_BOOK_FIELDS:
@@ -5243,6 +5307,9 @@ def write_final_opportunity_book(
                 if row.get("doi_projection_state") not in {"CALIBRATED", "DETERMINISTIC_UNCALIBRATED"}
             ),
             "doi_population_preserved": len(rows) == doi_population_before,
+            "evening_assessment_counts": evening_assessment_counts,
+            "evening_monetisation_history": evening_clock_receipt,
+            "evening_assessment_freeze": evening_freeze_receipt,
             "economics_comparable_rows": sum(
                 1 for row in rows if row.get("economics_comparable") is True
             ),

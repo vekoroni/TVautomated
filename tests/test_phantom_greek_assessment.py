@@ -122,16 +122,22 @@ def test_lab_overlay_separates_raw_missing_from_current_assessment(tmp_path):
 
 def test_weekly_assessment_limit_is_not_reported_complete(tmp_path):
     from scripts.phantom_weekly_maintenance import main
+    from canonical_data.historical_prices import HistoricalPriceDatabase
+    price_path=tmp_path/'data/canonical/historical_prices.sqlite'
+    HistoricalPriceDatabase(price_path).initialise()
     _,p,_=setup_db(tmp_path)
     with sqlite3.connect(p) as c:c.execute("UPDATE chain_snapshots SET iv=.3,greeks_quality='VENDOR_COMPLETE'")
     roster=tmp_path/'roster.csv';roster.write_text('ticker\nNAN\n')
     report=tmp_path/'weekly.json'
     assert main(['--db-path',str(p),'--iv-cache-path',str(tmp_path/'cache.db'),
         '--universe-path',str(roster),'--sessions','2026-11-27','--execute-local',
+        '--price-data-root',str(tmp_path),
         '--max-assessment-rows','0','--report',str(report)])==0
     saved=json.loads(report.read_text())
     assert saved['status']=='NEEDS_LOCAL_FOLLOW_UP'
     assert saved['greek_assessments'][0]['coverage']['unassessed_rows']==1
+    assert saved['daily_prices'][0]['missing_count']==1
+    assert saved['price_paid_authority']=='NOT_AUTHORISED' and saved['provider_calls']==0
 
 
 def test_scoring_reader_skips_assessed_invalid_dte_without_crashing(tmp_path):

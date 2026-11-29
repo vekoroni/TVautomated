@@ -30,11 +30,46 @@ def canonical(v):
 
 @lru_cache(maxsize=1)
 def calc_version():
-    root=Path(__file__).resolve().parents[1]
-    paths=[Path(__file__),root/'domain/option_valuation.py',root/'config/governed_constants_v1.json',root/'scripts/phantom_option_quality.py']
-    h=hashlib.sha256()
-    for p in paths:h.update(p.read_bytes().replace(b'\r\n',b'\n'))
-    return 'PHANTOM_AMERICAN_ASSESSMENT_V1_'+h.hexdigest()[:20]
+    identity=calculation_identity(Path(__file__).resolve().parents[1])
+    return 'PHANTOM_AMERICAN_ASSESSMENT_V2_'+hashlib.sha256(_encoded(identity)).hexdigest()[:20]
+
+def _encoded(value):
+    return json.dumps(value,sort_keys=True,separators=(',',':'),allow_nan=False).encode()
+
+def calculation_identity(root):
+    """Hash executable dependencies and valuation policy, not other desks' settings."""
+    root=Path(root)
+    sources=('scripts/phantom_greek_assessment.py','domain/option_valuation.py',
+             'scripts/phantom_option_quality.py')
+    identity={name:hashlib.sha256((root/name).read_bytes().replace(b'\r\n',b'\n')).hexdigest()
+              for name in sources}
+    policy=json.loads((root/'config/governed_constants_v1.json').read_text(encoding='utf-8-sig'))['option_valuation']
+    if not isinstance(policy,dict) or not policy:raise ValueError('ASSESSMENT_VALUATION_POLICY_MISSING')
+    identity['option_valuation_sha256']=hashlib.sha256(_encoded(policy)).hexdigest()
+    return identity
+
+def compatible_versions(root):
+    """Legacy reuse needs an exact current identity and explicit equivalence evidence."""
+    root=Path(root);identity=calculation_identity(root)
+    current='PHANTOM_AMERICAN_ASSESSMENT_V2_'+hashlib.sha256(_encoded(identity)).hexdigest()[:20]
+    path=root/'config/phantom_assessment_compatibility_v1.json'
+    if not path.exists():return frozenset((current,))
+    receipt=json.loads(path.read_text(encoding='utf-8-sig'))
+    if receipt.get('current_identity')!=identity:return frozenset((current,))
+    versions={current}
+    for proof in receipt.get('legacy_equivalence',[]):
+        version=proof.get('version','')
+        if (proof.get('option_valuation_sha256')!=identity['option_valuation_sha256']
+                or len(version)!=len('PHANTOM_AMERICAN_ASSESSMENT_V1_')+20
+                or not version.startswith('PHANTOM_AMERICAN_ASSESSMENT_V1_')
+                or any(x not in '0123456789abcdef' for x in version[-20:])):
+            raise ValueError('ASSESSMENT_COMPATIBILITY_PROOF_INVALID')
+        versions.add(version)
+    return frozenset(versions)
+
+@lru_cache(maxsize=1)
+def accepted_calc_versions():
+    return compatible_versions(Path(__file__).resolve().parents[1])
 
 def input_hash(row):
     return hashlib.sha256(json.dumps([canonical(row.get(k)) for k in FIELDS],separators=(',',':'),sort_keys=True).encode()).hexdigest()
@@ -173,7 +208,7 @@ def assess_and_store(c, records):
     for r in all_rows:
         key=(r['ticker'],r['quote_date'],r['option_symbol'])
         prior=c.execute('SELECT input_hash,calc_version,payload_json FROM phantom_greek_assessments WHERE ticker=? AND quote_date=? AND option_symbol=?',key).fetchone()
-        if prior and prior[0]==input_hash(r) and prior[1]==calc_version():continue
+        if prior and prior[0]==input_hash(r) and prior[1] in accepted_calc_versions():continue
         changed.append((r,prior[2] if prior else None))
     # Compact model work together instead of paying a tree solve per tiny
     # ticker batch interspersed with already measured vendor vectors.
@@ -209,10 +244,11 @@ def effective_rows(c, records):
             by_pair[pair]={x[0]:(x[1],x[2],x[3]) for x in c.execute('SELECT option_symbol,input_hash,calc_version,payload_json FROM phantom_greek_assessments WHERE ticker=? AND quote_date=?',pair)}
         prior=by_pair[pair].get(r['option_symbol'])
         if not prior:continue
-        if prior[0]!=input_hash(r) or prior[1]!=calc_version():
+        if prior[0]!=input_hash(r) or prior[1] not in accepted_calc_versions():
             if 'COMPUTED' in str(r.get('greeks_source','')):r['greeks_quality']='ASSESSMENT_STALE'
             r['assessment_status']='STALE';continue
         a=json.loads(prior[2]);r['assessment_status']=a['status'];r['assessment_calc_version']=a['calc_version']
+        if prior[1]!=calc_version():r['assessment_version_compatibility']='PROVEN_EQUIVALENT_LEGACY'
         if a['status']=='MODEL_POINT_QUALIFIED':
             r.update({'raw_'+g:r.get(g) for g in GREEKS});r.update(a['greeks'])
             r['greeks_source']='COMPUTED_AMERICAN_ASSESSMENT' if a['model']=='AMERICAN_CRR' else 'COMPUTED_EUROPEAN_ASSESSMENT'
@@ -230,7 +266,7 @@ def session_assessment(c, day, tickers):
         saved={x[0]:(x[1],x[2],x[3]) for x in c.execute('SELECT option_symbol,input_hash,calc_version,status FROM phantom_greek_assessments WHERE ticker=? AND quote_date=?',(t,day))}
         for r in rows:
             total+=1;a=saved.get(r['option_symbol'])
-            if a is None or a[0]!=input_hash(r) or a[1]!=calc_version():unassessed+=1
+            if a is None or a[0]!=input_hash(r) or a[1] not in accepted_calc_versions():unassessed+=1
             else:counts[a[2]]+=1
     return dict(rows=total,unassessed_rows=unassessed,statuses=dict(counts),
                 eligible_rows=sum(counts[s] for s in ELIGIBLE),
@@ -266,7 +302,9 @@ def assess_session(db_path, day, tickers, *, max_rows=20000, min_free_gib=15):
             if not records:continue
             # Existing rows are cheap to validate; only new/stale work uses the cap.
             saved={x[0]:(x[1],x[2]) for x in c.execute('SELECT option_symbol,input_hash,calc_version FROM phantom_greek_assessments WHERE ticker=? AND quote_date=?',(t,day))}
-            needed=[r for r in records if saved.get(r['option_symbol'])!=(input_hash(r),calc_version())]
+            needed=[r for r in records if r['option_symbol'] not in saved
+                    or saved[r['option_symbol']][0]!=input_hash(r)
+                    or saved[r['option_symbol']][1] not in accepted_calc_versions()]
             allowance=max_rows-reserved
             if allowance<=0 and needed:break
             selected=needed[:allowance]

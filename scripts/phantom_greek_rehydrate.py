@@ -11,17 +11,24 @@ It refuses to silently mark quote-only responses as healthy.
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from canonical_data.option_expiry import expiry_evidence
+
+
 import argparse
 import hashlib
 import json
 import math
 import os
 import sqlite3
-import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timedelta, timezone
-from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import requests
@@ -103,13 +110,7 @@ def audit_key(ticker: str, quote_date: str, expiration: str, side: str, params: 
 
 
 def normalise_expiration_ts(value: Any) -> Optional[str]:
-    try:
-        ts = int(float(value))
-        if ts <= 0:
-            return None
-        return datetime.fromtimestamp(ts, timezone.utc).date().isoformat()
-    except Exception:
-        return None
+    return expiry_evidence(None, value)['expiry_date']
 
 
 def init_rehydration_schema(conn: sqlite3.Connection) -> None:
@@ -220,10 +221,9 @@ def load_existing_expiration_sides(
 ) -> List[Tuple[str, str]]:
     cur = conn.execute(
         """
-        SELECT DISTINCT expiration_ts, side
+        SELECT DISTINCT option_symbol, expiration_ts, side
         FROM chain_snapshots
         WHERE ticker=? AND quote_date=?
-          AND expiration_ts IS NOT NULL
           AND side IN ('call', 'put')
           AND dte BETWEEN ? AND ?
         ORDER BY expiration_ts, side
@@ -232,8 +232,8 @@ def load_existing_expiration_sides(
     )
     out: List[Tuple[str, str]] = []
     seen: set[Tuple[str, str]] = set()
-    for expiration_ts, side in cur.fetchall():
-        exp = normalise_expiration_ts(expiration_ts)
+    for symbol, expiration_ts, side in cur.fetchall():
+        exp = expiry_evidence(symbol, expiration_ts)['expiry_date']
         if not exp:
             continue
         key = (exp, str(side).lower())

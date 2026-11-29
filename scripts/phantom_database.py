@@ -8,14 +8,23 @@ separate from the Vanguard actuarial database.
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from canonical_data.option_expiry import expiry_evidence
+
+
 import json
 import math
 import sqlite3
 import shutil
 import time
+from heapq import merge
 from contextlib import contextmanager
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
 try:
@@ -40,6 +49,29 @@ SCORING_HISTORY_COLUMNS = ('ticker,quote_date,option_symbol,dte,iv,strike,underl
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def scoring_assessed_history(conn, ticker, as_of=None):
+    """Seek raw rows only for existing assessments, then use the SAME owner.
+
+    CROSS JOIN fixes assessments as the outer loop: ordinary JOIN on the live
+    store walks the much larger unassessed raw history first. Keep valuation
+    source/identity untouched; ordering is established by preload's final sort.
+    """
+    from scripts.phantom_greek_assessment import has_table, FIELDS, effective_rows
+    if not has_table(conn):
+        return []
+    sql = ('SELECT '+','.join('c.'+key for key in FIELDS)+
+           ' FROM phantom_greek_assessments a CROSS JOIN chain_snapshots c'
+           ' ON c.ticker=a.ticker AND c.quote_date=a.quote_date AND c.option_symbol=a.option_symbol'
+           ' WHERE a.ticker=?')
+    args = [ticker]
+    if as_of:
+        sql += ' AND a.quote_date<=?'
+        args.append(as_of)
+    cursor = conn.execute(sql, args)
+    names = [column[0] for column in cursor.description]
+    return effective_rows(conn, [dict(zip(names, values)) for values in cursor])
 
 
 def default_repo_root() -> Path:
@@ -112,7 +144,7 @@ def normalize_marketdata_chain(data: Dict[str, Any], ticker: str, quote_date: st
                 "quote_date": quote_date,
                 "option_symbol": str(symbol),
                 "underlying": str(arrays["underlying"][i]).upper() if i < len(arrays["underlying"]) else ticker.upper(),
-                "expiration_ts": _to_int(arrays["expiration"][i] if i < len(arrays["expiration"]) else None),
+                "expiration_ts": expiry_evidence(symbol, arrays["expiration"][i] if i < len(arrays["expiration"]) else None)["expiration_ts"],
                 "side": side,
                 "strike": _to_float(arrays["strike"][i] if i < len(arrays["strike"]) else None),
                 "first_traded_ts": _to_int(arrays["firstTraded"][i] if i < len(arrays["firstTraded"]) else None),
@@ -410,7 +442,7 @@ class PhantomDatabase:
         return True
 
     def preload_tickers(self, tickers: List[str], dte_min: float = 7, dte_max: float = 60,
-                        *, as_of: Optional[str] = None) -> None:
+                        *, as_of: Optional[str] = None, progress=None) -> None:
         """Exact scoring inputs, without materialising raw chain payloads.
 
         Stream history (same observations/order, no sampling), and seek each
@@ -423,7 +455,9 @@ class PhantomDatabase:
             return
         with self.read_connection() as conn:
             cutoff = " AND quote_date<=?" if as_of else ""
-            for ticker in unique:
+            self.preload_timings = []
+            for position, ticker in enumerate(unique, 1):
+                ticker_started = time.perf_counter()
                 date_params = [ticker, as_of] if as_of else [ticker]
                 columns = ('ticker,quote_date,option_symbol,side,iv,delta,gamma,open_interest,'
                            'strike,underlying_price,dte,bid,ask,mid,updated_ts,greeks_quality')
@@ -432,19 +466,29 @@ class PhantomDatabase:
                     " AND dte BETWEEN ? AND ?" + cutoff + " ORDER BY quote_date,option_symbol",
                     [ticker, dte_min, dte_max] + ([as_of] if as_of else []),
                 )
-                self._iv_cache[ticker] = [float(row['iv']) for row in history
-                                          if benchmark_record_eligible(dict(row))]
-                from scripts.phantom_greek_assessment import assessed_history_rows,effective_rows,FIELDS
-                assessed=assessed_history_rows(conn,ticker,as_of)
+                # Qualify once with the unchanged owner, then retain only the
+                # ordered identity and IV used by history scoring. Avoid two
+                # dict conversions and a full row dictionary per observation.
+                original = []
+                for row in history:
+                    record = dict(row)
+                    if benchmark_record_eligible(record):
+                        original.append((record['quote_date'], record['option_symbol'], float(record['iv'])))
+                raw_seconds = time.perf_counter() - ticker_started
+                from scripts.phantom_greek_assessment import effective_rows,FIELDS
+                assessed=scoring_assessed_history(conn,ticker,as_of)
                 if assessed:
                     keys={(r['quote_date'],r['option_symbol']) for r in assessed}
-                    original=[dict(r) for r in conn.execute(
-                        'SELECT '+SCORING_HISTORY_COLUMNS+' FROM chain_snapshots WHERE ticker=? AND '+SCORING_QUALIFICATION_SQL+
-                        ' AND dte BETWEEN ? AND ?'+cutoff+' ORDER BY quote_date,option_symbol',
-                        [ticker,dte_min,dte_max]+([as_of] if as_of else []))
-                        if (r['quote_date'],r['option_symbol']) not in keys and benchmark_record_eligible(dict(r))]
-                    combined=original+[r for r in assessed if benchmark_record_eligible(r) and dte_min<=r['dte']<=dte_max]
-                    self._iv_cache[ticker]=[float(r['iv']) for r in sorted(combined,key=lambda r:(r['quote_date'],r['option_symbol']))]
+                    original=(r for r in original if r[:2] not in keys)
+                    adjusted=sorted((r['quote_date'],r['option_symbol'],float(r['iv']))
+                                    for r in assessed if benchmark_record_eligible(r) and dte_min<=r['dte']<=dte_max)
+                    # Raw history is already ORDER BY date/symbol. A stable
+                    # merge is equivalent to sorting the concatenation, without
+                    # sorting/copying millions of full raw dictionaries.
+                    self._iv_cache[ticker]=[r[2] for r in merge(original,adjusted,key=lambda r:r[:2])]
+                else:
+                    self._iv_cache[ticker]=[r[2] for r in original]
+                assessment_seconds = time.perf_counter() - ticker_started - raw_seconds
                 latest = conn.execute(
                     "SELECT MAX(quote_date) FROM chain_snapshots WHERE ticker=?" + cutoff,
                     date_params,
@@ -463,6 +507,13 @@ class PhantomDatabase:
                     'state': ('MISSING' if not latest else 'STALE' if as_of and latest < as_of
                               else 'UNAVAILABLE' if not self._chain_cache[ticker] else 'QUALIFIED'),
                 }
+                timing = dict(ticker=ticker, completed=position, total=len(unique),
+                              raw_history_seconds=round(raw_seconds,6),
+                              assessment_seconds=round(assessment_seconds,6),
+                              elapsed_seconds=round(time.perf_counter()-ticker_started,6))
+                self.preload_timings.append(timing)
+                if progress is not None:
+                    progress(timing)
 
     def scoring_coverage(self, ticker: str) -> Dict[str, Any]:
         return getattr(self, '_coverage_cache', {}).get(ticker.upper(), {

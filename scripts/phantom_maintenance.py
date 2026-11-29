@@ -258,7 +258,7 @@ def cache_path_for(db_path):
     path=Path(db_path)
     return path.parent.parent/'cache/iv_history_cache.db' if path.parent.name=='phantom' else path.parent/'iv_history_cache.db'
 
-def drain_pending(db_path, iv_cache_path=None, *, max_pairs=500, min_free_gib=15):
+def drain_pending(db_path, iv_cache_path=None, *, max_pairs=500, min_free_gib=15, only_pairs=None):
     """Finish committed IV work in bounded batches. No whole-history scan."""
     try:
         from .finalize_phantom_weekly_snapshot import derive_iv_history
@@ -271,7 +271,17 @@ def drain_pending(db_path, iv_cache_path=None, *, max_pairs=500, min_free_gib=15
         exists=c.execute("SELECT 1 FROM sqlite_master WHERE name='phantom_maintenance_pairs'").fetchone()
         if not exists:
             return {'status':'NO_PENDING_WORK','pairs':0}
-        pairs=c.execute("SELECT ticker,quote_date FROM phantom_maintenance_pairs WHERE status='PENDING_IV' ORDER BY quote_date,ticker LIMIT ?",(max_pairs,)).fetchall()
+        if only_pairs is None:
+            pairs=c.execute("SELECT ticker,quote_date FROM phantom_maintenance_pairs WHERE status='PENDING_IV' ORDER BY quote_date,ticker LIMIT ?",(max_pairs,)).fetchall()
+        else:
+            selected=sorted(set((str(t),str(d)) for t,d in only_pairs))
+            if not selected:
+                return {'status':'NO_PENDING_WORK','pairs':0}
+            if len(selected)>500:
+                raise ValueError('Targeted IV drain is bounded to 500 exact pairs')
+            where=' OR '.join('(ticker=? AND quote_date=?)' for _ in selected)
+            values=[v for pair in selected for v in pair]
+            pairs=c.execute("SELECT ticker,quote_date FROM phantom_maintenance_pairs WHERE status='PENDING_IV' AND ("+where+") ORDER BY quote_date,ticker LIMIT ?",[*values,max_pairs]).fetchall()
         if not pairs:
             return {'status':'NO_PENDING_WORK','pairs':0}
         c.execute('''CREATE TABLE IF NOT EXISTS iv_surface_history(ticker TEXT NOT NULL,quote_date TEXT NOT NULL,

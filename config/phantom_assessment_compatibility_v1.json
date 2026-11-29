@@ -1,0 +1,25 @@
+{
+  "contract_version": "phantom_assessment_compatibility_v1",
+  "authority": "ASSESSMENT_REUSE_ONLY_NOT_PROMOTION",
+  "reason": "29 Nov 2026: identical saved assessment/valuation/quote code and option_valuation policy; only unrelated iv_skew_labels and vol_stand_down settings differ. Legacy row input hashes remain mandatory.",
+  "current_identity": {
+    "scripts/phantom_greek_assessment.py": "be4bcedf136b1f60b5b412345319979124a78ad49f47148f91be3a995fb1c595",
+    "domain/option_valuation.py": "3444c81afd9d3fcbb64c0ce3416db34f5d70366bf025ad4216c9abd6c7a3ae81",
+    "scripts/phantom_option_quality.py": "706a24991c069fe57917edffb422e121b4dc783dc4d418f3c194f0d43b2c2568",
+    "option_valuation_sha256": "c3867796aec69a83cce29f09b6607fb7eaf24664b340408eee398d582f7c0616"
+  },
+  "legacy_equivalence": [
+    {
+      "version": "PHANTOM_AMERICAN_ASSESSMENT_V1_180361779d259d912260",
+      "assessment_source_sha256": "f4c996b5acd9e4c7ee385380a3107565920ab37707bfdd0f4adfa74b120ced57",
+      "constants_sha256": "7412ba6fdd46a2c7aa50f2904dc9fac13841c3ec6b7cb5358cccaf53042adf39",
+      "option_valuation_sha256": "c3867796aec69a83cce29f09b6607fb7eaf24664b340408eee398d582f7c0616"
+    },
+    {
+      "version": "PHANTOM_AMERICAN_ASSESSMENT_V1_32dcd399bade821fb4bd",
+      "assessment_source_sha256": "f4c996b5acd9e4c7ee385380a3107565920ab37707bfdd0f4adfa74b120ced57",
+      "constants_sha256": "7ea066d7717180b3be06fe6bca2603e04ac0197c42f705861774a0feeb8a6008",
+      "option_valuation_sha256": "c3867796aec69a83cce29f09b6607fb7eaf24664b340408eee398d582f7c0616"
+    }
+  ]
+}

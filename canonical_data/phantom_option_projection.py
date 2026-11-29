@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from .option_expiry import expiry_evidence
+
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
@@ -127,14 +129,7 @@ def _normalise_row(
         raise ValueError(
             f"canonical option row ticker mismatch: {ticker} != {event.instrument_id}"
         )
-    expiration = _first(raw, "expiration_ts", "expiration", "expiration_date")
-    if expiration is None:
-        expiration = datetime(
-            identity.expiry.year,
-            identity.expiry.month,
-            identity.expiry.day,
-            tzinfo=timezone.utc,
-        )
+    expiration = expiry_evidence(option_symbol, _epoch_seconds(_first(raw, 'expiration_ts', 'expiration', 'expiration_date')))['expiration_ts']
     quote_time = _first(raw, "updated_ts", "updated", "quote_timestamp_utc")
     canonical_raw = {
         str(key): _json_value(value) for key, value in sorted(raw.items())

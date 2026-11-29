@@ -8,6 +8,8 @@ or trigger a provider request.
 
 from __future__ import annotations
 
+from .option_expiry import expiry_evidence
+
 from dataclasses import dataclass
 from contextlib import closing
 from datetime import date, datetime, timezone
@@ -184,12 +186,16 @@ def _sides(frame: pd.DataFrame) -> pd.Series:
 
 
 def _expiry(frame: pd.DataFrame) -> pd.Series:
-    if "expiration_ts" in frame.columns:
-        return pd.to_datetime(
-            frame["expiration_ts"], errors="coerce", unit="s", utc=True
-        ).dt.date
-    raw = _series(frame, "expiration_date", "expiration", "expiry")
-    return pd.to_datetime(raw, errors="coerce", utc=True).dt.date
+    symbols = _series(frame, 'symbol', 'option_symbol', 'contract_symbol')
+    timestamps = _series(frame, 'expiration_ts')
+    dates = _series(frame, 'expiration_date', 'expiration', 'expiry')
+    def resolve(symbol, ts, fallback):
+        evidence = expiry_evidence(symbol, ts)
+        if evidence['expiry_date']:
+            return pd.Timestamp(evidence['expiry_date']).date()
+        parsed = pd.to_datetime(fallback, errors='coerce', utc=True)
+        return parsed.date() if not pd.isna(parsed) else None
+    return pd.Series([resolve(s, t, d) for s, t, d in zip(symbols, timestamps, dates)], index=frame.index)
 
 
 def _numeric(frame: pd.DataFrame, *names: str) -> pd.Series:

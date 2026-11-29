@@ -57,9 +57,30 @@ def test_malformed_symbol_not_guessed():
     assert d['state']=='INCOMPLETE'
 
 
+def test_saved_bid_ask_spread_and_midpoint_percentage():
+    fields={'contract_bid':4.8,'contract_ask':5.0}
+    d=saved_contract_details(fields)
+    assert fields=={'contract_bid':4.8,'contract_ask':5.0}
+    assert d['saved_bid']==4.8 and d['saved_ask']==5
+    assert d['saved_spread']==pytest.approx(.2)
+    assert d['saved_spread_pct_mid']==pytest.approx(.2/4.9*100)
+
+
+@pytest.mark.parametrize('bid,ask',[(None,2),('',2),(True,2),(-1,2),('nan',2),(2,1),(0,0)])
+def test_unusable_quote_has_no_fabricated_spread(bid,ask):
+    d=saved_contract_details({'contract_bid':bid,'contract_ask':ask})
+    assert d['saved_spread'] is None and d['saved_spread_pct_mid'] is None
+
+
+def test_zero_bid_is_disclosed_not_missing():
+    d=saved_contract_details({'contract_bid':0,'contract_ask':2})
+    assert d['saved_bid']==0 and d['saved_spread']==2
+    assert d['saved_spread_pct_mid']==200 and d['saved_quote_state']=='NO_BID'
+
+
 def test_card_read_adds_display_without_republishing_source(tmp_path):
     row=dict(ticker='BILI',contract_symbol='BILI270115P00015000',expiry='2027-01-15',dte=87,
-             contract_dte=61,selected_quote_timestamp_utc='2026-10-20T14:00:00Z')
+             contract_dte=61,selected_quote_timestamp_utc='2026-10-20T14:00:00Z',contract_bid=1.9,contract_ask=2)
     m=publish_review_projection(dict(run_id='TEST',candidate_count=1,rows=[row]),tmp_path)
     manifest=tmp_path/'TEST/intelligence_lab/review_projection/manifest.json'
     before=manifest.read_bytes()
@@ -67,5 +88,6 @@ def test_card_read_adds_display_without_republishing_source(tmp_path):
     c=read_review_card(tmp_path,'TEST',key,m['revision'])
     assert c['contract_details']['strike']==15
     assert c['contract_details']['trading_sessions_remaining']==60
+    assert c['contract_details']['saved_bid']==1.9 and c['contract_details']['saved_spread_pct_mid']==pytest.approx(.1/1.95*100)
     assert c['fields']['contract_dte']==61  # original saved numeric fact is preserved
     assert c['fields']['dte']==87 and manifest.read_bytes()==before

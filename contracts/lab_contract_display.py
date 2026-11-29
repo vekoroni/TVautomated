@@ -71,7 +71,21 @@ def saved_contract_details(fields):
         trading_dte = sessions_between(reference_date, expiry)
         if saved_trading_dte is not None and saved_trading_dte != trading_dte:
             issues.append("SAVED_TRADING_DTE_DIFFERS_FROM_EXACT_XNYS_COUNT")
+    bid, ask = _number(fields.get('contract_bid')), _number(fields.get('contract_ask'))
+    spread = spread_pct = None
+    quote_state = 'UNAVAILABLE_OR_INVALID_SAVED_QUOTE'
+    if bid is not None and ask is not None:
+        if bid > ask:
+            quote_state = 'CROSSED_SAVED_QUOTE'
+            issues.append(quote_state)
+        elif ask > 0:
+            spread = ask-bid
+            spread_pct = spread/((ask+bid)/2)*100
+            quote_state = 'NO_BID' if bid == 0 else 'AVAILABLE_SAVED_QUOTE'
     return {"contract_symbol": symbol or None, "strike": strike, "call_put": side,
+            "saved_bid": bid, "saved_ask": ask, "saved_spread": spread,
+            "saved_spread_pct_mid": spread_pct, "saved_quote_state": quote_state,
+            "spread_basis": "(saved ask - saved bid) / saved midpoint × 100; option prices per share, excluding fees",
             "expiry": expiry.isoformat() if expiry else None,
             "calendar_dte": calendar_dte, "trading_sessions_remaining": trading_dte,
             "saved_trading_sessions_remaining": saved_trading_dte,
