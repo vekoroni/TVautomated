@@ -77,6 +77,15 @@ from market_structure.service import calculate_market_structure_evidence
 REPO_ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = REPO_ROOT / "tests" / "fixtures" / "marketdata"
 
+def production_python_sources():
+    """Scan tracked production sources, not junctioned live stores or venvs."""
+    import subprocess
+    paths = subprocess.check_output(['git','-C',str(REPO_ROOT),'ls-files','--','*.py'],text=True).splitlines()
+    for rel in paths:
+        path=REPO_ROOT/rel
+        if path.is_file():
+            yield path
+
 
 def fixture(name: str) -> dict:
     return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
@@ -519,7 +528,7 @@ class F08UnderlyingNbboSizeFields(unittest.TestCase):
         needle_size = "underlying_nbbo_bid_size"
         needle_bid = "underlying_nbbo_bid"
         hits = []
-        for path in REPO_ROOT.rglob("*.py"):
+        for path in production_python_sources():
             text_parts = path.parts
             if "backups" in text_parts or "venv" in text_parts or "__pycache__" in text_parts:
                 continue
@@ -756,7 +765,7 @@ class F10FreshnessBySessionState(unittest.TestCase):
         function (see the three tests above) but is not wired into the
         pipeline that actually produces bundles."""
         callers = []
-        for path in REPO_ROOT.rglob("*.py"):
+        for path in production_python_sources():
             parts = path.parts
             if "backups" in parts or "venv" in parts or "__pycache__" in parts or "_cleanup_holding" in parts:
                 continue
@@ -1138,7 +1147,7 @@ class F13EnumAudit(unittest.TestCase):
         the literal value used ('OBSERVED_POSITIVE') does not match the
         design's own enum value ('OBSERVED') -- see F-04."""
         found_class = False
-        for path in REPO_ROOT.rglob("*.py"):
+        for path in production_python_sources():
             parts = path.parts
             if "backups" in parts or "venv" in parts or "__pycache__" in parts or "_cleanup_holding" in parts:
                 continue
@@ -1182,7 +1191,7 @@ class F13EnumAudit(unittest.TestCase):
 
     def test_structure_lifecycle_and_relationship_have_no_owning_enum_class(self):
         found = False
-        for path in REPO_ROOT.rglob("*.py"):
+        for path in production_python_sources():
             parts = path.parts
             if "backups" in parts or "venv" in parts or "__pycache__" in parts or "_cleanup_holding" in parts:
                 continue

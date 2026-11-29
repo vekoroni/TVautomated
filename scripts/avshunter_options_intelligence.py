@@ -1782,9 +1782,13 @@ def _normalise_option_quote(bid_raw: Any, ask_raw: Any, mid_raw: Any) -> Dict[st
     else:
         quality = "INCOMPLETE"
 
+    if quality == "INVALID" or bid == 0:
+        mid = None
     spread_pct = quote_spread_fraction(bid, ask) if quality != "INVALID" else None
     price_state = {"TWO_SIDED": "MID_OF_TWO_SIDED_QUOTE", "ONE_SIDED": "NO_BID", "INVALID": "INVALID_QUOTE"}.get(
         quality, "PROVIDER_MID_INCOMPLETE_QUOTE" if mid is not None else "NO_PRICE")
+    if bid == 0 and quality != 'INVALID':
+        price_state = 'NO_BID'
     return {
         "bid": bid,
         "ask": ask,
@@ -1842,7 +1846,7 @@ def enrich_contract_with_real_quotes(contract: Dict) -> Dict:
         except (TypeError, ValueError):
             return False
 
-    has_top_of_book = _positive_quote(contract.get('bid')) and _positive_quote(contract.get('ask'))
+    has_top_of_book = (_resolve_contract_spread(contract)[2] == 'MD_REAL')
     if not contract.get('mark_synthetic', True) and has_top_of_book:
         contract.setdefault('md_quote_source', 'marketdata.app')
         contract.setdefault('md_occ_symbol',   contract.get('symbol', ''))
@@ -1914,7 +1918,7 @@ def enrich_contract_with_real_quotes(contract: Dict) -> Dict:
 
         # IV fix F2 (ACK 28 Nov 2026): a newer quote that lost a side never erases the last real two-sided quote;
         # it is kept beside the newer observation with its own time.
-        if quote["quote_quality"] != "TWO_SIDED" and _positive_quote(contract.get('bid')) and _positive_quote(contract.get('ask')):
+        if quote["quote_quality"] != "TWO_SIDED" and has_top_of_book:
             _prev_bid, _prev_ask = float(contract['bid']), float(contract['ask'])
             enriched['last_two_sided_bid'] = _prev_bid
             enriched['last_two_sided_ask'] = _prev_ask
@@ -2761,11 +2765,14 @@ def _resolve_contract_spread(contract: Dict) -> Tuple[Optional[float], Optional[
             return None
 
     bid, ask = _f(contract.get('bid')), _f(contract.get('ask'))
-    if bid is not None and ask is not None and bid > 0 and ask > 0:
-        return bid, ask, 'MD_REAL', None
     flags = _quote_flags(contract.get('quality_flags'))
-    if str(contract.get('quote_quality') or '').upper() == 'INVALID' or (bid is not None and ask is not None and bid > ask):
+    if (str(contract.get('quote_quality') or '').upper() == 'INVALID'
+            or flags.intersection({'CROSSED_QUOTE', 'NEGATIVE_QUOTE', 'INVALID_QUOTE'})
+            or (bid is not None and bid < 0) or (ask is not None and ask < 0)
+            or (bid is not None and ask is not None and bid > ask)):
         cause = 'INVALID_QUOTE'
+    elif bid is not None and ask is not None and bid > 0 and ask > 0:
+        return bid, ask, 'MD_REAL', None
     elif bid == 0 or 'ZERO_BID' in flags:
         cause = 'NO_BID'
     elif bid is None and ask is None:
@@ -3044,7 +3051,13 @@ def _fetch_chain_md_payload(ticker: str) -> Dict[str, Any]:
 
 
 def _chain_v2_to_options_frame(payload: Any) -> pd.DataFrame:
-    """Map canonical option_chain_v2 records onto the legacy calculation schema."""
+    """Revalidate saved observations on read; never rewrite immutable captures.
+
+    Old v2 captures may contain half-ask mids on zero bids. Cache identity is
+    not evidence that the current quote policy was applied. Raw values and
+    source clocks stay in their archived capture; only this derived frame is
+    qualified, with an explicit calculation version.
+    """
     if not isinstance(payload, list) or not payload:
         return pd.DataFrame()
     frame = pd.DataFrame(payload).copy()
@@ -3055,7 +3068,20 @@ def _chain_v2_to_options_frame(payload: Any) -> pd.DataFrame:
     frame = frame.rename(columns=rename)
     if "mark" not in frame:
         frame["mark"] = np.nan
-    frame["mark_synthetic"] = frame.get("quote_quality", "").astype(str).ne("TWO_SIDED")
+    qualified = []
+    for row in frame.to_dict('records'):
+        q = _normalise_option_quote(row.get('bid'), row.get('ask'), row.get('mark'))
+        flags = _quote_flags(row.get('quality_flags')) | set(q['quality_flags'])
+        if (str(row.get('quote_quality') or '').upper() == 'INVALID'
+                or flags.intersection({'CROSSED_QUOTE', 'NEGATIVE_QUOTE', 'INVALID_QUOTE'})):
+            q.update(mid=None, spread_pct=None, quote_quality='INVALID', price_state='INVALID_QUOTE')
+        q['quality_flags'] = '|'.join(sorted(flags))
+        qualified.append(q)
+    for key in ('bid', 'ask', 'spread_pct', 'quote_quality', 'quality_flags', 'price_state'):
+        frame[key] = [q[key] for q in qualified]
+    frame['mark'] = [q['mid'] for q in qualified]
+    frame['quote_calc_version'] = 'SAVED_TOP_OF_BOOK_REVALIDATION_V1'
+    frame["mark_synthetic"] = frame["quote_quality"].astype(str).ne("TWO_SIDED")
     frame["quote_fields_complete"] = ~frame["mark_synthetic"]
     frame["md_quote_source"] = np.where(
         frame["quote_fields_complete"],
@@ -3081,7 +3107,7 @@ def _chain_v2_to_options_frame(payload: Any) -> pd.DataFrame:
         "mark_synthetic", "quote_fields_complete", "md_quote_source",
         "md_freshness", "quote_timestamp_utc", "quote_timestamp_source",
         "contract_multiplier", "contract_multiplier_source", "quote_quality",
-        "quality_flags",
+        "quality_flags", "price_state", "quote_calc_version",
     )
     for name in required:
         if name not in frame:

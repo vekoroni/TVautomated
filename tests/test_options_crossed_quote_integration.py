@@ -66,7 +66,7 @@ def _row(**overrides) -> dict:
 
 def test_canonical_crossed_quote_never_emits_negative_spread() -> None:
     bid, ask, mid, spread, quality, flags = _quote(0.30, 0.0, 0.15)
-    assert (bid, ask, mid) == (0.30, 0.0, 0.15)
+    assert (bid, ask, mid) == (0.30, 0.0, None)
     assert spread is None
     assert quality == "INVALID"
     assert "CROSSED_QUOTE" in flags

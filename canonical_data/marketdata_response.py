@@ -79,6 +79,7 @@ def _quote(bid_raw: Any, ask_raw: Any, mid_raw: Any) -> tuple[float | None, floa
     if bid is not None and ask is not None and bid > ask:
         flags.append("CROSSED_QUOTE")
         quality = "INVALID"
+        mid = None
     elif bid == 0 and ask is not None and ask > 0:
         mid = None                      # IV fix F1 (ACK 28 Nov 2026): no bid, no price; half the ask is not a price
         quality = "ONE_SIDED"
@@ -88,6 +89,8 @@ def _quote(bid_raw: Any, ask_raw: Any, mid_raw: Any) -> tuple[float | None, floa
         quality = "TWO_SIDED"
     else:
         quality = "INCOMPLETE"
+    if bid == 0:
+        mid = None
     # A crossed quote is retained for audit evidence, but it must never be
     # represented as a negative spread.  Downstream rankers historically
     # interpreted that negative number as a liquidity bonus.  ``None`` keeps

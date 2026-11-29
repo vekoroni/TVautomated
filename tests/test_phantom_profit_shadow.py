@@ -26,9 +26,9 @@ def publish(tmp_path,monkeypatch,regular=False,replay=False,pool_paths=None):
         phase='MORNING' if regular else 'EVENING',snapshot_id='candidate',replay_only=replay)
     return s,sh.read_packet(ref['path']),ref
 
-def test_six_events_and_reference_never_executable(tmp_path,monkeypatch):
+def test_daily_events_and_reference_never_executable(tmp_path,monkeypatch):
     s,p,ref=publish(tmp_path,monkeypatch)
-    assert {(r['threshold'],r['horizon']) for r in p['rows']}=={(t,h) for t in (.2,.3) for h in (5,10,20)}
+    assert {(r['threshold'],r['horizon']) for r in p['rows']}=={(t,h) for t in (.2,.3) for h in range(1,21)}
     assert all(r['entry_usable'] and not r['execution_validation_eligible'] and r['probability'] is None for r in p['rows'])
     assert all('REFERENCE_CLOSE_NOT_EXECUTABLE_ENTRY' in r['reasons'] for r in p['rows'])
     raw=Path(ref['path']).read_bytes()
@@ -51,7 +51,7 @@ def history(row,bid=1.4):
 @pytest.mark.parametrize('regular,first',[(False,1),(True,0)])
 def test_maturation_first_hit_and_full_window(tmp_path,monkeypatch,regular,first):
     _,p,_=publish(tmp_path,monkeypatch,regular)
-    r=p['rows'][0];days=sessions_after(ORIGIN,5);assessed=session_bounds(days[-1])[1]+timedelta(minutes=1)
+    r=next(r for r in p['rows'] if r['horizon']==5);days=sessions_after(ORIGIN,5);assessed=session_bounds(days[-1])[1]+timedelta(minutes=1)
     h=history(r)
     pending=sh.mature_forecast(r,h,as_of=days[0],assessed_at=assessed)
     assert pending['known_hit'] and pending['label'] is None and not pending['fit_eligible']
@@ -61,14 +61,14 @@ def test_maturation_first_hit_and_full_window(tmp_path,monkeypatch,regular,first
 
 @pytest.mark.parametrize('bid,expected',[(.7,'FAILURE_NO_THRESHOLD'),(0,'FAILURE_NO_THRESHOLD'),(1.4,'HIT')])
 def test_failures_costs_and_zero_bid_not_fills(tmp_path,monkeypatch,bid,expected):
-    _,p,_=publish(tmp_path,monkeypatch);r=p['rows'][0];last=sessions_after(ORIGIN,5)[-1]
+    _,p,_=publish(tmp_path,monkeypatch);r=next(r for r in p['rows'] if r['horizon']==5);last=sessions_after(ORIGIN,5)[-1]
     out=sh.mature_forecast(r,history(r,bid),as_of=last,assessed_at=session_bounds(last)[1]+timedelta(minutes=1))
     assert out['state']==expected and out['fit_eligible']
     if bid==0:assert out['net_return'] is None and out['terminal_zero_bid']
     if bid==.7:assert out['net_dollars']==pytest.approx(-31.2)
 
 def test_gaps_late_receipts_expiry_and_missing_entry_not_losses(tmp_path,monkeypatch):
-    _,p,_=publish(tmp_path,monkeypatch);r=p['rows'][0];days=sessions_after(ORIGIN,5);h=history(r)
+    _,p,_=publish(tmp_path,monkeypatch);r=next(r for r in p['rows'] if r['horizon']==5);days=sessions_after(ORIGIN,5);h=history(r)
     assessed=session_bounds(days[-1])[1]+timedelta(minutes=1)
     del h[str(days[2])]
     out=sh.mature_forecast(r,h,as_of=days[-1],assessed_at=assessed)
@@ -110,13 +110,15 @@ def test_pool_available_now_not_backdated_and_no_replay(tmp_path):
 def test_matching_forecasts_are_frozen_and_entry_clocks_never_pooled(tmp_path,monkeypatch):
     pool=sh.write_packet(tmp_path/'training_pools','TRAINING_POOL',dict(recorded_at_utc='2026-11-01T00:00:00+00:00',rows=training_rows()))
     _,p,ref=publish(tmp_path,monkeypatch,pool_paths=[pool['path']])
-    assert p['rows'][0]['probability']==.5 and p['rows'][0]['training']['n']==30
+    matched=next(r for r in p['rows'] if r['horizon']==5)
+    assert matched['probability']==.5 and matched['training']['n']==30
     frozen=Path(ref['path']).read_bytes()
     _,regular,_=publish(tmp_path/'intraday',monkeypatch,True,pool_paths=[pool['path']])
     assert all(r['probability'] is None for r in regular['rows'])
     rp=sh.write_packet(tmp_path/'intraday_pool','TRAINING_POOL',dict(recorded_at_utc='2026-11-01T00:00:00+00:00',rows=training_rows('REGULAR_FIRST_30_MIN')))
     _,regular,_=publish(tmp_path/'intraday2',monkeypatch,True,pool_paths=[rp['path']])
-    assert regular['rows'][0]['probability']==.5 and regular['rows'][0]['execution_validation_eligible']
+    matched=next(r for r in regular['rows'] if r['horizon']==5)
+    assert matched['probability']==.5 and matched['execution_validation_eligible']
     assert Path(ref['path']).read_bytes()==frozen
 
 def test_packet_tampering_and_identity():
@@ -158,7 +160,7 @@ def test_maturation_ro_bounded_and_replay_never_training(tmp_path,monkeypatch):
     monkeypatch.setattr(sh,'now',lambda:datetime(2026,12,15,tzinfo=timezone.utc))
     cfg={**sh.config(ROOT),'max_maturation_cells':1}
     report=sh.mature_pending(tmp_path,db,cfg)
-    assert report['processed']==1 and report['remaining_cells']==5 and report['training_pool'] is None
+    assert report['processed']==1 and report['remaining_cells']==39 and report['training_pool'] is None
     assert before==hashlib.sha256(db.read_bytes()).hexdigest()
 
 def test_wiring_targets_actual_owners_not_lane_b():
@@ -173,12 +175,12 @@ def test_runtime_batching_avoids_one_file_per_candidate_and_pending_starvation(t
     for i in range(3):
         s.publish(dict(ticker='ABC',contract_symbol=SYMBOL),q(),phase='EVENING',snapshot_id=str(i),persist=False)
     ref=s.flush()
-    assert len(sh.read_packet(ref['path'])['rows'])==18 and s.flush() is None
+    assert len(sh.read_packet(ref['path'])['rows'])==120 and s.flush() is None
     db=tmp_path/'empty.sqlite';c=sqlite3.connect(db)
     c.execute('CREATE TABLE chain_snapshots (ticker,quote_date,option_symbol,bid,ask,bid_size,ask_size,updated_ts,created_at_utc)');c.close()
     cfg={**sh.config(ROOT),'max_maturation_cells':1}
     report=sh.mature_pending(tmp_path,db,cfg)
-    assert report['pending_maturity_cells']==24 and report['remaining_cells']==0 and report['processed']==0
+    assert report['pending_maturity_cells']==160 and report['remaining_cells']==0 and report['processed']==0
 
 def test_old_closing_quotes_do_not_become_current_reference_forecasts(tmp_path,monkeypatch):
     s,_,_=publish(tmp_path,monkeypatch)
@@ -215,7 +217,7 @@ def test_unchanged_gaps_do_not_starve_other_due_contracts(tmp_path,monkeypatch):
     assert ar['state']==br['state']=='UNASSESSED_PATH_GAPS'
     assert ar['forecast_id']!=br['forecast_id']
 
-def test_release_default_ledger_is_private_not_in_shared_database_folder():
+def test_release_preserves_existing_durable_ledger_without_migration():
     session=sh.ShadowSession(ROOT,'packaging-check')
-    assert session.store==ROOT/'runtime/phantom_profit_shadow'
-    assert not session.store.is_relative_to(ROOT/'data')
+    assert session.store==ROOT/'data/phantom/shadow_profit'
+    assert session.store.name=='shadow_profit'

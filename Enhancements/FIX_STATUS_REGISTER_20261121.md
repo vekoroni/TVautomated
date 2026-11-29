@@ -972,3 +972,21 @@ This append does not supersede later live-register entries or mark a fix closed.
 Saved-data evidence lives at `C:\Users\ACKVerissimo\Documents\Codex\2026-07-24\a\PHANTOM_HISTORY_FULL_SAVED_20261129_V2`. No providers, pipeline rerun, live-store changes, Lane B edits or scheduler enablement. Production closure stays **AWAITING_RUN**.
 
 29 November verification update: full 2,783-row saved scoring/history/coverage comparison PASS with zero mismatches; history+score 747.213924 seconds. Private capture/shadow replay completed all candidates with no remainder, while 2,442 historical entries remained unassessed (no invented entry evidence). Final scoped suite: 315 regular tests + 9 subtests, zero failures/errors/skips; seven frontend harnesses PASS. `ACCEPTANCE_FINAL.json` holds source hashes and data-preservation proofs. These are offline results only: candidate remains uncommitted/unactivated, broader macro/Claude packages deferred, production run evidence **AWAITING_RUN**.
+
+### 29 November dated correction — cumulative Evening release acceptance
+
+The Codex-only publication above was committed as 132643d and merged with Claude
+ece266f into 7f980d5. The cumulative Evening release now additionally repairs
+cache-hit quote validation, invalid-spread acceptance, daily 1-20 plus exact
+published planned-hold shadow horizons, existing-ledger ownership and the bound
+GARCH runtime. See UNIFIED_EVENING_RELEASE_20261129.md for exact scope, source
+identity and exclusions. Final offline acceptance: 572 tests + 32 subtests PASS,
+eight frontend harnesses PASS, two explicit MSI skips, and one G9 Lane B failure
+explicitly deferred by ACK without changing Lane B or its guard. All 2,667
+available Friday chains / 714,365 rows and all 2,783 saved candidates / 114,930
+forecast cells replayed without final errors/remainder. No raw/vendor values,
+historical snapshots or live stores rewritten. Promotions remain blocked and
+nine schedules disabled. Software deployment is distinct from future controlled
+production run evidence, which remains **AWAITING_RUN**. Existing standalone
+macro services and unapproved live-only ranking edits are not switched by this
+Evening activation.

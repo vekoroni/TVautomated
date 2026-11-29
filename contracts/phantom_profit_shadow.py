@@ -10,6 +10,7 @@ from contextlib import closing
 from datetime import datetime,date,timezone,timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
+from functools import lru_cache
 import json,os,sqlite3,tempfile,time
 from contracts.option_profit_evidence import contract,number,instant,digest,valid_quote,sessions_after
 from contracts.option_profit_cohorts import decorate,forecast,POLICY
@@ -22,6 +23,22 @@ def config(repo):
     cfg=json.loads((Path(repo)/'config/phantom_profit_shadow_v1.json').read_text(encoding='utf-8-sig'))
     if cfg['promotions_enabled'] is not False or cfg['provider_calls']!=0:raise ValueError('Shadow authority invariant')
     return cfg
+
+def candidate_horizons(candidate,cfg):
+    """Daily 1-20 plus the owned planned hold, never an inferred expiry/arrival."""
+    raw=(candidate.get('entry_state') or {}).get('planned_hold_sessions',candidate.get('planned_hold_sessions'))
+    hold=number(raw)
+    valid=hold is not None and hold>0 and hold.is_integer()
+    horizons=list(cfg['horizons'])
+    if valid and hold>20:horizons.append(int(hold))
+    return sorted(set(horizons)),int(hold) if valid else None,('PUBLISHED_PLANNED_HOLD' if valid else 'MISSING_OR_INVALID_PLANNED_HOLD')
+
+@lru_cache(maxsize=16384)
+def horizon_end(origin,horizon):
+    return sessions_after(origin,horizon)[-1]
+
+def default_store(repo,cfg):
+    return Path(repo)/cfg.get('store_relative_path','data/phantom/shadow_profit')
 
 def write_packet(folder,kind,body):
     from contracts.phantom_prospective_evidence import blob
@@ -110,7 +127,7 @@ def quote_from_morning(result,live):
 class ShadowSession:
     def __init__(self,repo,run_id,*,store=None,database=None,pool_paths=None):
         self.repo=Path(repo);self.run_id=run_id;self.cfg=config(repo)
-        self.store=Path(store) if store else self.repo/'runtime/phantom_profit_shadow'
+        self.store=Path(store) if store else default_store(self.repo,self.cfg)
         self.database=Path(database) if database else self.repo/'data/phantom/phantom_history.db'
         self.started=time.monotonic();self.cells=0;self.buffer=[]
         paths=pool_paths if pool_paths is not None else sorted((self.store/'training_pools').glob('training_pool-*.json'))
@@ -134,7 +151,8 @@ class ShadowSession:
         self.buffer.clear();return ref
 
     def publish(self,candidate,q,*,phase,snapshot_id,replay_only=False,persist=True):
-        if self.cells+6>self.cfg['max_forecast_cells'] or time.monotonic()-self.started>self.cfg['max_local_seconds']:
+        horizons,hold,hold_state=candidate_horizons(candidate,self.cfg)
+        if self.cells+len(horizons)*len(self.cfg['profit_levels'])>self.cfg['max_forecast_cells'] or time.monotonic()-self.started>self.cfg['max_local_seconds']:
             raise ValueError('SHADOW_BOUNDED_WORK_REMAINDER')
         recorded=now();clock,reasons=_clock(phase,q,recorded,self.cfg)
         ticker=str(candidate.get('ticker') or '');symbol=candidate.get('contract_symbol') or candidate.get('contract_occ_symbol')
@@ -142,11 +160,14 @@ class ShadowSession:
         if not identity_ok(ticker,symbol):reasons+=['UNVERIFIED_CONTRACT_IDENTITY'];clock='UNASSESSED'
         quoted=instant(q.get('provider_at'));origin=quoted.astimezone(NY).date() if quoted else recorded.astimezone(NY).date()
         rows=[]
-        for h in self.cfg['horizons']:
+        for h in horizons:
             for threshold in self.cfg['profit_levels']:
-                last=sessions_after(origin,h)[-1];c=contract(symbol)
+                last=horizon_end(origin,h);c=contract(symbol)
                 base={'contract_symbol':symbol,'origin':origin.isoformat(),'window_end':last.isoformat(),
                     'horizon':h,'clock':'XNYS_SESSIONS','threshold':threshold,'entry':'SAVED_ASK','exit':'SAVED_BID',
+                    'horizon_calc_version':self.cfg.get('horizon_calc_version','LEGACY_CHECKPOINTS'),
+                    'planned_hold_sessions':hold,'planned_hold_state':hold_state,
+                    'horizon_basis':'PUBLISHED_PLANNED_HOLD' if h>20 else 'DAILY_1_20',
                     'multiplier':100,'open_fee':self.fees['fee_usd_per_contract_open'],
                     'close_fee':self.fees['fee_usd_per_contract_close'],'side':c['side'] if c else 'UNKNOWN',
                     'event_id':f'OPTION_NET_PROFIT_GE_{round(threshold*100)}_OBSERVED_CLOSE',
@@ -283,7 +304,7 @@ def evening_cycle(repo,run_id,capture,*,store=None,database=None):
     if not cfg['enabled']:return {'status':'DISABLED','promotions_enabled':False}
     packet=read_candidates(capture['path'],run_id=run_id,kind='CANDIDATES')
     if packet['content_sha256']!=capture['content_sha256']:raise ValueError('Candidate reference mismatch')
-    folder=Path(store) if store else Path(repo)/'runtime/phantom_profit_shadow'
+    folder=Path(store) if store else default_store(repo,cfg)
     db=Path(database) if database else Path(repo)/'data/phantom/phantom_history.db'
     matured=mature_pending(folder,db,cfg)
     shadow=ShadowSession(repo,run_id,store=folder,database=db);shadow.begin_publication()
