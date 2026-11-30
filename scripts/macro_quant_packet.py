@@ -17,7 +17,7 @@ from typing import Any, Dict, Iterable, Mapping, Optional
 
 MACRO_QUANT_CONTRACT_VERSION = "macro_quant_contract_v1"
 
-FRESH_HOURS = 20.0
+FRESH_HOURS = 2.0  # ACK 30 Nov: source evidence, never download/normalisation time.
 EXPIRED_HOURS = 72.0
 # G2-04 (verification 20261008_220129): a timestamp further in the future than this clock-skew allowance is a
 # timestamp-meaning defect (e.g. local time stated as UTC), labelled FUTURE_TIMESTAMP - never FRESH, never a gate.
@@ -599,8 +599,10 @@ def build_macro_quant_packet(
         find_field(macro, "as_of_utc", default=None)
         or find_field(macro, "generated_at_utc", default=None)
         or find_field(macro, "generated_at", default=None)
-        or find_field(macro, "report_date", default=None)
     )
+    from contracts.macro_freshness import timestamp
+    if timestamp(generated_at) is None:
+        generated_at = None
     normalised_at = find_field(macro, "normalised_at_utc", default=None)
     age = _age_hours(generated_at, now=now)
     freshness = _freshness_status(age)

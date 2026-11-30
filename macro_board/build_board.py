@@ -1221,7 +1221,8 @@ def build_intel(external: dict, packet: dict | None, *, max_events: int | None =
         intel[name] = src.records(frame) if frame is not None else []
     regime = data("regime_model")
     intel["regime_model_latest"] = src.records(regime.tail(10)) if regime is not None else []
-    return intel
+    from .research_sources import attach_intel
+    return attach_intel(intel, external)
 
 
 def main(argv: list[str] | None = None) -> int:

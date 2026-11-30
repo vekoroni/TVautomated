@@ -152,8 +152,12 @@ def read_latest(root: Path, kind: str, *, cfg: dict | None = None, now: datetime
         return {'status': 'INTEGRITY_FAILED', 'reason': 'archive copy missing', 'feed': kind}
     if hashlib.sha256(raw).hexdigest() != pointer['sha256']:
         return {'status': 'INTEGRITY_FAILED', 'reason': 'archive bytes differ from the receipt', 'feed': kind}
-    age = ((now or datetime.now(timezone.utc)) - _utc(pointer['generated_at_utc'])).total_seconds() / 3600
-    return {'status': 'STALE' if age > float(cfg['stale_after_hours']) else 'CURRENT', 'age_hours': round(age, 1),
+    from contracts.macro_freshness import operational
+    doc = json.loads(raw.decode('utf-8-sig'))
+    checked = operational(doc.get('evidence_cutoff_utc'), now or datetime.now(timezone.utc),
+                          legacy_hours=float(cfg['stale_after_hours']))
+    return {'status': 'CURRENT' if checked['status'] == 'FRESH' else checked['status'],
+            'age_hours': checked['age_hours'], 'freshness': checked,
             'pointer': pointer, 'document': json.loads(raw.decode('utf-8-sig')), 'feed': kind}
 
 
@@ -182,6 +186,8 @@ def attach_v3_research(payload: dict, root: Path = ROOT, *, cfg: dict | None = N
             'contract': cfg['feeds'][kind]['contract_version'], 'status': latest['status'], 'age_hours': latest['age_hours'],
             'authority': 'ADVISORY_ONLY', 'source_kind': 'LLM', 'file': p['file'], 'sha256': p['sha256'],
             'generated_at_utc': p['generated_at_utc'], 'run_id': p['run_id'], 'lineage': p['lineage'],
+            'evidence_cutoff_utc': latest['document'].get('evidence_cutoff_utc'),
+            'freshness': latest.get('freshness'),
             'provenance': (p.get('provenance') or {}).get('status'), 'supersedes': SUPERSEDES.get(kind, []),
             'document': latest['document']}
         payload.setdefault('files_found', []).append(p['file'])

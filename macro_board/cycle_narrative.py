@@ -9,7 +9,7 @@ SECTIONS = ('what_changed', 'transmission', 'house_view', 'wrong_worlds', 'centr
             'forced_flows', 'confirmation_divergence', 'etf_book', 'what_changes_our_mind')
 
 
-def authored_input_freshness(author, as_of_session, policy):
+def authored_input_freshness(author, as_of_session, policy, *, now=None):
     """S1.6 (ACK Q5 27 Nov 2026): age of the authored input in completed US sessions after its authoring date.
     Older than ``authored_input_max_age_sessions`` (versioned config) is STALE and can never be shown as current."""
     limit = policy.get('authored_input_max_age_sessions')
@@ -26,8 +26,16 @@ def authored_input_freshness(author, as_of_session, policy):
     while day <= session:
         age += is_xnys_session(day)
         day += timedelta(days=1)
-    return {'status': 'STALE' if age > limit else 'CURRENT', 'age_sessions': age, 'limit_sessions': limit,
-            'authored_at_utc': stamp}
+    result = {'status': 'STALE' if age > limit else 'CURRENT', 'age_sessions': age, 'limit_sessions': limit,
+              'authored_at_utc': stamp}
+    if now is not None:
+        from contracts.macro_freshness import operational, trading_window
+        result['session_age_status'] = result['status']
+        result['operational_freshness'] = operational(author.get('evidence_cutoff_utc') or author.get('as_of_utc'), now)
+        if trading_window(now):
+            status = result['operational_freshness']['status']
+            result['status'] = 'CURRENT' if status == 'FRESH' and age <= limit else 'STALE' if status == 'STALE' or age > limit else 'UNVERIFIED'
+    return result
 
 
 def validate_author_input(author, *, check_generated=True):
@@ -75,6 +83,12 @@ def assemble(payload, sources, changes, calendar, policy, manifest, author=None,
     validate_author_input(author)
     author = deepcopy(author or {})
     readings = driver_readings(payload, sources, policy)
+    # Native release cadence remains visible, separately from the trader's two-hour clock.
+    from contracts.macro_freshness import operational
+    evaluated = datetime.fromisoformat(payload.get('cycle_assembly_utc', payload['built_at_utc']).replace('Z', '+00:00'))
+    for reading in readings.values():
+        evidence = reading.get('observation_evidence') or {}
+        reading['operational_freshness'] = operational(evidence.get('oldest'), evaluated)
     from .cycle_governance import governance
     governed = governance(author, readings, policy)
     bank_section = deepcopy(author.get('central_bank_vs_price') or {})
@@ -134,7 +148,7 @@ def assemble(payload, sources, changes, calendar, policy, manifest, author=None,
         governed['draft_handoff'] = author['draft_handoff']
     if payload.get('cycle_authoring_handoff'):
         governed['handoff_receipt'] = payload['cycle_authoring_handoff']
-    governed['authored_input_freshness'] = authored_input_freshness(author, payload['as_of_session'], policy)
+    governed['authored_input_freshness'] = authored_input_freshness(author, payload['as_of_session'], policy, now=evaluated)
     n = {'contract_version': 'macro_narrative_v1', 'calc_version': policy['calc_version'],
          'authority': 'ADVISORY_ONLY', 'as_of_session': payload['as_of_session'],
          'information_cutoff_utc': payload['built_at_utc'], 'cycle_kind': (payload.get('build') or {}).get('kind', 'REPLAY'),

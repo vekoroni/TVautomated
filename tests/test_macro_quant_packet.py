@@ -64,7 +64,7 @@ def test_macro_quant_packet_creation_has_required_fields() -> None:
     )
 
     assert packet["macro_regime_label"] == "RISK_ON"
-    assert packet["macro_freshness_status"] == "FRESH"
+    assert packet["macro_freshness_status"] == "STALE"  # six-hour evidence exceeds ACK's two-hour rule
     assert packet["macro_data_quality"] == "CONFIRMED"
     assert packet["vix_contango"] == 0.11
     assert packet["vix_structure_label"] == "CONTANGO"
@@ -235,7 +235,7 @@ def test_risk_on_macro_alone_does_not_create_execution_permission() -> None:
 
     assert "thesis_decision" not in packet
     assert "execution_mode" not in packet
-    assert packet["macro_execution_caution"] == "NONE"
+    assert packet["macro_execution_caution"] == "MACRO_STALE_REVIEW_REQUIRED"
 
 
 def test_package_json_preserves_macro_quant_packet(tmp_path: Path) -> None:

@@ -31,8 +31,12 @@ def test_valid_partial_and_validated_fallback_complete_with_visible_limitations(
     assert macro == original
     assert h['status'] == 'AVAILABLE_WITH_LIMITATIONS'
     assert h['blocking_issues'] == []
+    asian=h['source_health']['asia']['instruments'][0]
+    assert asian['operational_freshness']['status']=='STALE'
+    assert asian['analysis_eligibility']=='PREOPEN_REFERENCE_NOT_CURRENT_SESSION_UNVERIFIED'
     assert set(h['warnings']) == {'USMI_PARTIAL_EVIDENCE', 'VIX_PRIMARY_SOURCE_FAILED_FALLBACK_VALIDATED',
-                                 'FRED_FUTURE_OBSERVATIONS_DISCARDED'}
+                                 'FRED_FUTURE_OBSERVATIONS_DISCARDED',
+                                 'ASIA_STALE','EUROPE_STALE','VOLATILITY_STALE'}
     assert 'NEW_BASELINE_HISTORY_INCOMPLETE' in h['research_limitations']['usmi']
     assert health_exit_code(h) == 0
     assert health_exit_code(h, schema_valid=False) == 1

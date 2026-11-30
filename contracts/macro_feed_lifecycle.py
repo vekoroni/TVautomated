@@ -49,5 +49,7 @@ def replacement_research_bindings(root, *, now=None):
             raise ValueError('ACTIVE_RESEARCH_CONTRACT_OR_CLOCK_INVALID:'+kind)
         result[kind]={'status':row['status'],'sha256':digest,'source_path':str(archive),
             'generated_at_utc':pointer['generated_at_utc'],'age_hours':row['age_hours'],
+            'evidence_cutoff_utc':row['document'].get('evidence_cutoff_utc'),
+            'freshness':row.get('freshness'),
             'provenance':pointer.get('provenance'),'run_id':pointer.get('run_id')}
     return result

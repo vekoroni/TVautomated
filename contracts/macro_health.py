@@ -78,7 +78,7 @@ def _research_freshness(extras, now, producer_checks=None):
                 check_fresh, _ = freshness(checked_at, now, float(maximum))
                 check_state = 'CURRENT' if check_fresh == 'FRESH' else 'STALE'
                 if status == 'STALE' and check_state == 'CURRENT' and check.get('outcome') == 'NO_MATERIAL_CHANGE':
-                    status = 'CURRENT_CHECK_RETAINED_EVIDENCE'
+                    # A fresh producer check is disclosed, but never re-dates old evidence.
                     issues.append(feed.upper() + '_RETAINED_EVIDENCE')
             except (ValueError, TypeError, KeyError):
                 check_state, checked_at = 'INVALID', None
@@ -166,7 +166,15 @@ def assess_macro_health(macro, *, report=None, now=None, producer_checks=None):
             if session_assessment is not None:
                 state, stale, not_live = (session_assessment[k] for k in ('state', 'stale', 'not_live'))
             missing = row.get('last') is None or state.startswith('MISSING')
+            from contracts.macro_freshness import operational, trading_window
+            operational_age = operational(stamp_value, now)
+            age_only_reference = (not stale and not missing and state in {'CLOSED','MARKET_CLOSED_LAST_SESSION','NOT_YET_OPEN'}
+                                  and operational_age['status'] == 'STALE')
+            if trading_window(now) and operational_age['status'] != 'FRESH':
+                stale = True
             details.append({'symbol':row.get('symbol'), 'state':state, 'stale':stale,
+                            'operational_freshness': operational_age,
+                            'reference_only': age_only_reference,
                             'missing':missing, 'last_bar_utc':stamp_value,'not_live':not_live,
                             'source_state':row.get('state'), 'source_stale':row.get('stale'),
                             'session_assessment':session_assessment})
@@ -182,6 +190,14 @@ def assess_macro_health(macro, *, report=None, now=None, producer_checks=None):
         prefix = 'FUTURES' if group=='us_futures' else group.upper()
         if incomplete: issues.append(prefix+'_MISSING')
         if any(x['stale'] for x in details): issues.append(prefix+'_STALE')
+        if not incomplete and any(x['stale'] for x in details) and all(
+                not x['stale'] or x['reference_only'] for x in details):
+            source_health[group]['status'] = 'AVAILABLE_WITH_LIMITATIONS'
+            closed_nonblocking.add(prefix+'_STALE')
+            for x in details:
+                if x['reference_only']:
+                    x['analysis_eligibility'] = ('PREOPEN_REFERENCE_NOT_CURRENT_SESSION_UNVERIFIED'
+                        if x['state']=='NOT_YET_OPEN' else 'COMPLETED_SESSION_REFERENCE_NOT_CURRENT')
         if any(x['state']=='REOPEN_PENDING' for x in details): issues.append(prefix+'_REOPEN_PENDING')
         if closed_market['active'] and group in closed_market['limited_groups'] and not incomplete:
             # Only the named stale observations may be unavailable. Never excuse

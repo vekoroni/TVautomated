@@ -44,8 +44,12 @@ def test_verified_current_refresh_is_read_only_and_keeps_closed_session_dates(tm
     path, doc = saved_snapshot(tmp_path)
     before = {p.name:p.read_bytes() for p in tmp_path.iterdir()}
     result = verify_refresh(tmp_path, not_before=START, now=NOW)
-    assert result['status']=='READY_FOR_FULL'
-    assert all(v=='AVAILABLE' for v in result['groups'].values())
+    assert result['status']=='READY_FOR_FULL_WITH_LIMITATIONS'
+    assert result['groups']['asia']=='AVAILABLE_WITH_LIMITATIONS'
+    assert all(v=='AVAILABLE' for k,v in result['groups'].items() if k!='asia')
+    asian = result['source_assessments']['asia'][0]
+    assert asian['stale'] and asian['operational_freshness']['status']=='STALE'
+    assert asian['analysis_eligibility']=='COMPLETED_SESSION_REFERENCE_NOT_CURRENT'
     assert result['snapshot_sha256']==hashlib.sha256(path.read_bytes()).hexdigest()
     assert {p.name:p.read_bytes() for p in tmp_path.iterdir()}==before
     assert doc['groups']['asia'][0]['last_bar_utc']=='2026-11-16T06:30:00Z'

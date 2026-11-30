@@ -187,6 +187,21 @@ const BOARD=/*__BOARD_PAYLOAD__*/null;
 (function(){
 "use strict";
 const B = BOARD;
+// Read-time labels only. Raw saved payload, observations and trading conclusions stay unchanged.
+function sourceFreshnessAtRead(s, now=Date.now()){
+  if (["MISSING","UNREADABLE","INVALID","UNAVAILABLE","RETIRED","FUTURE_TIMESTAMP"].includes(s.status)) return s;
+  const stamp=String(s.as_of||"");
+  if (!/[T ]\d{2}:\d{2}.*(?:Z|[+-]\d{2}:\d{2})$/.test(stamp))
+    return {...s,status:"UNKNOWN",age_hours:null,note:(s.note||"")+" · observation clock unverified"};
+  const age=(now-Date.parse(stamp))/3600000;
+  return {...s,status:!Number.isFinite(age)?"UNKNOWN":age<0?"FUTURE_TIMESTAMP":age>2?"STALE":"FRESH",
+    age_hours:Number.isFinite(age)?Math.round(age*1000)/1000:null};
+}
+function sourceFreshnessWindow(now=Date.now()){
+  const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",hour:"2-digit",hourCycle:"h23"}).formatToParts(new Date(now));
+  const day=parts.find(p=>p.type==="weekday")?.value, hour=Number(parts.find(p=>p.type==="hour")?.value);
+  return !["Sat","Sun"].includes(day) && hour>=4 && hour<20;
+}
 const $ = (s, el=document) => el.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const isNum = v => typeof v === "number" && isFinite(v);
@@ -302,9 +317,10 @@ const BK = B.build || {};
 $("#hdr-asof").textContent = `as of ${B.as_of_session} close · ${KIND_TXT[BK.kind] || "build"}${BK.source === "clock" ? " (by clock)" : ""}${BK.scored_record ? " · scored record" : ""} · built ${B.built_at_utc.replace("T"," ").replace("+00:00"," UTC")}`;
 $("#authority").innerHTML = `<b>Standalone decision board.</b> Reads AVSHUNTER data read-only and feeds nothing back into the pipeline. `+
   `<b>Measured leans</b> are what each ETF did after past sessions whose macro conditions resembled today (next open → close, independent windows, last quarter held out). They describe recorded history, not a guarantee. `+
-  `<b>Advisory intelligence</b> (LLM packet, US Money Index, event and news overlays) is shown as published, with its source and age, and is scored against reality on the Scorecards tab.`+
+  `<b>Advisory intelligence</b> (LLM packet, accepted News Narrative and Event Calendar) is shown as published, with its source and age, and is scored against reality on the Scorecards tab.`+
   ` <span class="muted">${esc(B.board_version)} · ${esc(B.config_version)}</span>`;
-$("#fresh").innerHTML = `<span class="sub" style="font-weight:600">Inputs:</span> ` + Object.values(B.external).map(s =>
+function renderFreshness(){
+$("#fresh").innerHTML = `<span class="sub" style="font-weight:600">Inputs · source freshness limit 2 hours (not build age). Daily measurements remain dated references:</span> ` + Object.values(B.external).map(s => sourceFreshnessWindow() ? sourceFreshnessAtRead(s) : s).map(s =>
   `<span data-tip="${esc(`<b>${esc(s.name)}</b><br>${esc(s.path)}<br>as of ${esc(s.as_of||"—")} · age ${s.age_hours ?? "—"} h${s.note ? "<br>"+esc(s.note) : ""}`)}">${statusChip(s.status, s.name.split(" (")[0])}</span>`).join("") +
   `<span data-tip="${esc(`Daily bars: pipeline store historical_prices.sqlite to ${B.prices?.store_last_session || "?"} (Polygon, split-adjusted)` + (Object.keys(B.prices?.fill?.filled || {}).length ? `<br>Filled by the board from Polygon grouped daily (completed sessions only): ${Object.entries(B.prices.fill.filled).map(([t, d]) => t + " " + d.length + " session" + (d.length > 1 ? "s" : "")).join(", ")}` : "") + (Object.keys(B.prices?.fill?.unavailable || {}).length ? `<br>Unavailable: ${Object.keys(B.prices.fill.unavailable).join(", ")}` : "") + (Object.keys(B.prices?.fill?.gap_too_long || {}).length ? `<br>Gap too long to fill (left stale): ${Object.entries(B.prices.fill.gap_too_long).map(([t, g]) => t + " since " + g.last_stored).join(", ")}` : ""))}">${statusChip("INFO", "Completed prices to " + B.as_of_session + (B.prices?.store_last_session && B.prices.store_last_session !== B.as_of_session ? " (store to " + B.prices.store_last_session + ")" : ""))}</span>` +
   (B.latest && B.latest.status !== "NOT_APPLICABLE_AS_OF_BUILD" ? `<span data-tip="${esc(`Latest prices: Polygon snapshot (about 15 min delayed) · ${B.latest.status} · fetched ${B.latest.fetched_utc || "—"}${B.latest.status === "NO_QUOTE_YET" ? "<br>The US market was closed when the board was built (pre-market opens 04:00 ET), so no quote exists after the " + esc(B.as_of_session) + " close yet. The board uses that close. Run the pre-open package after 08:35 ET for pre-market prices." : ""}<br>${B.latest.superseding || 0} ETFs have a quote after the ${esc(B.as_of_session)} close, used as the current price for room and levels. Leans and the reaction review stay on completed sessions.`)}">${statusChip(currentMarketView().usable ? "FRESH" : "STALE", B.latest.status === "NO_QUOTE_YET" ? "Latest prices · none since the close yet" : "Latest prices" + (B.latest.superseding ? " · " + B.latest.superseding + " after the close" : ""))}</span>` : "") +
@@ -313,6 +329,9 @@ $("#fresh").innerHTML = `<span class="sub" style="font-weight:600">Inputs:</span
   Object.entries((B.refresh_report || {}).holdings || {}).filter(([, r]) => r.status === "OK" && r.source === "FALLBACK").map(([etf, r]) => `<span data-tip="${esc("Primary issuer refused (" + (r.primary_error || "") + "). Holdings taken from " + (r.issuer || "the fallback file") + ", as of " + (r.as_of || "—") + ".")}">${statusChip("FRESH", etf + " holdings via " + String(r.issuer || "fallback").split(" (")[0])}</span>`).join("") +
   Object.entries((B.refresh_report || {}).holdings || {}).filter(([, r]) => r.status !== "OK").map(([etf, r]) => `<span data-tip="${esc(r.error || "")}">${statusChip("MISSING", etf + " holdings refresh failed")}</span>`).join("");
 
+}
+renderFreshness();
+setInterval(renderFreshness,60000); // Local clock reassessment only: never polls providers.
 /* ---------- tabs ---------- */
 const PAGES = [["review","Daily review"],["story","Day story"],["overview","Overview"],["etfs","ETF matrix"],["map","Transmission map"],["rotation","Sector rotation"],["desk","Desk card"],["scenario","Scenario watch"],["intel","Macro intelligence"],["score","Scorecards"],["method","Method"],["plan","Next session plan"]];
 $("#tabs").innerHTML = PAGES.map(([k,l]) => `<button role="tab" data-p="${k}">${l}</button>`).join("");
@@ -851,7 +870,7 @@ function renderMap(){
 
 /* ---------- intelligence ---------- */
 function kv(obj, keys){ return `<dl class="kv">${keys.map(([k,l,f]) => `<dt>${esc(l)}</dt><dd>${f ? f(obj?.[k]) : words(obj?.[k])}</dd>`).join("")}</dl>`; }
-function srcLine(name){ const s = B.external[name]; return s ? `<div class="note">${statusChip(s.status)} <span class="muted">${esc(s.path)} · as of ${esc(s.as_of || "—")} · ${s.age_hours ?? "—"} h old</span></div>` : ""; }
+function srcLine(name){ const raw = B.external[name], s=raw && sourceFreshnessWindow() ? sourceFreshnessAtRead(raw) : raw; return s ? `<div class="note">${statusChip(s.status)} <span class="muted">${esc(s.path)} · source cutoff ${esc(s.as_of || "UNKNOWN")} · ${s.age_hours ?? "unknown"} h old</span></div>` : ""; }
 /* ---------- US Money Index measured here (ACK 10 Oct 2026) ---------- */
 const BAND_CHIP = {CALM:["up","calm"], TRANSITION:["flat","transition"], RISK_OFF:["down","risk-off"], MISSING:["na","missing"]};
 function renderMoneyIndex(){
@@ -985,6 +1004,30 @@ function renderIntel(){
   </div>`;
 }
 
+/* Active feed cards replace only obsolete blank legacy cards, never raw research or historical measurements. */
+function renderActiveResearch(){
+  const I=B.intel||{};
+  if(!I.active_research) return;
+  const root=$("#macro-intel-detail");
+  root.querySelectorAll(".card").forEach(card=>{
+    const title=card.querySelector("h3")?.textContent;
+    if(["Legacy producer US Money Index · retained research","Event risk","News overlay"].includes(title))card.remove();
+  });
+  const doc=I.news_narrative?.document||{}, events=I.v3_calendar_events||[];
+  const value=v=>v==null?"Not available":typeof v==="object"?(v.value==null?"Not available":esc(v.value)):esc(v);
+  root.insertAdjacentHTML("beforeend",`<div class="grid g-2" id="active-research-cards">
+    <div class="card"><h3>Accepted News Narrative</h3>
+    <div class="note">Advisory GPT research, not measured market data. USMI and the old News overlay are retired. No replacement numeric USMI score is invented.</div>
+    ${srcLine("v3_news_narrative")}
+    <div class="note">Run ${esc(doc.run_id||"Unavailable")} · ${esc((doc.developments||[]).length)} developments</div>
+    <details><summary>Narrative and explicit limitations</summary>${globalThis.MacroCycleView?MacroCycleView.value(doc.narrative||{}):"Unavailable"}</details>
+    </div><div class="card"><h3>Accepted Event Calendar</h3>
+    ${srcLine("v3_event_calendar")}
+    <div class="note">Scheduled entries are not released results. Missing actuals remain unavailable; affected ETFs do not establish direction.</div>
+    <div class="table-wrap"><table class="mini"><thead><tr><th>Release</th><th>Time (ET)</th><th>Status</th><th>Actual</th><th>Consensus</th></tr></thead>
+    <tbody>${events.map(e=>`<tr><td class="l">${esc(e.name||"Unnamed event")}</td><td>${esc(e.date||"Unknown date")} ${esc(e.time_et||"Unknown time")}</td><td>${esc(e.status||"Unknown")}</td><td>${value(e.actual)}</td><td>${value(e.consensus)}</td></tr>`).join("")}</tbody></table></div>
+    </div></div>`);
+}
 /* ---------- scorecards ---------- */
 function scoreTable(results){
   const tick = Object.keys(results || {});
@@ -1727,7 +1770,7 @@ function renderAll(){
   updatePriceAgeWarning();
   $("#current-market-status").innerHTML = currentMarketView().html;
   $("#macro-health-status").innerHTML = renderMacroHealth();
-  renderReview(); renderStory(); renderOverview(); renderEtfs(); renderMap(); renderRotation(); renderDesk(); renderScenario(); renderIntel(); renderScore(); renderMethod(); renderPlan();
+  renderReview(); renderStory(); renderOverview(); renderEtfs(); renderMap(); renderRotation(); renderDesk(); renderScenario(); renderIntel(); renderActiveResearch(); renderScore(); renderMethod(); renderPlan();
 }
 renderAll();
 setInterval(() => { updatePriceAgeWarning(); $("#current-market-status").innerHTML = currentMarketView().html; renderReview(); renderStory(); renderPlan(); }, 30000);

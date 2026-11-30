@@ -191,8 +191,16 @@ def register_routes(app, output_dir, runs_dir=None):
             document = read_publication(output_dir, request.args.get('revision'))
             built = datetime.fromisoformat(document['built_at_utc'].replace('Z', '+00:00'))
             age = (datetime.now(timezone.utc) - built).total_seconds()
+            from contracts.macro_freshness import source_view, publication_sources, MAX_AGE_HOURS
+            quality = source_view(document.get('source_quality') or {}, datetime.now(timezone.utc))
+            if not request.args.get('revision') and (Path(output_dir) / 'macro_publication_latest.json').exists():
+                from macro_board.cycle_publication import read_bundle
+                quality = publication_sources(document.get('source_quality') or {},
+                    read_bundle(output_dir)['manifest'], datetime.now(timezone.utc))
             return response_for({**document, 'publication_age_hours': round(age / 3600, 1),
-                                 'freshness': 'STALE_BUILD' if age > 36 * 3600 else 'RECENT_BUILD_NOT_SOURCE_FRESHNESS_PROOF'})
+                                 'source_quality_at_publication': document.get('source_quality') or {},
+                                 'source_quality': quality,
+                                 'freshness': 'FUTURE_TIMESTAMP' if age < 0 else 'STALE_BUILD' if age > MAX_AGE_HOURS * 3600 else 'RECENT_BUILD_NOT_SOURCE_FRESHNESS_PROOF'})
         except (OSError, ValueError, KeyError, TypeError):
             response = response_for({'state': 'UNAVAILABLE', 'reason': 'Market Mentality publication is missing, incompatible or failed verification; republish the saved board.'})
             response.status_code = 503

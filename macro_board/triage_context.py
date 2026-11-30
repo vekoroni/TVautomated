@@ -42,7 +42,8 @@ COLUMNS = ["session", "ledger_id", "ticker", "side", "lab_rank", "lb_batch", "lb
            "money_why", "macro_sector_agreement", "macro_scenario_ids", "macro_kill_switch", "sector_check",
            "reasons_for", "reasons_against", "echo_note", "events_next_close", "macro_view_order",
            # T7 (ACK 20 Nov 2026): peer reference beside SPY, the event file's view and the USMI routing, labelled
-           "peer_reference", "peer_relative_label", "benchmark_split", "event_sector_view", "usmi_routing"]
+           "peer_reference", "peer_relative_label", "benchmark_split", "event_sector_view", "usmi_routing",
+           "measured_freshness", "packet_freshness"]
 
 
 class ContextError(RuntimeError):
@@ -177,10 +178,11 @@ def build_rows(handoff: pd.DataFrame, intel: Mapping, links: Mapping[str, Mappin
             tag, why = "NO_SIDE", f"side {side or 'blank'}: no side to read against the sector"
         else:
             tag, tag_note = money_tag(MEASURED_FIT.get(fit_m), fit_p)
+            freshness_note = f"Measured evidence: {(e or {}).get('measured_freshness', {}).get('status', 'UNKNOWN')}; packet: {(e or {}).get('packet_freshness', 'UNKNOWN')}. "
             measured = (f"{etf} {flows.get(etf, 'MISSING')} -> {fit_m}" if etf else "no sector ETF")
             link_txt = ("link SELF (the name is its own sector ETF)" if self_etf else
                         f"link corr {corr:+.2f} ({link_state})" if corr is not None else f"link {link_state}")
-            why = (f"{tag_note}. Measured relative performance ({board}): {measured} for a {side.lower()}, "
+            why = (freshness_note + f"{tag_note}. Measured relative performance ({board}): {measured} for a {side.lower()}, "
                    f"{link_txt}. Packet (LLM): {(e or {}).get('stance_packet', 'NONE')} -> {fit_p}.")
         rows.append({
             "session": session, "ledger_id": h["lb_ledger_id"], "ticker": h["ticker"], "side": h.get("direction"),
@@ -189,6 +191,8 @@ def build_rows(handoff: pd.DataFrame, intel: Mapping, links: Mapping[str, Mappin
             "sector_etf": etf or "MISSING", "board_as_of_session": meta.get("as_of_session"),
             "board_build_kind": meta.get("build_kind"), "board_built_at_utc": meta.get("built_at_utc"),
             "board_session_note": note,
+            "measured_freshness": (e or {}).get("measured_freshness", {}).get("status", "UNKNOWN"),
+            "packet_freshness": (e or {}).get("packet_freshness", "UNKNOWN"),
             "link_corr_60d": corr, "link_beta_60d": beta, "link_state": link_state,
             "side_fit_measured": fit_m, "side_fit_packet": fit_p, "money_tag": tag, "money_why": why,
             "macro_sector_agreement": (f"{e.get('stance_agreement')}: measured {e.get('stance_measured')} (MEASURED), "

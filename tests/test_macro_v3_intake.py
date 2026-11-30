@@ -37,7 +37,10 @@ def test_valid_files_are_accepted_archived_byte_for_byte_and_pointed_to(tmp_path
         sha = hashlib.sha256(path.read_bytes()).hexdigest()
         assert (tmp_path / 'data/macro/delivery_v3/archive' / f'{sha}.json').read_bytes() == path.read_bytes()
         latest = intake.read_latest(tmp_path, kind, now=NOW)
-        assert latest['status'] == 'CURRENT' and latest['pointer']['sha256'] == sha
+        # ACK 30 Nov two-hour rule: the 06:50 cutoff calendar is stale at 13:00,
+        # even though intake just received it; the 11:20 News cutoff is current.
+        assert latest['status'] == ('STALE' if kind == 'event_calendar' else 'CURRENT')
+        assert latest['pointer']['sha256'] == sha
         assert latest['pointer']['lineage'] == 'FIRST_ACCEPTED_RUN'
         assert latest['pointer']['provenance']['status'] == 'MANUAL_DOWNLOAD_CHAT_NOT_RECORDED'
     assert intake.read_latest(tmp_path, 'news_narrative', now=NOW)['pointer']['changes']['developments'] == {'UPDATED': 1}

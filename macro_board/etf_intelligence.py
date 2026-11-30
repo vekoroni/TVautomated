@@ -434,6 +434,19 @@ def project(payload: Mapping, config: Mapping) -> dict:
     events = [{k: e.get(k) for k in ("kind", "name", "date", "time_et", "detail", "source")}
               for e in calendar if next_session and str(e.get("date")) == str(next_session)]
     external = payload.get("external") or {}
+    active_research = intel.get("active_research") or {}
+    from contracts.macro_freshness import operational
+    from avshunter.shared.xnys_calendar import session_bounds
+    from datetime import datetime
+    evaluation_clock = datetime.fromisoformat(payload["built_at_utc"].replace("Z", "+00:00"))
+    try:
+        daily_clock = session_bounds(datetime.fromisoformat(payload["as_of_session"]).date())[1].isoformat()
+    except (ValueError, TypeError):
+        daily_clock = None
+    daily_freshness = operational(daily_clock, evaluation_clock)
+    if "event_calendar" in active_research:
+        events = [dict(e) for e in intel.get("v3_calendar_events", [])
+                  if next_session and str(e.get("date")) == str(next_session)]
 
     etfs = {}
     derived = (b or {}).get("derived") or {}
@@ -517,6 +530,10 @@ def project(payload: Mapping, config: Mapping) -> dict:
         entry.setdefault("coverage", "DAY_STORY")
         entry.setdefault("benchmarks", MISSING)
         _attach_t7(entry, t, ev, usmi)
+        if (intel.get("usmi_intelligence") or {}).get("status") == "RETIRED":
+            entry["usmi_routing"] = "RETIRED"
+        entry["measured_freshness"] = daily_freshness
+        entry["packet_freshness"] = (external.get("macro_packet") or {}).get("status", "UNKNOWN")
 
     return {
         "meta": {"version": cfg["version"], "as_of_session": payload.get("as_of_session"),
@@ -527,12 +544,15 @@ def project(payload: Mapping, config: Mapping) -> dict:
                                                "or redemptions."),
                  "sources": {name: {"name": r.get("name"), "status": r.get("status"), "as_of": r.get("as_of"),
                                     "note": r.get("note")} for name, r in external.items() if isinstance(r, Mapping)},
+                 "active_research": active_research,
+                 "measured_freshness": daily_freshness,
                  "authority": AUTHORITY},
         "events_next_close": events,
-        "event_intelligence": (dict(ev, as_of=(external.get("event_payload") or {}).get("as_of")) if ev else
+        "event_intelligence": (dict(ev, as_of=(external.get("v3_event_calendar") or external.get("event_payload") or {}).get("as_of", ev.get("as_of"))) if ev else
                                {"status": MISSING, "reason": (intel.get("event_intelligence") or {}).get("reason")
                                 or "no event file read on this build"}),
-        "usmi_intelligence": (dict(usmi, as_of=(external.get("us_money_index") or {}).get("as_of")) if usmi else
+        "usmi_intelligence": (intel["usmi_intelligence"] if (intel.get("usmi_intelligence") or {}).get("status") == "RETIRED" else
+                             dict(usmi, as_of=(external.get("us_money_index") or {}).get("as_of")) if usmi else
                               {"status": MISSING, "reason": (intel.get("usmi_intelligence") or {}).get("reason")
                                or "no USMI file read on this build"}),
         "etfs": etfs,

@@ -63,7 +63,7 @@ def active_research_inputs(inputs, root: Path, *, now: datetime):
         for kind, row in bindings.items():
             active['v3_'+kind] = SimpleNamespace(name={'news_narrative':'News Narrative',
                 'event_calendar':'Event Calendar'}[kind], status='FRESH' if row['status']=='CURRENT' else row['status'],
-                as_of=row['generated_at_utc'], note=f"generated {row['generated_at_utc']}; age {row['age_hours']} hours")
+                as_of=row.get('evidence_cutoff_utc'), note=f"evidence cutoff {row.get('evidence_cutoff_utc')}; generated {row['generated_at_utc']}; age {row['age_hours']} hours")
     except (OSError, ValueError, KeyError, TypeError) as exc:
         active['replacement_research'] = SimpleNamespace(name='Replacement research', status='UNAVAILABLE',
             as_of=None, note=str(exc))

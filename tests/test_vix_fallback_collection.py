@@ -52,7 +52,9 @@ def test_saved_403_is_warning_only_after_independent_fallback_validation(tmp_pat
     assert c['warnings'][0]['not_live']
     path=write_fixture(tmp_path,doc);before={p.name:p.read_bytes() for p in tmp_path.iterdir()}
     r=verify_refresh(tmp_path,not_before=NOW-timedelta(minutes=1),now=NOW)
-    assert r['status']=='READY_FOR_FULL' and all(s=='AVAILABLE' for s in r['groups'].values())
+    assert r['status']=='READY_FOR_FULL_WITH_LIMITATIONS'
+    assert all(s in {'AVAILABLE','AVAILABLE_WITH_LIMITATIONS'} for s in r['groups'].values())
+    assert r['source_assessments']['volatility'][0]['operational_freshness']['status']=='STALE'
     assert r['warnings']==c['warnings']
     assert r['source_assessments']['volatility'][0]['state']=='MARKET_CLOSED_LAST_SESSION'
     assert {p.name:p.read_bytes() for p in tmp_path.iterdir()}==before
@@ -140,14 +142,15 @@ def test_warning_survives_macro_health_and_board_projection():
     doc=saved_document();original=deepcopy(doc)
     health=assess_macro_health({'extras':{'overnight':{'document':doc}}},now=NOW)
     assert doc==original
-    assert health['source_health']['volatility']['status']=='AVAILABLE'
+    assert health['source_health']['volatility']['status']=='AVAILABLE_WITH_LIMITATIONS'
+    assert health['source_health']['volatility']['instruments'][0]['operational_freshness']['status']=='STALE'
     assert 'VIX_PRIMARY_SOURCE_FAILED_FALLBACK_VALIDATED' in health['issues']
     assert health['source_health']['volatility']['warnings'][0]['primary_error']==ERROR
     projected=build_intel({}, {'macro_health':health})
     assert projected['macro_health']==health
 
 
-def test_injected_collector_403_records_warning_without_erasing_errors():
+def test_collector_uses_saved_close_without_retired_cboe_delayed_request():
     import pandas as pd
     from scripts import refresh_futures_snapshot as refresh
     def history(symbol,period,interval):
@@ -163,7 +166,12 @@ def test_injected_collector_403_records_warning_without_erasing_errors():
     source={'us_reference_session':'2026-11-19','us_reference_close_utc':'2026-11-19T21:00:00Z','groups':{}}
     before=deepcopy(source)
     result=refresh.refresh_document(source,history=history,http_get=get,marketdata_key='offline',now=NOW,all_market_data=True)
-    assert source==before and CBOE_VIX in calls
-    assert ERROR in result['market_refresh']['errors'] and ERROR in result['futures_refresh']['errors']
-    assert result['market_refresh']['collection_assessment']['status']=='WARNING'
-    assert result['market_refresh']['collection_assessment']['warnings'][0]['primary_error']==ERROR
+    # S3.7 retired this endpoint on 27 Nov; do not require the old failing call.
+    # Historical primary failures still have mandatory positive/negative replay tests above.
+    assert source==before and CBOE_VIX not in calls
+    assert ERROR not in result['market_refresh']['errors']
+    assert ERROR not in result['futures_refresh']['errors']
+    assert result['market_refresh']['collection_assessment']['fatal_errors']==[]
+    vix=result['groups']['volatility'][0]
+    assert vix['source'] in {'YFINANCE','YFINANCE_BARS_CBOE_REFERENCE'}
+    assert vix['last_bar_utc']=='2026-11-19T21:15:00Z'

@@ -137,7 +137,8 @@ class SourceRead:
 
     def public(self) -> dict:
         return {"name": self.name, "path": self.path, "status": self.status, "as_of": self.as_of,
-                "age_hours": None if self.age_hours is None else round(self.age_hours, 1), "note": self.note}
+                "age_hours": None if self.age_hours is None else round(self.age_hours, 3), "note": self.note,
+                **self.extra}
 
 
 def _age_hours(stamp: str | None, now: datetime, fallback_path: Path) -> tuple[str | None, float | None]:
@@ -148,8 +149,6 @@ def _age_hours(stamp: str | None, now: datetime, fallback_path: Path) -> tuple[s
             when = parsed.tz_localize("UTC") if parsed.tzinfo is None else parsed.tz_convert("UTC")
         except (ValueError, TypeError):
             when = None
-    if when is None and fallback_path.exists():
-        when = pd.Timestamp(fallback_path.stat().st_mtime, unit="s", tz="UTC")
     if when is None:
         return None, None
     return when.isoformat(), (pd.Timestamp(now) - when).total_seconds() / 3600.0
@@ -177,8 +176,11 @@ def sessions_closed_between(start, end) -> int | None:
 
 
 def freshness(made, now: datetime, max_age_hours: float) -> tuple[str, str]:
-    """FRESH within the hour limit, or while no US session has closed since the file was produced (a Friday
-    evening file is still current on Monday before the open). Otherwise STALE, saying how many closes it missed."""
+    """Two-hour source age in pre/regular/post-market; legacy closed-market policy outside those windows."""
+    from contracts.macro_freshness import operational, trading_window
+    checked = operational(made, now, legacy_hours=max_age_hours)
+    if trading_window(now) or checked["status"] in {"UNKNOWN", "FUTURE_TIMESTAMP"}:
+        return checked["status"], checked["reason"]
     when = pd.Timestamp(made)
     when = when.tz_localize("UTC") if when.tzinfo is None else when.tz_convert("UTC")
     age = (pd.Timestamp(now) - when).total_seconds() / 3600.0
@@ -233,9 +235,23 @@ def read_json(name: str, path: Path | None, stamp_keys: Sequence[str], max_age_h
         if not stamp:
             return SourceRead(name, str(path), "STALE", data=data,
                               note="SOURCE_OBSERVATION_TIMESTAMP_MISSING; report date and file time are not evidence cutoffs")
-    as_of, age = _age_hours(stamp, now, path)
-    status, why = freshness(as_of, now, max_age_hours) if as_of else ("STALE", "")
-    note = "; ".join(x for x in ("" if stamp else "as-of taken from file time", why) if x)
+    from contracts.macro_freshness import timestamp, packet_clock
+    if name.startswith("LLM macro packet"):
+        stamp = packet_clock(data)
+    if name == "Bond macro state":
+        stamp = data.get("source_observation_at_utc") or data.get("as_of_date")
+    if name.startswith("tastytrade futures snapshot"):
+        clocks = [r.get("quote_updated_at") for r in data.get("rows", [])
+                  if isinstance(r, dict) and timestamp(r.get("quote_updated_at"))]
+        stamp = min(clocks, key=timestamp) if clocks else None
+    if name.startswith("Overnight capture"):
+        # The freshest capture cannot launder older quotes; expose the oldest dated quote.
+        clocks = [r.get("last_bar_utc") for rows in (data.get("groups") or {}).values()
+                  for r in rows if isinstance(r, dict) and timestamp(r.get("last_bar_utc"))]
+        stamp = min(clocks, key=timestamp) if clocks else None
+    as_of, age = _age_hours(stamp, now, path) if timestamp(stamp) else (stamp, None)
+    status, why = freshness(as_of, now, max_age_hours)
+    note = "; ".join(x for x in ("" if stamp else "SOURCE_OBSERVATION_TIMESTAMP_MISSING", why) if x)
     if name.startswith("US Money Index"):
         try:
             from contracts.us_money_index_contract import normalise_us_money_index_sidecar
@@ -259,12 +275,12 @@ def read_csv(name: str, path: Path | None, date_column: str | None, max_age_hour
     stamp = None
     if date_column and date_column in frame.columns and not frame.empty:
         stamp = str(frame[date_column].dropna().astype(str).max())
-    # A date-only stamp means "data for that session"; age is measured from file time so a
-    # pre-market build on D+1 of D-dated data is not marked stale. Missing column -> file time.
-    as_of, age = _age_hours(None, now, path)
-    status, why = freshness(as_of, now, max_age_hours) if as_of else ("STALE", "")
+    # A date-only measurement remains dated evidence, not an invented intraday clock.
+    from contracts.macro_freshness import timestamp
+    as_of, age = _age_hours(stamp, now, path) if timestamp(stamp) else (stamp, None)
+    status, why = freshness(as_of, now, max_age_hours)
     rel = str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else str(path)
-    note = "; ".join(x for x in ("" if stamp else "as-of taken from file time", why) if x)
+    note = why
     return SourceRead(name, rel, status, stamp or as_of, age, frame, note)
 
 
@@ -315,6 +331,8 @@ def load_external(config: Mapping, now: datetime) -> dict[str, SourceRead]:
     if overlay.is_file():
         reads["research_delivery"] = read_json("Research feed delivery (observation clocks per feed)", overlay,
             ["as_of_utc"], file_age, now)
+    from .research_sources import active_sources
+    reads = active_sources(reads, ROOT, now)
     return reads
 
 
