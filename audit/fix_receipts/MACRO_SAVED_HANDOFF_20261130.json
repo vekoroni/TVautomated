@@ -1,0 +1,20 @@
+{
+  "fix_id": "MACRO-SAVED-HANDOFF-20261130",
+  "commit": "SELF",
+  "parent": "09e678c",
+  "offline_tests_passed": 108,
+  "source_response_sha256": "a6c93ab8d555670b997c12aa2926432f9662e6f07e32aefa397bfb1cb0c5ddfb",
+  "source_analysis": "PRESERVED_NO_PAID_REPEAT",
+  "unsupported_event_calls": "UNASSESSED_NO_ALIAS_GUESSED",
+  "undeclared_qualitative_marks": "UNASSESSED_EXPLICIT_RECOVERY_ONLY",
+  "ordinary_invalid_marks_guard": "STILL_REJECTS",
+  "active_feed_hash_guards": "TWO_REQUIRED_EXACT_ANALYSIS_BINDINGS",
+  "raw_failure_receipts": "PRESERVED",
+  "recovery_artifact": "AWAITING_SAVED_RECOVERY",
+  "authority": "ADVISORY_ONLY",
+  "approval": "RESEARCH_DRAFT",
+  "Lane_B": "UNCHANGED",
+  "Evening_pipeline": false,
+  "schedules_enabled": false,
+  "promotions_enabled": false
+}

@@ -1029,3 +1029,14 @@ No freshness/calendar guard relaxation. See MACRO_REGIONAL_OPEN_REPAIR_20261130.
 Continuation reuses completed producers; actual publication closure awaits its
 run artifact. Existing budget, FULL, blocked promotions, disabled schedules,
 Lane B and ticker logic preserved; no cleanup or Evening execution.
+
+### 30 November dated correction — saved FULL handoff/publication
+
+Real Macro synthesis passed schema/health, but the narrative draft and final
+legacy-only publication binding failed safely. Repaired active-v3 hash chain
+and bounded/audited research projection; unsupported calls remain UNASSESSED.
+Original invalid-world-mark guard still rejects. Explicit saved recovery alone
+retains qualitative marks as unassessed audit evidence. 108 tests PASS. See
+MACRO_SAVED_HANDOFF_RECOVERY_20261130.md. Original failed attempt/response and
+analysis clocks preserved; recovery artifact awaited, no paid analysis repeat,
+Lane B/ticker change, promotion or scheduler enablement.

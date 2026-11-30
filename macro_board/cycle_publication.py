@@ -67,6 +67,24 @@ def feed_chain(narrative, root):
     if not source_manifest:
         return {'status': 'UNASSESSED_NO_FEED_MANIFEST', 'feeds': {}}, {}
     records, originals = {}, {}
+    lifecycle=packet.get('extras',{}).get('research_feed_lifecycle') or {}
+    if lifecycle.get('mode')=='ACTIVE_V3':
+        cfg=json.loads((ROOT/'config/macro_v3_intake_v1.json').read_text(encoding='utf-8-sig'))
+        entries={e.get('key'):e for e in packet.get('_builder_metadata',{}).get('input_manifest',{}).get('entries',[])}
+        for feed in ('news_narrative','event_calendar'):
+            expected=source_manifest.get(feed) or {};sha=expected.get('sha256')
+            if (not re.fullmatch('[a-f0-9]{64}',str(sha)) or expected.get('accepted_raw_sha256')!=sha
+                    or entries.get('v3_'+feed,{}).get('sha256')!=sha):
+                raise ValueError('Incomplete active accepted-to-analysis feed binding: '+feed)
+            retained=Path(root)/'accepted_feed_evidence'/(sha+'.json')
+            raw=(retained if retained.exists() else ROOT/cfg['state_directory']/'archive'/(sha+'.json')).read_bytes()
+            if hashlib.sha256(raw).hexdigest()!=sha:
+                raise ValueError('Active accepted raw feed receipt mismatch: '+feed)
+            originals[sha]=raw
+            records[feed]={'status':'VERIFIED','accepted_raw_sha256':sha,'analysis_consumed_sha256':sha,
+                           'view_kind':'EXACT_ACCEPTED_EXPORT'}
+        return {'status':'VERIFIED_ACTIVE_REPLACEMENT_FEEDS','feeds':records,
+                'retired_legacy_feeds':['usmi','news','events'],'missing_feeds':[]},originals
     policy = json.loads((ROOT / 'config/macro_delivery_v1.json').read_text(encoding='utf-8-sig'))
     archive = ROOT / policy['state_directory'] / 'archive'
     for feed, key in [('usmi', 'us_money_index'), ('news', 'enrichment'), ('events', 'event_payload')]:

@@ -51,6 +51,69 @@ def evidence_registry(manifest):
     return result
 
 
+def project_draft(draft, policy, authored_at, *, allow_unassessed_marks=False):
+    """Bounded format projection; never repair values or invent scoreable rules.
+
+    Redundant safe headers may be removed only as a complete consistent block.
+    Unsupported series stay in an explicit unassessed audit, not the score ledger.
+    All remaining author fields still pass the original strict validator.
+    """
+    if not isinstance(draft,dict):return draft,{}
+    if len(encoded(draft))>16384:raise ValueError('Narrative draft exceeds 16384-byte bound')
+    if len(draft.get('event_forecasts',[]))>4 or len(draft.get('etf_book',[]))>3 or len((draft.get('market_scenarios') or {}).get('worlds',[]))>4:
+        raise ValueError('Narrative draft exceeds bounded expression/call/world counts')
+    result=deepcopy(draft);audit={}
+    headers={'authority':'ADVISORY_ONLY','manual_review_required':True,'automatic_execution':False}
+    extras=set(result)-FIELDS
+    if extras==set(headers)|{'source_kind'}:
+        if any(type(result[k]) is not type(v) or result[k]!=v for k,v in headers.items()) or result['source_kind'] not in {'LLM','LLM_RESEARCH_DRAFT'}:
+            raise ValueError('Unsafe narrative authority/execution header')
+        audit['redundant_advisory_headers']={k:result.pop(k) for k in sorted(extras)}
+    allowed=set(policy.get('series_units',{}))|set(policy.get('tripwire_registry',{}).get('series',{}))|set(policy.get('etf_registry',[]))
+    calls=result.get('event_forecasts',[])
+    if not isinstance(calls,list):return result,audit
+    kept=[];unassessed=[];ids=[]
+    from .cycle_governance import probability
+    for call in calls:
+        if not isinstance(call,dict) or not isinstance(call.get('resolution'),dict):
+            raise ValueError('Malformed narrative event forecast')
+        ids.append(call.get('call_id'));rule=call['resolution']
+        if rule.get('series') in allowed:
+            kept.append(call);continue
+        if not call.get('call_id') or not call.get('label') or not rule.get('series'):
+            raise ValueError('Malformed unassessed event identity')
+        probability(call.get('probability'))
+        if clock(rule.get('window_start_utc'))<clock(authored_at) or clock(rule.get('window_end_utc'))<clock(rule.get('window_start_utc')):
+            raise ValueError('Unassessed event window is not prospective')
+        unassessed.append({'reason':'SERIES_NOT_IN_GOVERNED_REGISTRY_NO_ALIAS_GUESSED','call':deepcopy(call)})
+    if len(ids)!=len(set(ids)):raise ValueError('Duplicate narrative event ID')
+    if unassessed:
+        removed={r['call']['call_id'] for r in unassessed}
+        if any(c.get('left') in removed or c.get('right') in removed for c in result.get('probability_constraints',[])):
+            raise ValueError('Cannot project constrained unassessed event')
+        result['event_forecasts']=kept;audit['unassessed_event_forecasts']=unassessed
+        limits=result.setdefault('transmission',{}).setdefault('limitations',[])
+        if not isinstance(limits,list):raise ValueError('Narrative limitations must be an array')
+        for row in unassessed:
+            limits.append('UNASSESSED event '+row['call']['call_id']+': '+row['reason']+'. Original rule retained in handoff projection audit; not scored.')
+        status=result.get('section_status',{}).get('wrong_worlds',{})
+        if status.get('status')=='DRAFT' and not kept and not result.get('market_scenarios',{}).get('worlds'):
+            status.update(status='UNASSESSED',reason='No governed scoreable event/world remains; unsupported original calls retained explicitly in the projection audit.')
+    scenarios=result.get('market_scenarios') or {}
+    if allow_unassessed_marks and scenarios.get('partition')=='NOT_ASSERTED' and not scenarios.get('worlds'):
+        for expression in result.get('etf_book',[]):
+            if expression.get('world_marks'):
+                if (not isinstance(expression['world_marks'],dict) or any(v not in {'WIN','FLAT','LOSE','UNASSESSED'} for v in expression['world_marks'].values())
+                        or not isinstance(expression.get('rationale'),str) or not expression['rationale'].strip()):
+                    raise ValueError('Malformed qualitative ETF marks/rationale')
+                audit.setdefault('unassessed_qualitative_world_marks',[]).append({
+                    'expression_id':expression.get('expression_id'),'world_marks':deepcopy(expression['world_marks']),
+                    'reason':'NO_DECLARED_GOVERNED_WORLD_PARTITION_NO_MAPPING_INFERRED'})
+                expression['world_marks']={}
+                expression['rationale']=str(expression.get('rationale') or '')+' [Qualitative scenario marks are UNASSESSED, retained in the projection audit; no governed world partition was supplied.]'
+    return result,audit
+
+
 def prompt_contract(manifest):
     """Additive output instructions inside the existing, bounded FULL request."""
     refs = {k: v['sha256'] for k, v in evidence_registry(manifest).items()}
@@ -86,6 +149,8 @@ The draft has these keys:
   (another exact expression_id or null), world_marks for EVERY declared world
   (WIN/FLAT/LOSE/UNASSESSED). Marks describe the ETF thesis, NEVER option returns.
   No option contracts, strikes, expiries, sizes, orders or ticker ranking.
+  When partition is NOT_ASSERTED, world_marks MUST be {}. Do not invent worlds
+  or use qualitative news scenarios as a quantified world partition.
 - what_changes_our_mind: {conditions: [...], limitations: [...]}; measurable where
   evidence supports a level, otherwise explicitly UNASSESSED, never a fabricated level.
 - section_status: one object for each transmission,house_view,wrong_worlds,
@@ -96,6 +161,11 @@ The draft has these keys:
   reason. UNASSESSED is valid where evidence cannot support a judgement.
 Known calendar dates alone do not predict directional flows. Do not invent a forecast
 to fill a section. No probability, interpretation or trade becomes ACK-approved here.
+Event resolution operators are exactly GT, GE, LT, LE or EQ. Do not invent
+series identifiers, binary publication operators or aliases. If the measured
+series identity is unsupported, omit the scored event and disclose it as
+UNASSESSED in transmission.limitations. Do not add source_kind,
+manual_review_required or automatic_execution headers to this draft block.
 Evidence reference registry (reference these ids; do not invent source identities):
 ''' + json.dumps(refs, sort_keys=True, separators=(',', ':'))
 
@@ -197,7 +267,8 @@ def prepare_author(draft, manifest, evidence_cutoff, authored_at, policy):
 
 
 def publish_handoff(draft, *, response, manifest, evidence_cutoff, authored_at, macro_dir, state_dir,
-                    policy, update_mode='FULL', schema_valid=True, raw_response=None, response_metadata=None):
+                    policy, update_mode='FULL', schema_valid=True, raw_response=None, response_metadata=None,
+                    recovery_audit=None):
     """Capture every attempt, install only valid auto-owned drafts, never self-approve."""
     if update_mode != 'FULL':
         return {'version': VERSION, 'status': 'NOT_APPLICABLE_NON_FULL', 'installed': False}
@@ -218,7 +289,16 @@ def publish_handoff(draft, *, response, manifest, evidence_cutoff, authored_at, 
             try:
                 if not schema_valid:
                     raise ValueError('Legacy macro schema invalid; draft not installed')
-                author = prepare_author(draft, manifest, evidence_cutoff, authored_at, policy)
+                projected,projection_audit=project_draft(draft,policy,authored_at)
+                author = prepare_author(projected, manifest, evidence_cutoff, authored_at, policy)
+                if projection_audit:
+                    receipt['projection_audit']=projection_audit
+                    author['draft_handoff']['projection_audit']=projection_audit
+                if recovery_audit is not None:
+                    if recovery_audit.get('origin')!='SAVED_RESPONSE_BOUNDED_RECOVERY' or recovery_audit.get('source_response_sha256')!=source_sha:
+                        raise ValueError('Saved recovery must bind the exact original response')
+                    receipt['saved_response_recovery']=deepcopy(recovery_audit)
+                    author['draft_handoff']['saved_response_recovery']=deepcopy(recovery_audit)
                 author['draft_handoff']['provider_receipt'] = receipt['provider_receipt']
             except (ValueError, TypeError, KeyError, AttributeError, IndexError, OverflowError) as exc:
                 receipt.update(status='REJECTED_DRAFT', reason=str(exc))
