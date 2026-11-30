@@ -1053,3 +1053,21 @@ tests PASS for readable formatting and retirement handling; presentation-only
 republish/final browser artifact follows. No paid repeat; cost USD0.424701/4.
 39 pre-existing canonical price-history exclusions and the not-yet-populated
 30 November triage handoff remain explicit. See MACRO_DESK_RENDER_REPAIR_20261130.md.
+
+### 30 November 00:47 UTC — final controlled Macro closure
+
+Final publication 3524428f4d9bd9dcc0dfcd3ef305dcfc1c16dec95a0646db3eae5144549ce723
+is committed and served by the live Lab. Current accepted News Narrative and
+Event Calendar hashes verified; nine sections/three ETF research expressions,
+RESEARCH_DRAFT only. Live browser: 12 tabs/36 cases/20 exports PASS, zero script
+errors, external requests or object-coercion text. All 2783 card vectors/revision
+preserved; renderer-only republish additionally hash-proved the same immutable
+review SQLite and unchanged reader source. Source code commit 8054f93; later
+closure documentation only. Anthropic request COMPLETE, logged cost USD0.424701
+within USD4; no repeated paid analysis. Original failed attempts retained;
+saved recovery is separately recorded, not a retrospective pass of that run.
+Two unsupported event calls/three qualitative mark sets remain UNASSESSED,
+39 canonical ETF history gaps remain, and the 30 November triage handoff is not
+yet populated. Schedules remain disabled; Phantom promotions blocked; no
+Evening, cleanup, Lane B or ticker-code changes. Final detailed receipt:
+C:/Users/ACKVerissimo/Documents/Codex/2026-07-24/a/MACRO_INPUTS_FULL_20261130/CLOSURE.json.
