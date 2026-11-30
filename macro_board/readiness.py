@@ -47,6 +47,29 @@ def _hhmm(dt: datetime) -> str:
     return dt.strftime("%H:%M")
 
 
+def active_research_inputs(inputs, root: Path, *, now: datetime):
+    """Readiness names the same active feeds as intake; never masks its guards.
+
+    Legacy values remain preserved in their archives. This is only a display
+    projection: intake still verifies exact archived bytes and receipts itself.
+    """
+    from types import SimpleNamespace
+    from contracts.macro_feed_lifecycle import legacy_feed_enabled, replacement_research_bindings
+    if any(legacy_feed_enabled(feed, root) for feed in ('usmi', 'news', 'events')):
+        return dict(inputs)
+    active = {k: v for k, v in inputs.items() if k not in {'us_money_index', 'enrichment', 'event_payload'}}
+    try:
+        bindings = replacement_research_bindings(root, now=now)
+        for kind, row in bindings.items():
+            active['v3_'+kind] = SimpleNamespace(name={'news_narrative':'News Narrative',
+                'event_calendar':'Event Calendar'}[kind], status='FRESH' if row['status']=='CURRENT' else row['status'],
+                as_of=row['generated_at_utc'], note=f"generated {row['generated_at_utc']}; age {row['age_hours']} hours")
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        active['replacement_research'] = SimpleNamespace(name='Replacement research', status='UNAVAILABLE',
+            as_of=None, note=str(exc))
+    return active
+
+
 def report(*, now: datetime, session: str, segment: str, last_session: str | None,
            releases: Sequence[Mapping], inputs: Mapping, preopen_et: str | None = None) -> dict:
     """{"timing": EARLY | WAIT_RELEASES | GOOD | INTRADAY | EVENING | OFF_SESSION, "lines": [...]}."""
@@ -121,7 +144,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     now = datetime.now(timezone.utc)
     config = json.loads(Path(DEFAULT_CONFIG).read_text(encoding="utf-8"))
     last = str(session_state(now)[2])
-    inputs = src.load_external(config, now)
+    inputs = active_research_inputs(src.load_external(config, now), src.ROOT, now=now)
     out = report(now=now, session=args.session, segment=segment_at(now), last_session=last,
                  releases=_releases_from_capture(src.ROOT / "dropbox" / "market_data"), inputs=inputs)
     print(f"READINESS ({args.session}, timing {out['timing']})")

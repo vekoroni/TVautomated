@@ -100,6 +100,20 @@ def project_draft(draft, policy, authored_at, *, allow_unassessed_marks=False):
         if status.get('status')=='DRAFT' and not kept and not result.get('market_scenarios',{}).get('worlds'):
             status.update(status='UNASSESSED',reason='No governed scoreable event/world remains; unsupported original calls retained explicitly in the projection audit.')
     scenarios=result.get('market_scenarios') or {}
+    # Missing quantified worlds is UNASSESSED, not a non-applicable question.
+    # Preserve every authored value/reason/reference; never manufacture worlds,
+    # probabilities or ETF expressions. Contradictory/nonempty worlds still fail
+    # the original validator. The only change is named in the projection audit.
+    statuses = result.get('section_status')
+    wrong = statuses.get('wrong_worlds') if isinstance(statuses, dict) else None
+    if (isinstance(wrong, dict) and wrong.get('status') == 'NOT_APPLICABLE'
+            and isinstance(scenarios, dict) and scenarios.get('partition') == 'NOT_ASSERTED'
+            and scenarios.get('worlds', []) == []):
+        wrong['status'] = 'UNASSESSED'
+        audit['unassessed_wrong_worlds_status'] = {
+            'path': '/section_status/wrong_worlds/status',
+            'before': 'NOT_APPLICABLE', 'after': 'UNASSESSED',
+            'reason': 'NO_QUANTIFIED_WORLD_PARTITION_ASSERTED; authored content preserved'}
     if allow_unassessed_marks and scenarios.get('partition')=='NOT_ASSERTED' and not scenarios.get('worlds'):
         for expression in result.get('etf_book',[]):
             if expression.get('world_marks'):

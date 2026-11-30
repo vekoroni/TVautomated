@@ -258,8 +258,8 @@ $setup = @()
 $deliveryArgs = @()
 if ($MacroDeliveryManifest) { $deliveryArgs += @("--manifest", $MacroDeliveryManifest) }
 $setup += New-Step "research_delivery" "Macro research JSON delivery" (Join-Path $repoRoot "scripts\sync_macro_feeds.py") $deliveryArgs @(0, 2, 3) "exit 2 = DEGRADED; exit 3 = DEFERRED writer busy, retain accepted files"
-# v3 automations, phase 1 (ACK 28 Nov 2026): side by side, no consumer; a v3 problem is named, never a stopped run.
-$setup += New-Step "research_v3" "v3 automation intake (side by side)" (Join-Path $repoRoot "scripts\intake_macro_v3.py") @() @(0, 3) "exit 3 = DEFERRED v3 intake busy"
+# Active replacement research is validated by research_delivery before producers.
+$setup += New-Step "research_v3" "Replacement research intake" (Join-Path $repoRoot "scripts\intake_macro_v3.py") @() @(0, 3) "exit 3 = DEFERRED v3 intake busy"
 # Research must be accepted/deferred before GEX can fetch any reference chains.
 if (-not $SkipGex)   { $setup += New-Step "gex"   "GEX (exact completed reference chains)" (Join-Path $repoRoot "scripts\refresh_completed_gex.py") @() @(0, 2) "exit 2 = unavailable GEX; last source remains flagged" }
 # S2.3 (merged macro design, 27 Nov 2026): one FRED owner. The FRED monitor fetches and archives every series before the
@@ -315,7 +315,7 @@ if ($PlanOnly) {
     elseif ($Now) { Write-Host "  start window   : NOW (manual run) - readiness report and Y/N first, then starts at once" }
     elseif ($forced) { Write-Host ("  start window   : FORCED - starts now; window was {0:HH:mm} - {1:HH:mm} ET{2}" -f $startAt, $latestAt, $(if ($lateBy -gt [TimeSpan]::Zero) { ", now {0:hh\:mm} late" -f $lateBy } else { "" })) }
     else { Write-Host ("  start window   : {0:HH:mm} - {1:HH:mm} ET   (start = {2:HH:mm} local time)" -f $startAt, $latestAt, $startAtLocal) }
-    Write-Host ("  board build    : {0}" -f $(if ($offSession) { "off-session (not the scored evening record)" } elseif ($Session -eq "PostClose") { "evening (the scored record)" } else { "morning (kept, not scored)" }))
+    Write-Host ("  board build    : {0}" -f $(if ($runLabel -eq "Intraday") { "intraday (not the scored evening record)" } elseif ($offSession) { "off-session (not the scored evening record)" } elseif ($Session -eq "PostClose") { "evening (the scored record)" } else { "morning (kept, not scored)" }))
     $planAt = if ($offSession -or $forced -or $etNow -gt $startAt) { $etNow } else { $startAt }
     $planCutoff = Get-SessionCutoff $planAt
     Write-Host ("  session cut-off: {0}" -f $(if ($planCutoff) { "$planCutoff (last completed US session at {0:HH:mm} ET; later bars are not used; close $script:CutoffCloseUtc)" -f $planAt } elseif ($Session -eq "PreOpen" -or $offSession) { "UNAVAILABLE - the run would stop (exit 6)" } else { "UNAVAILABLE - the run would continue uncut" }))

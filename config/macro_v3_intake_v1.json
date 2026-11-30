@@ -1,8 +1,8 @@
 {
   "contract_version": "macro_v3_intake_v1",
   "authority": "ADVISORY_ONLY",
-  "phase": "SIDE_BY_SIDE_NO_CONSUMER",
-  "phase_basis": "ACK 28 Nov 2026: phase 1 side by side. v3 files are received, validated, archived and shown beside the three old feeds. No old feed and no pipeline consumer reads them; phase 2 switches consumers one at a time, each with ACK's approval.",
+  "phase": "ACTIVE_V3",
+  "phase_basis": "ACK retirement decision 29 Nov 2026: News Narrative and Event Calendar replace the three legacy feeds. Consumer authority is governed by config/macro_feed_lifecycle_v1.json; validation, archived bytes and source clocks remain required.",
   "macro_directory": "dropbox/macro",
   "state_directory": "data/macro/delivery_v3",
   "feeds": {
