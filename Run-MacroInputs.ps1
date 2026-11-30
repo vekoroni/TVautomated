@@ -1,3 +1,8 @@
+# PUBLIC MACRO ENTRY POINT — 30 Nov 2026. All invocations forward to the verified
+# Macro runtime in config/macro_manual_runtime_v1.json, before the legacy body.
+# Manual: .\Run-MacroInputs.ps1 -Now -Yes -AllowIntraday -SkipCleanup
+# Only News Narrative + Event Calendar are active. Historical implementation and
+# its older policy comments below are preserved for reconciliation, not executed.
 # AVSHUNTER - produce the macro inputs that used to come from the Colab notebooks, then
 # rebuild the macro packet and the ETF macro board. Replaces: open Colab, run each notebook,
 # download the files, copy them into dropbox\market_data.
@@ -98,10 +103,21 @@ param(
     [switch]$SkipMacroJson,
     [switch]$SkipBoard,
     [switch]$AllowIntraday,
+    [switch]$AllowHolidayOffSession, # opt-in only on a calendar-confirmed non-session; schedule remains unchanged
     [switch]$Force,              # late run: start now and ignore -LatestStartET (see header)
     [int]$ProducerTimeoutMinutes = 60,
     [string]$NowET = ""          # testing only: pretend it is this US Eastern time, "yyyy-MM-dd HH:mm"
 )
+
+# Macro-only entry-point reconciliation, ACK 30 Nov 2026. Keep this checkout's
+# unrelated Claude/Evening changes untouched; every supported Macro invocation
+# uses the hash-verified active-feed runtime. No silent legacy fallback.
+$macroForward = @{}
+foreach ($key in $PSBoundParameters.Keys) { $macroForward[$key] = $PSBoundParameters[$key] }
+& (Join-Path $PSScriptRoot 'tools\Invoke-MacroManualRuntime.ps1') `
+    -ManifestPath (Join-Path $PSScriptRoot 'config\macro_manual_runtime_v1.json') `
+    -RunnerParameters $macroForward
+exit $LASTEXITCODE
 
 $ErrorActionPreference = "Stop"
 $repoRoot   = $PSScriptRoot
