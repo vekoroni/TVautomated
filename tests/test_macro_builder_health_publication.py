@@ -10,11 +10,15 @@ import build_macro_json as builder
 FIXTURES=Path(__file__).parent/'fixtures/macro_delivery_20261022'
 
 @pytest.mark.parametrize("limited", [False, True], ids=["blocking_evidence", "valid_partial_evidence"])
-def test_builder_publishes_degraded_health_and_three_feed_receipts(tmp_path,monkeypatch,capsys,limited):
+@pytest.mark.parametrize('retired',[False,True],ids=['legacy_archive','active_v3'])
+def test_builder_publishes_degraded_health_and_three_feed_receipts(tmp_path,monkeypatch,capsys,limited,retired):
     drop=tmp_path/'dropbox';macro=drop/'macro';macro.mkdir(parents=True)
     shutil.copyfile(FIXTURES/'usmi.json',macro/'avshunter_us_money_index.json')
     shutil.copyfile(FIXTURES/'news.json',macro/'avshunter_macro_enrichment_delta.json')
     shutil.copyfile(FIXTURES/'events.json',macro/'economic_events_latest.json')
+    if retired:
+        from test_macro_active_feed_delivery import setup
+        setup(tmp_path)
     base=json.loads((FIXTURES/'macro.json').read_text(encoding='utf-8'))
     payload={'data':{'report_json':{'data_quality':{'fred_series_retrieved':0}}},
              'files_found':[], 'files_found_by_key':{},'files_missing':[],
@@ -46,8 +50,14 @@ def test_builder_publishes_degraded_health_and_three_feed_receipts(tmp_path,monk
     assert published['_builder_metadata']['validation']==('PASS' if limited else 'DEGRADED')
     assert published['_builder_metadata']['schema_validation']=='PASS'
     assert published['_builder_metadata']['input_consumption_status']==('COMPLETE_WITH_LIMITATIONS' if limited else 'COMPLETE_WITH_DEGRADED_EVIDENCE')
-    assert published['extras']['us_money_index']['state']['risk_off_transition'] is None
-    assert set(published['extras']['research_source_manifest'])=={'usmi','news','events'}
+    if retired:
+        assert 'us_money_index' not in published['extras']
+        assert set(published['extras']['research_source_manifest'])=={'news_narrative','event_calendar'}
+        assert published['extras']['research_feed_lifecycle']['mode']=='ACTIVE_V3'
+        assert (macro/'avshunter_us_money_index.json').read_text()=='{"invalid":"retired"}'
+    else:
+        assert published['extras']['us_money_index']['state']['risk_off_transition'] is None
+        assert set(published['extras']['research_source_manifest'])=={'usmi','news','events'}
     if limited:
         assert 'USMI_PARTIAL_EVIDENCE' in published['macro_health']['warnings']
         assert not published['macro_health']['blocking_issues']

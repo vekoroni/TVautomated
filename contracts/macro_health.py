@@ -316,11 +316,24 @@ def assess_macro_health(macro, *, report=None, now=None, producer_checks=None):
     research, research_issues = _research_freshness(extras, now, producer_checks)
     source_health['research_freshness'] = research
     issues.extend(research_issues)
+    lifecycle=extras.get('research_feed_lifecycle') or {}
+    if lifecycle.get('mode')=='ACTIVE_V3':
+        bindings=lifecycle.get('bindings') or {}
+        valid=set(bindings)=={'news_narrative','event_calendar'} and all(
+            r.get('status') in ('CURRENT','STALE') and len(str(r.get('sha256','')))==64
+            for r in bindings.values())
+        if valid:
+            issues=[i for i in issues if i not in {'USMI_UNAVAILABLE','NEWS_UNAVAILABLE','EVENTS_UNAVAILABLE'}]
+            source_health['active_research']=bindings
+            if any(r['status']=='STALE' for r in bindings.values()):
+                issues.append('V3_RESEARCH_STALE_RETAINED_EVIDENCE')
+        else:
+            issues.append('ACTIVE_V3_RESEARCH_UNAVAILABLE')
     stamp = timestamp_health(macro.get('as_of_utc'), now)
     if stamp != 'DATED':
         issues.append(stamp)
     issues = list(dict.fromkeys(issues))
-    limitations=NON_BLOCKING_LIMITATIONS|closed_nonblocking
+    limitations=NON_BLOCKING_LIMITATIONS|closed_nonblocking|{'V3_RESEARCH_STALE_RETAINED_EVIDENCE'}
     warnings = [issue for issue in issues if issue in limitations]
     blocking = [issue for issue in issues if issue not in limitations]
     return {'contract_version': 'macro_health_v1', 'authority': 'ADVISORY_ONLY',
@@ -332,9 +345,9 @@ def assess_macro_health(macro, *, report=None, now=None, producer_checks=None):
             'fred_series_retrieved': coverage_count,
             'issues': issues,
             'source_health': source_health,
-            'feeds': {'usmi': 'PARTIAL' if usmi and usmi.get('quality_issues') else 'AVAILABLE' if usmi else 'UNAVAILABLE',
+            'feeds': ({'usmi':'RETIRED','news':'RETIRED','events':'RETIRED',**{k:v.get('status') for k,v in (lifecycle.get('bindings') or {}).items()}} if lifecycle.get('mode')=='ACTIVE_V3' else {'usmi': 'PARTIAL' if usmi and usmi.get('quality_issues') else 'AVAILABLE' if usmi else 'UNAVAILABLE',
                       'news': 'AVAILABLE' if extras.get('macro_enrichment_delta') else 'UNAVAILABLE',
-                      'events': 'AVAILABLE' if extras.get('economic_events') else 'UNAVAILABLE'}}
+                      'events': 'AVAILABLE' if extras.get('economic_events') else 'UNAVAILABLE'})}
 
 def capture_research_context(macro_dir):
     """Freeze validated research bytes once, before paid synthesis starts."""

@@ -1838,13 +1838,20 @@ def main():
     _delivery_root = macro_path.parent.parent
     _delivery_config_path = _delivery_root / 'config/macro_delivery_v1.json'
     _producer_checks = {}
+    _accepted_inputs = {}
+    _replacement_bindings = None
     if _delivery_config_path.is_file():
         from contracts.macro_intake_integrity import verify_all
         from contracts.macro_producer_check import load_checks
         _delivery_config = json.loads(_delivery_config_path.read_text(encoding='utf-8-sig'))
         try:
-            _accepted_inputs = verify_all(_delivery_root, _delivery_config)
-            _producer_checks = load_checks(_delivery_root, _delivery_config)
+            from contracts.macro_feed_lifecycle import replacement_research_bindings
+            _replacement_bindings = replacement_research_bindings(_delivery_root)
+            if _replacement_bindings is None:
+                _accepted_inputs = verify_all(_delivery_root, _delivery_config)
+                _producer_checks = load_checks(_delivery_root, _delivery_config)
+            else:
+                _usmi_path = None  # retired files remain archived, never reattached
         except (ValueError, OSError, KeyError) as error:
             log.error('Research intake/consumption mismatch; no synthesis started: %s', error)
             return 2
@@ -1877,8 +1884,8 @@ def main():
         prior_macro = _load_existing_macro(output_path) if update_keys and not args.update_all else {}
         payload  = load_data_payload(market_path, update_keys=update_keys if not args.update_all else None, prior_macro=prior_macro)
         from contracts.macro_health import capture_research_context
-        _research_bound = capture_research_context(macro_path)
-        if _delivery_config_path.is_file():
+        _research_bound = {} if _replacement_bindings is not None else capture_research_context(macro_path)
+        if _delivery_config_path.is_file() and _replacement_bindings is None:
             for _feed, _entry in _research_bound.items():
                 if _entry.get('sha256') != _accepted_inputs[_feed]['published_sha256']:
                     raise ValueError('RESEARCH_CHANGED_DURING_CAPTURE:' + _feed)
@@ -1911,7 +1918,11 @@ def main():
         # v3 phase 2a (ACK 28 Nov 2026, "switch to v3"): the latest accepted v3 files are the leading research input,
         # bound by their archive bytes in the same manifest; a missing one is named, never filled.
         from contracts.macro_v3_intake import attach_v3_research
-        _v3_status = attach_v3_research(payload, BASE_DIR)
+        _v3_status = attach_v3_research(payload, _delivery_root if _replacement_bindings is not None else BASE_DIR)
+        if _replacement_bindings is not None:
+            for _kind,_binding in _replacement_bindings.items():
+                if payload['data'].get('v3_'+_kind,{}).get('sha256')!=_binding['sha256']:
+                    raise ValueError('ACTIVE_RESEARCH_CHANGED_DURING_CAPTURE:'+_kind)
         log.info("v3 research input: %s", _v3_status)
         payload['input_manifest'] = build_macro_input_manifest(
             payload['files_found_by_key'],
@@ -2180,6 +2191,14 @@ def main():
 
     from contracts.macro_health import attach_research_context, assess_macro_health, health_exit_code
     macro_json = attach_research_context(macro_json, macro_path, bound=_research_bound)
+    if _replacement_bindings is not None:
+        _extras=macro_json.setdefault('extras',{})
+        for _old in ('us_money_index','us_money_index_status','macro_enrichment_delta','economic_events','news_status','events_status','event_status'):
+            _extras.pop(_old,None)
+        _extras['research_feed_lifecycle']={'mode':'ACTIVE_V3','retired':['usmi','news','events'],
+            'bindings':_replacement_bindings,'authority':'ADVISORY_ONLY'}
+        for _kind,_binding in _replacement_bindings.items():
+            _extras.setdefault('research_source_manifest',{})[_kind]=dict(_binding,accepted_raw_sha256=_binding['sha256'])
     # Normalise horizon routing before validation (ensures 11_20d always present)
     macro_json = normalise_horizon_routing(macro_json)
     validate_macro_output_coherence(macro_json, payload)

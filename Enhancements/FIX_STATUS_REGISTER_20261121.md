@@ -1004,3 +1004,16 @@ Python evidence is PYTHON_ACCEPTED.xml; fifteen JS harnesses PASS. ACK approved
 a Lab-only switch after checks. No providers/paid build/pipeline, Lane B edit,
 snapshot rewrite or scheduler enablement. Production closure AWAITING_RUN;
 Phantom promotions blocked; prior G9 Lane B deferral remains visible.
+
+### 30 November dated correction — active Macro feed delivery
+
+First manual run safely stopped at legacy USMI pickup before providers/paid
+analysis. Delivery and FULL capture now obey the existing retirement policy:
+News Narrative and Event Calendar are required, retired originals untouched;
+hashes, accepted receipts, schema and source clocks verified before synthesis.
+Health distinguishes retired feeds from absent required evidence and retains
+v3 staleness warnings. 90 saved-data tests PASS, including both actual builder
+publication paths and tampering/future/missing cases. See
+MACRO_ACTIVE_FEED_REPAIR_20261130.md. Live resumed-run closure remains pending
+its actual artifact; no cap increase, schedule enablement, Lane B/ticker change
+or Evening pipeline execution.

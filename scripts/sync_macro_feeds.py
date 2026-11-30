@@ -30,6 +30,17 @@ def main(argv=None):
     config = json.loads(config_path.read_text(encoding='utf-8-sig'))
     if config.get('contract_version') != 'macro_delivery_config_v1':
         raise ValueError('unsupported delivery config')
+    from contracts.macro_feed_lifecycle import legacy_feed_enabled, replacement_research_bindings
+    if not any(legacy_feed_enabled(feed,args.root) for feed in config['expected_feeds']):
+        if any((args.manifest,args.receive_producer_check,args.receive_file,args.receive_preview_lines)):
+            raise ValueError('EXPLICIT_LEGACY_RECEIVE_RETIRED')
+        from contracts.macro_v3_intake import receive,load_config
+        cfg=load_config(args.root/'config/macro_v3_intake_v1.json')
+        intake=receive(args.root,cfg=cfg)
+        bindings=replacement_research_bindings(args.root)
+        print(json.dumps({'status':'ACTIVE_V3_RESEARCH_READY','legacy_status':'RETIRED_PRESERVED_NOT_CONSUMED',
+            'intake_status':intake['status'],'feeds':bindings,'authority':'ADVISORY_ONLY'}))
+        return 0
     if args.receive_producer_check:
         if args.receive_file or args.receive_preview_lines:
             raise ValueError('COMPETING_RECEIVE_INPUTS')

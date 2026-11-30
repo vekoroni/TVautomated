@@ -1,0 +1,19 @@
+{
+  "fix_id": "MACRO-ACTIVE-FEEDS-20261130",
+  "commit": "SELF",
+  "parent": "79eb5b9647fff7294b95a97a79744758a91b8d92",
+  "tests_passed": 90,
+  "tests_evidence": "C:/Users/ACKVerissimo/Documents/Codex/2026-07-24/a/MACRO_LAB_UNIFIED_20261129/ACTIVE_FEEDS_FINAL.xml",
+  "first_live_attempt": "PREFLIGHT_ONLY_BEFORE_PROVIDERS",
+  "first_attempt_paid_spend": 0,
+  "controlled_run": "AWAITING_RESUMED_RUN",
+  "active_feeds": ["news_narrative", "event_calendar"],
+  "retired_originals": "PRESERVED_NOT_CONSUMED",
+  "integrity_guards": "RETAINED_AND_TESTED",
+  "market_freshness_guard": "FAIL_CLOSED_UNCHANGED",
+  "FULL": true,
+  "schedules_enabled": false,
+  "promotions_enabled": false,
+  "Lane_B": "UNCHANGED",
+  "Evening_pipeline": false
+}
