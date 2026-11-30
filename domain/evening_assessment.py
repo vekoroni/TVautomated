@@ -19,7 +19,21 @@ from domain.crossing_scenario import crossing_config
 from domain.long_option_execution import SPREAD_POLICY
 from domain.evening_target_roles import VERSION as TARGET_NAMING_VERSION, target_metadata, scenario_metadata
 
-VERSION = 'evening_opportunity_assessment_v1'
+VERSION = 'evening_opportunity_assessment_v1'  # consumer contract (Lab evening-assessment.js); unchanged
+# PROV-01 (S10, 28 Nov 2026): the source receipt covers every input and policy the assessment reads. New receipts
+# carry this calc version; historical assessments are not rewritten (frozen Evening JSON is carried unchanged).
+SOURCE_HASH_VERSION = 'evening_assessment_source_v2_prov01_20261128'
+SOURCE_AUDIT = (
+ {'input': 'row fields listed in source_inputs keys', 'read_at': 'domain/evening_assessment.py assess_evening (every row.get)', 'hashed': True},
+ {'input': 'lab_verdict', 'read_at': 'domain/evening_assessment.py assess_evening UPSTREAM_SAFETY_BLOCK_RETAINED check; payload legacy_verdict', 'hashed': True},
+ {'input': 'morning_data_state', 'read_at': 'domain/evening_assessment.py assess_evening Morning carry branch', 'hashed': True},
+ {'input': 'crossing_state', 'read_at': 'domain/evening_assessment.py payload crossing_scenario_state', 'hashed': True},
+ {'input': 'monetisation_*', 'read_at': 'domain/evening_assessment.py payload empirical_clock and empirical_clock_state', 'hashed': True},
+ {'input': 'SPREAD_POLICY', 'read_at': 'domain/evening_assessment.py SPREAD_EXCEEDS_GOVERNED_EXECUTABLE_CEILING check (policy owner domain/long_option_execution.py)', 'hashed': True},
+ {'input': 'valuation_policy', 'read_at': 'domain/option_valuation.py (fees, CRR steps, European roots, exit spread rule)', 'hashed': True},
+ {'input': 'crossing_config', 'read_at': 'domain/crossing_scenario.py (buffers, IV stress, monetisation floor)', 'hashed': True},
+ {'input': 'TARGET_NAMING_VERSION', 'read_at': 'domain/evening_target_roles.py (target and scenario labels)', 'hashed': True},
+)
 FIELDS = ('evening_assessment_version', 'evening_assessment_route', 'evening_assessment_label',
     'evening_assessment_reasons', 'evening_assessment_warnings', 'evening_assessment_id',
     'evening_assessment_source_sha256', 'evening_assessment_json')
@@ -68,11 +82,14 @@ def source_inputs(row, run_id):
         'valuation_rate_annual','valuation_rate_basis','valuation_dividend_yield_annual',
         'valuation_dividend_basis','earnings_disclosure')
     keys += ('quote_tier','veto_flags','atm_iv','iv_rank','iv_percentile','iv_history_state','iv_vs_hv')
+    keys += ('lab_verdict','morning_data_state','crossing_state')  # PROV-01: read by the assessment, now hashed
     # Invalid/nonfinite input must not become a valid zero in a source receipt.
-    return {'run_id':run_id, 'assessment_version':VERSION, 'target_naming_version':TARGET_NAMING_VERSION, 'valuation_policy':dict(valuation_policy()),
-        'scenario_policy':dict(crossing_config()),
-        **{k: (None if isinstance(row.get(k),float) and
-        not math.isfinite(row[k]) else row.get(k)) for k in keys}}
+    clean = lambda v: None if isinstance(v,float) and not math.isfinite(v) else v
+    return {'run_id':run_id, 'assessment_version':VERSION, 'source_hash_version':SOURCE_HASH_VERSION,
+        'target_naming_version':TARGET_NAMING_VERSION, 'valuation_policy':dict(valuation_policy()),
+        'scenario_policy':dict(crossing_config()), 'spread_policy':dict(SPREAD_POLICY),
+        'monetisation_inputs':{k: clean(row[k]) for k in sorted(row) if k.startswith('monetisation_')},
+        **{k: clean(row.get(k)) for k in keys}}
 
 def assess_evening(row, *, run_id):
     """Return additive fields; never alter rank, selection, verdict or authority."""
@@ -223,6 +240,7 @@ def assess_evening(row, *, run_id):
     else: route='EVENING_QUALIFIED'
     empirical={k:row.get(k) for k in row if k.startswith('monetisation_')}
     payload={'version':VERSION,'run_id':run_id,'assessment_id':assessment_id,'source_sha256':digest,
+        'source_hash_version':SOURCE_HASH_VERSION,
         'route':route,'label':LABELS[route],'authority':'RESEARCH_ONLY_NO_ENTRY_PERMISSION',
         'execution_validation':'ENTRY_VALIDATION_PENDING','planned_trading_hold_sessions':hold,
         'routing_clock':'ORIGINAL_GOVERNED_PLANNED_HOLD_NOT_DTE_OR_ASSUMED_CROSSING',

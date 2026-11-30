@@ -47,6 +47,7 @@ def publish_saved_clock(run_dir,database,*,as_of,decision_cutoff,observation_ses
     if not source.is_relative_to(root):raise ValueError('Measurement source must belong to the selected run')
     pol=valuation_policy();before={str(p):_metadata(p) for p in (db,Path(str(db)+'-wal'),source)}
     source_hash=_digest(source);records=[];cache={};start=time.monotonic()
+    selected_checks=[]
     old=csv.field_size_limit();csv.field_size_limit(max(old,64*1024*1024))
     try:
         with source.open(encoding='utf-8-sig',newline='') as stream:
@@ -57,11 +58,13 @@ def publish_saved_clock(run_dir,database,*,as_of,decision_cutoff,observation_ses
             else:inputs=list(csv.DictReader(stream))
         reader=None
         try:
+            # One explicit read transaction supplies one consistent snapshot.
+            # WAL creation/checkpointing is not itself evidence that the
+            # selected historical quotes changed.
+            reader=SavedMonetisationHistory(db,lookback_days=cfg['lookback_calendar_days'],close_tolerance_seconds=cfg['close_quote_tolerance_seconds'])
+            reader.__enter__()
+            reader.conn.execute('BEGIN')
             for i,row in enumerate(inputs):
-                if i%100==0:
-                    if reader:reader.__exit__()
-                    reader=SavedMonetisationHistory(db,lookback_days=cfg['lookback_calendar_days'],close_tolerance_seconds=cfg['close_quote_tolerance_seconds'])
-                    reader.__enter__()
                 ticker=row.get('ticker','');symbol=row.get('contract_symbol') or ''
                 stamp=instant(row.get('validation_evidence_cutoff_utc') or row.get('quote_provider_timestamp_utc') or row.get('anticipated_valued_at_utc'))
                 # Evening uses the frozen assessment cutoff: a saved close
@@ -77,6 +80,8 @@ def publish_saved_clock(run_dir,database,*,as_of,decision_cutoff,observation_ses
                 key=(ticker,symbol,observed.isoformat(),cutoff.isoformat(),horizon,bad_reference)
                 if key not in cache:
                     history,receipt=reader.read(ticker,symbol,as_of=observed,decision_cutoff=cutoff) if symbol and not bad_reference else ({},{'saved_exact_rows':0,'reason':'INVALID_REFERENCE_OR_NO_SELECTED_CONTRACT'})
+                    if 'quote_rows_sha256' in receipt:
+                        selected_checks.append((ticker,symbol,observed,cutoff,receipt['quote_rows_sha256']))
                     measurement=measure_contract_history(symbol,history,as_of=observed,observation_sessions=horizon,
                         open_fee=pol['fee_usd_per_contract_open'],close_fee=pol['fee_usd_per_contract_close'])
                     if bad_reference:measurement['state']='UNASSESSED_INVALID_EVIDENCE_SESSION'
@@ -88,8 +93,17 @@ def publish_saved_clock(run_dir,database,*,as_of,decision_cutoff,observation_ses
         finally:
             if reader:reader.__exit__()
     finally:csv.field_size_limit(old)
+    # Independently re-read each relevant exact-contract selection after the
+    # snapshot closes. Unrelated writes may proceed, but changed, removed or
+    # newly added selected rows must still fail closed.
+    with SavedMonetisationHistory(db,lookback_days=cfg['lookback_calendar_days'],close_tolerance_seconds=cfg['close_quote_tolerance_seconds']) as verifier:
+        verifier.conn.execute('BEGIN')
+        for ticker,symbol,observed,cutoff,expected in selected_checks:
+            _,verified=verifier.read(ticker,symbol,as_of=observed,decision_cutoff=cutoff)
+            if verified['quote_rows_sha256']!=expected:
+                raise ValueError('SELECTED_QUOTE_ROWS_CHANGED_DURING_MEASUREMENT')
     after={str(p):_metadata(p) for p in (db,Path(str(db)+'-wal'),source)}
-    if before!=after or _digest(source)!=source_hash:raise ValueError('SOURCE_CHANGED_DURING_MEASUREMENT')
+    if before[str(source)]!=after[str(source)] or _digest(source)!=source_hash:raise ValueError('SOURCE_CHANGED_DURING_MEASUREMENT')
     summary={}
     for level in ('20','30'):
         rr=[r['measurement']['levels'][level] for r in records]
@@ -103,6 +117,9 @@ def publish_saved_clock(run_dir,database,*,as_of,decision_cutoff,observation_ses
         'fees':{'open_per_contract':pol['fee_usd_per_contract_open'],'close_per_contract':pol['fee_usd_per_contract_close'],'basis':pol['fee_basis']},
         'config':cfg,'source_kind':source_kind,'source_rows_sha256':source_hash,'source_rows_path':str(source),
         'source_database_before':before,'source_database_after':after,'sources_unchanged':True,
+        'source_integrity_basis':'STABLE_READ_TRANSACTION_AND_INDEPENDENT_SELECTED_QUOTE_ROWS_REVALIDATION',
+        'selected_quote_checks':len(selected_checks),
+        'database_physical_files_unchanged':all(before[str(p)]==after[str(p)] for p in (db,Path(str(db)+'-wal'))),
         'row_count':len(records),'summary':summary,'records':records,
         'limitations':['No actual fill or intraday first-passage proof.',
             'Quantiles condition on observed historical hits, not an 80% success probability.',
