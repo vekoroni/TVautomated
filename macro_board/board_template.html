@@ -1292,8 +1292,9 @@ function renderDesk(){
   const ck = C.checks || {};
   const close = m.close;
   const distTo = lvl => isNum(lvl) && isNum(close) ? pct((lvl / close - 1) * 100, 2) : "—";
-  const trig = (B.intel.usmi || {}).forward_triggers || {};
-  const trigList = Object.entries(trig).slice(0, 2).map(([k, v]) => `<li><b>${words(k)}</b>: ${esc((Array.isArray(v) ? v : [v]).slice(0, 2).join(" · "))}</li>`).join("");
+  const legacyUsmiRetired = (B.macro_operating_cycle?.feed_chain?.retired_legacy_feeds || []).includes('usmi');
+  const trig = legacyUsmiRetired ? {} : (B.intel.usmi || {}).forward_triggers || {};
+  const trigList = Object.entries(trig).slice(0, 2).map(([k, v]) => `<li><b>${words(k)}</b>: ${esc((Array.isArray(v) ? v : [v]).slice(0, 2).map(x => MacroCycleView.text(x)).join(" · "))}</li>`).join("");
   let draft = {}; try { draft = JSON.parse(localStorage.getItem(deskKey(t)) || "{}"); } catch(err) {}
   const opt = (v, label) => `<label class="opt"><input type="radio" name="dk-decision" value="${v}" ${draft.decision===v?"checked":""}> ${label}</label>`;
   const template = `Against [backdrop], [new information] affects ${t} through [mechanism]. The market is [response]. The pipeline proposes [trade]. At [price] there is [room left] against [risk]. I will [act / wait / skip] because [reason]. I will change my mind if [condition].`;
@@ -1336,7 +1337,7 @@ function renderDesk(){
       <div class="card deskq"><h3>6 · What would change my mind?</h3>
         <ul class="list">${isNum(q6.invalidation) ? `<li>Pipeline invalidation ${fmt(q6.invalidation)} (${distTo(q6.invalidation)} from close)</li>` : ""}
         ${isNum(q6.target) ? `<li>Pipeline target ${fmt(q6.target)} (${distTo(q6.target)} from close)</li>` : ""}
-        ${trigList ? trigList.replace(/<li>/g, "<li>Money Index ") : ""}<li>A condition tile flipping state (Overview)</li></ul></div>
+        ${legacyUsmiRetired ? '<li class="muted">Legacy USMI triggers are retired; use the current Macro Operating Cycle.</li>' : trigList ? trigList.replace(/<li>/g, "<li>Money Index ") : ""}<li>A condition tile flipping state (Overview)</li></ul></div>
     </div>
     <div class="card" style="margin-top:10px"><h3>Evidence · next ${h} session(s)</h3>
       <table class="mini" style="width:100%"><thead><tr><th class="l">Evidence</th><th class="l">Lean</th><th>Mean</th><th>80% interval</th><th>Up</th><th>Windows</th></tr></thead><tbody>

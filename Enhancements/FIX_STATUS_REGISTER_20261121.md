@@ -1040,3 +1040,16 @@ retains qualitative marks as unassessed audit evidence. 108 tests PASS. See
 MACRO_SAVED_HANDOFF_RECOVERY_20261130.md. Original failed attempt/response and
 analysis clocks preserved; recovery artifact awaited, no paid analysis repeat,
 Lane B/ticker change, promotion or scheduler enablement.
+
+### 30 November dated correction — controlled FULL and presentation recovery
+
+FULL analysis consumed both current active feed hashes; core schema/health
+passed with CLOSED_MARKET_VIX_REFERENCE only. Saved bounded recovery installed
+a RESEARCH_DRAFT with nine sections/three ETF expressions; two event calls and
+qualitative marks remain unassessed. Atomic publication 98f33ec3 committed both
+readers. Real 2783-card and live HTTP checks PASS; subsequent 12-tab check found
+one nested archived-USMI trigger rendering as an object. Two JS and 15 Python
+tests PASS for readable formatting and retirement handling; presentation-only
+republish/final browser artifact follows. No paid repeat; cost USD0.424701/4.
+39 pre-existing canonical price-history exclusions and the not-yet-populated
+30 November triage handoff remain explicit. See MACRO_DESK_RENDER_REPAIR_20261130.md.

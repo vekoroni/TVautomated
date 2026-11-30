@@ -1,0 +1,13 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert'),path=require('path');
+const c={};vm.createContext(c);vm.runInContext(fs.readFileSync(path.join(__dirname,'../../intelligence-lab/static/macro-cycle.js'),'utf8'),c);
+const source=fs.readFileSync(path.join(__dirname,'../../macro_board/board_template.html'),'utf8');
+const start=source.indexOf('  const legacyUsmiRetired ='),end=source.indexOf('  let draft =',start);assert(start>=0&&end>start);
+const render=new Function('B','MacroCycleView','words','esc',source.slice(start,end)+'return {retired:legacyUsmiRetired,html:trigList}');
+const esc=v=>String(v).replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
+const b={intel:{usmi:{forward_triggers:{test:{level:0,enabled:false,message:'<img src=x>'}}}}};const before=JSON.stringify(b);
+const a=render(b,c.MacroCycleView,String,esc);assert(!a.html.includes('[object Object]'));assert(a.html.includes('level: 0'));assert(a.html.includes('No'));assert(!a.html.includes('<img'));
+b.macro_operating_cycle={feed_chain:{retired_legacy_feeds:['usmi','news','events']}};
+const retired=render(b,c.MacroCycleView,String,esc);assert(retired.retired&&retired.html==='');
+delete b.macro_operating_cycle;assert.equal(JSON.stringify(b),before);
+assert(source.includes('Legacy USMI triggers are retired; use the current Macro Operating Cycle.'));
+console.log('PASS: nested desk values readable/escaped, zero preserved, retired triggers not active, payload unchanged');
