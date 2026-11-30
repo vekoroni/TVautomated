@@ -55,13 +55,19 @@ def refresh_document(document, *, history=None, now=None, all_market_data=False,
         result['groups']['volatility']=ext._volatility(session,close)
         result['groups']['us_premarket']=ext._premarket(session,close)
         ext._closes,ext._json=original_closes,original_json
+        regional={}
         for region,items in m.OVERNIGHT_SESSIONS.items():
-            result['groups'][region]=[m.local_session_reading(sym,name,ext._closes(sym,'10d','1d'),now,tz,o,c,
-                intraday=ext._closes(sym,'1d','5m')) for sym,name,tz,o,c in items]
+            regional[region]=[(sym,name,tz,o,c,ext._closes(sym,'10d','1d'),ext._closes(sym,'5d','5m'))
+                              for sym,name,tz,o,c in items]
+            result['groups'][region]=[m.local_session_reading(sym,name,daily,now,tz,o,c,intraday=bars)
+                                      for sym,name,tz,o,c,daily,bars in regional[region]]
         if completion_clock is not None:
             completed=completion_clock()
             if completed < now: raise ValueError('Collection completion precedes collection start')
             now=completed
+            for region,items in regional.items():
+                result['groups'][region]=[m.local_session_reading(sym,name,daily,now,tz,o,c,intraday=bars)
+                                          for sym,name,tz,o,c,daily,bars in items]
             # Reclassify the same captured bars against actual completion, without
             # changing their timestamps or admitting quotes beyond that clock.
             for group,items in observed.items():

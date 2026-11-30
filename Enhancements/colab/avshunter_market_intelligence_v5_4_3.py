@@ -965,6 +965,24 @@ def local_session_reading(symbol, name, daily, now_utc, tz, open_hhmm, close_hhm
         age = int((pd.Timestamp(now_utc) - last_ts).total_seconds() // 60)
         row.update({'last_bar_utc': _iso_z(last_ts), 'age_minutes': age,
                     'stale': state == 'INTRADAY' and age > stale_after_minutes})
+        # Daily history can lag the opening intraday bar. Never attach a fresh
+        # intraday timestamp to yesterday's daily close as if it were its price.
+        bar_day=last_ts.tz_convert(zone).date()
+        if (local_now.weekday()<5 and _hhmm(open_hhmm)<=local_now.time()<_hhmm(close_hhmm)
+                and bar_day==local_now.date()):
+            prior=[i for i,day in enumerate(days) if day<bar_day]
+            current=float(bars.iloc[-1])
+            row.update(state='FUTURE_QUOTE' if age<0 else 'INTRADAY',session_date=bar_day.isoformat(),
+                       last=current,stale=age<0 or age>stale_after_minutes)
+            if prior:
+                i=prior[-1];previous=float(s.iloc[i]);gap=(bar_day-days[i]).days
+                row.update(prev_session_date=days[i].isoformat(),prev_close=previous,
+                           change_pct=round((current/previous-1)*100,6) if previous else None,
+                           break_days=gap,after_break=gap>OVERNIGHT_BREAK_DAYS)
+    if (local_now.weekday()<5 and _hhmm(open_hhmm)<=local_now.time()<_hhmm(close_hhmm)
+            and row['session_date']!=local_now.date().isoformat()):
+        row.update(state='AWAITING_CURRENT_SESSION_OBSERVATION',stale=True,
+                   note='Cash session is open; no current-session observation received. Holiday status not inferred.')
     return row
 
 

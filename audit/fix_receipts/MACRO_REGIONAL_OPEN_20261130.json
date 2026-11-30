@@ -1,0 +1,18 @@
+{
+  "fix_id": "MACRO-REGIONAL-OPEN-20261130",
+  "commit": "SELF",
+  "parent": "31b829cbca308841f1b39e8f9d1fc7d9c2141791",
+  "collector_tests_passed": 43,
+  "guard_tests_passed": 97,
+  "unverified_saved_provider_skips": 2,
+  "clock_and_price": "SAME_CAPTURED_INTRADAY_BAR",
+  "missing_opening_quote": "BLOCKED_AWAITING_OBSERVATION",
+  "market_gate": "UNCHANGED_FAIL_CLOSED",
+  "live_run": "AWAITING_CONTINUATION_ARTIFACT",
+  "FULL": true,
+  "daily_cap_increase": false,
+  "schedules_enabled": false,
+  "Phantom_promotions_enabled": false,
+  "Lane_B": "UNCHANGED",
+  "Evening_pipeline": false
+}

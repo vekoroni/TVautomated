@@ -1017,3 +1017,15 @@ publication paths and tampering/future/missing cases. See
 MACRO_ACTIVE_FEED_REPAIR_20261130.md. Live resumed-run closure remains pending
 its actual artifact; no cap increase, schedule enablement, Lane B/ticker change
 or Evening pipeline execution.
+
+### 30 November dated correction — regional opening capture
+
+Actual controlled run exposed lagged daily price paired with an intraday clock
+and a false NO_SESSION_TODAY inference during Tokyo/Seoul opening. Repaired
+price/time pairing, explicit awaiting-observation state, five-day intraday
+capture and completion-clock replay without refetch. 43 collector tests and
+97 guard/runner tests PASS; two unavailable saved provider fixtures skipped.
+No freshness/calendar guard relaxation. See MACRO_REGIONAL_OPEN_REPAIR_20261130.md.
+Continuation reuses completed producers; actual publication closure awaits its
+run artifact. Existing budget, FULL, blocked promotions, disabled schedules,
+Lane B and ticker logic preserved; no cleanup or Evening execution.
