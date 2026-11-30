@@ -6665,6 +6665,18 @@ def evening_workflow(
     # authority. A failure is recorded and the Evening continues.
     _publish_option_expression_packets(canonical_run_id)
 
+    # Publish the same run's observed call/put quote pool for downstream
+    # comparison. Reuse only: no provider, selection, direction or capital role.
+    # Delivery failures are explicit, not a whole-Evening trading-logic veto.
+    from contracts.evening_quote_inventory import publish_evening_quote_inventory
+    _quote_inventory = publish_evening_quote_inventory(
+        cfg.RUNS_DIR / canonical_run_id, session=_evidence_session_date)
+    (logger.info if _quote_inventory['state'] in {'COMPLETE','COMPLETE_WITH_EXCLUSIONS'} else logger.error)(
+        'Evening both-side quote inventory: state=%s reused=%s quotes=%s receipt=%s',
+        _quote_inventory['state'], _quote_inventory.get('reused',False),
+        (_quote_inventory.get('counts') or {}).get('quotes'),
+        _quote_inventory['publication_status_receipt'])
+
     # Every canonical chain acquired for the candidate population becomes
     # durable Phantom history. Projection is retryable and owns no thesis,
     # execution, direction, or capital authority, so a delivery problem is

@@ -98,7 +98,7 @@ def normalize_quote(row,*,gate_failed=_UNSET):
 def normalize_inventory(record):
     """Whole saved artifact view; does not claim complete provider chains."""
     out={k:deepcopy(v) for k,v in record.items() if k!='available_contracts_both_sides'}
-    out.update(schema=SCHEMA,source_schema='SAVED_PHANTOM_RAW_SESSION_INVENTORY',
+    out.update(schema=SCHEMA,source_schema=record.get('schema') or 'SAVED_OBSERVED_QUOTE_INVENTORY',
                raw_observations_preserved=True,provider_chain_completeness='NOT_ESTABLISHED')
     sides={}
     for side in ('CALL','PUT'):
@@ -110,6 +110,20 @@ def normalize_inventory(record):
             'total_contracts':original.get('total_contracts',len(raw)),'recorded_contracts':len(raw),
             'truncated':bool(original.get('truncated',False)),
             'truncation_basis':'AS_RECORDED' if 'truncated' in original else 'COMPLETE_RECORDED_ARTIFACT_NOT_PROVIDER_CHAIN',
-            'contracts':[normalize_quote(q) for q in raw]}
+            'contracts':[normalize_saved_quote(q) for q in raw]}
     out['available_contracts_both_sides']=sides
     return out
+
+
+def normalize_saved_quote(quote):
+    """Do not nest or reinterpret already-normalised Options observations."""
+    if quote.get('schema') != SCHEMA:
+        return normalize_quote(quote)
+    raw=quote.get('raw_observation')
+    if not isinstance(raw,dict):raise ValueError('NORMALIZED_QUOTE_RAW_OBSERVATION_MISSING')
+    gate_state=quote.get('gate_evidence_state')
+    expected=(normalize_quote(raw,gate_failed=quote.get('gate_failed'))
+              if gate_state in {'CLASSIFIED_PASS','CLASSIFIED_REJECTION'} else normalize_quote(raw))
+    for key,value in expected.items():
+        if quote.get(key)!=value:raise ValueError('NORMALIZED_QUOTE_INTEGRITY_MISMATCH:'+key)
+    return deepcopy(quote)

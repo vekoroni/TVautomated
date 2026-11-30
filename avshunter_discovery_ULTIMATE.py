@@ -3231,7 +3231,8 @@ def main() -> None:
     out_dir = Path(args.output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    tickers = load_universe(universe_path)
+    from contracts.required_research_monitor import required_tickers, disclosure as monitoring_disclosure, write_coverage
+    tickers = list(dict.fromkeys([*load_universe(universe_path), *sorted(required_tickers())]))
     _build_universe_sector_lookup(universe_path)
     logger.info(f"Universe sector lookup: {len(_universe_sector_lookup)} tickers with sector data")
 
@@ -3430,6 +3431,9 @@ def main() -> None:
     else:
         logger.info("SEC activist signals: no signal file or no matches (pipeline continues normally)")
 
+    # Coverage also records required tickers when no valid research row exists.
+    if not all_signals:
+        write_coverage(out_dir, [], stage="DISCOVERY")
     # Save all candidates
     if all_signals:
         df_all = pd.DataFrame(all_signals)
@@ -3443,6 +3447,9 @@ def main() -> None:
             df_all = df_all.sort_values(['tier', sort_col], ascending=[True, False])
         else:
             df_all = discovery_order(df_all)
+        _monitor_rows = [dict(r, **monitoring_disclosure(r)) for r in df_all.to_dict("records")]
+        df_all = pd.DataFrame(_monitor_rows)
+        write_coverage(out_dir, _monitor_rows, stage="DISCOVERY")
         df_all.to_csv(out_candidates, index=False)
         
         # Early positions only
@@ -3451,7 +3458,7 @@ def main() -> None:
             df_early.to_csv(out_early, index=False)
         
         # Final watchlist (Tier 0 + Tier 1)
-        df_watchlist = df_all[df_all['tier'].isin([0, 1])]
+        df_watchlist = df_all[df_all['tier'].isin([0, 1]) | df_all['required_monitoring'].eq(True)]
         if not df_watchlist.empty:
             df_watchlist.to_csv(out_watchlist, index=False)
     

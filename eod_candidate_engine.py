@@ -38,7 +38,7 @@ STRUCTURAL CONVICTION SCORE (SCS) — EOD only, no live data
 ------------------------------------------------------------
 Component               Weight   Source
 ───────────────────────────────────────────────────────────
-Options Intelligence    25%      options_score (0-41 observed max)
+Options Intelligence    25%      research score / 2 (EOD 50-point scale); legacy fallback only
 Scenario asymmetry      advisory  retained for research, never tier/capital authority
 Wyckoff/EV Structural   20%      composite (EV v2 retired 3 Oct 2026)
 WBS Wall Strength       15%      wbs (0-60) + wbs_grade
@@ -76,6 +76,8 @@ from typing import Optional
 
 import numpy as np
 import pandas as pd
+from contracts.research_score_handoff import eod_ranking_score, score_handoff
+from contracts.required_research_monitor import disclosure as monitoring_disclosure, write_coverage
 from contracts.dynamic_session_contract import DataExceptionReason
 from contracts.dynamic_options_policy import advisory_authority_fields
 
@@ -1668,7 +1670,7 @@ def _contract_repair_profile(row: dict, direction_info: dict) -> dict:
     }
 
 def _monetisation_fit(row: dict, tier: str, contract_profile: dict, direction_info: dict) -> dict:
-    ois = min(20.0, _flt(row, "options_score") / 2.5)
+    ois = min(20.0, eod_ranking_score(row) / 2.5)
     # XLU-D13: score the R:R at the volatility-reachable target only; a structural or
     # invented-target R:R never falls through into the score.
     rr = 0.0   # R:R retired from the fit score (ACK 3 Oct 2026); recorded in the audit tier only
@@ -1812,7 +1814,7 @@ def _eod_dropoff_reason(
         return eod_status
     if tier == "WATCH":
         gaps = []
-        if _flt(row, "options_score") < MIN_OPTIONS_SCORE:
+        if eod_ranking_score(row) < MIN_OPTIONS_SCORE:
             gaps.append("OPTIONS_SCORE_BELOW_FLOOR")
         if _flt(row, "composite") < MIN_COMPOSITE:
             gaps.append("COMPOSITE_BELOW_FLOOR")
@@ -1832,7 +1834,7 @@ def _shadow_opportunity_score(row: dict) -> tuple[float, str, str]:
     score = 0.0
     reasons: list[str] = []
 
-    ois = _flt(row, "options_score")
+    ois = eod_ranking_score(row)
     if ois >= 45:
         score += 25
         reasons.append("HIGH_OPTIONS_SCORE")
@@ -1898,7 +1900,7 @@ def _structural_conviction_score_legacy(row: dict) -> tuple[float, dict]:
     bd    = {}
 
     # ── 1. Options Intelligence (25pts) ──────────────────────────────────────
-    ois = _flt(row, "options_score")
+    ois = eod_ranking_score(row)
     if ois >= 35:
         pts = 25
     elif ois >= 25:
@@ -2004,7 +2006,7 @@ def structural_conviction_score(row: dict) -> tuple[float, dict]:
     score = 0.0
     bd = {}
 
-    ois = _flt(row, "options_score")
+    ois = eod_ranking_score(row)
     if ois >= 35:
         pts = 25
     elif ois >= 25:
@@ -2014,7 +2016,7 @@ def structural_conviction_score(row: dict) -> tuple[float, dict]:
     else:
         pts = 0
     score += pts
-    bd["options_intelligence"] = f"{ois:.0f}/41 -> {pts}pts"
+    bd["options_intelligence"] = f"{score_handoff(row)['ranking_score_source']}: EOD-scale={ois:.1f} -> {pts}pts"
 
     # XLU-D13 (ACK 2 Oct 2026): score the underlying R:R to the reachable target only.
     # R:R retired (ACK 3 Oct 2026): no ranking information (holdout IC ~0.015); audit only.
@@ -2082,7 +2084,7 @@ def structural_conviction_score(row: dict) -> tuple[float, dict]:
 
 # ─── TIER CLASSIFICATION ─────────────────────────────────────────────────────
 def classify_tier(row: dict) -> str:
-    ois     = _flt(row, "options_score")
+    ois     = eod_ranking_score(row)
     # EOD-01: use rr_underlying (structural price R:R, from FIX-01) — not rr_options
     conv    = _flt(row, "sb_conv_score")
     comp    = _flt(row, "composite")
@@ -2772,6 +2774,7 @@ def build_candidate_manifest(
 
             # ── Structural Metrics ────────────────────────────────────────────
             "options_score":        _flt(row, "options_score"),
+            **score_handoff(row),
             # EOD-01 (FIX-02): rr reads rr_underlying first (structural price R:R from FIX-01),
             # falls back to rr for backward compatibility with rows pre-dating FIX-01.
             "rr":                   _flt(row, "rr_underlying") or _flt(row, "rr"),
@@ -2979,6 +2982,9 @@ def build_candidate_manifest(
         candidate.update(confirm_early_entry({col: row.get(col, "") for col in TRADE_LANE_FIELDS},
                                              candidate.get("anticipated_value_multiple_q50"),
                                              final_direction=direction))
+        candidate.update(monitoring_disclosure(candidate))
+        if candidate["thesis_reassessment_status"]:
+            candidate["morning_validation_tasks"] = str(candidate.get("morning_validation_tasks") or "") + "; REASSESS_POST_FDA_CRL_THESIS"
         candidates.append(candidate)
 
     out_df = pd.DataFrame(candidates)
@@ -3188,7 +3194,8 @@ def build_candidate_manifest(
             "eod_candidate_permission", "candidate_size", "sizing_policy", "live_capital_permission",
             "eod_live_capital_permission",
             "eod_dropoff_reason", "monetisation_fit_score", "monetisation_fit_label",
-            "options_score", "rr", "rr_underlying", "rr_premium_expected", "composite",
+            "options_score", "ranking_score_source", "ranking_score_100", "ranking_score_eod_50",
+            "rr", "rr_underlying", "rr_premium_expected", "composite",
             "eil_v3_verdict", "fd_verdict", "fd_advisory_verdict",
             "final_decision_advisory_verdict", "effective_execution_verdict", "pse_execution_mode",
             "eil_signal_verdict", "capital_authorization_state",
@@ -3239,7 +3246,8 @@ def build_candidate_manifest(
             "direction_reroute_status", "direction_call_score", "direction_put_score",
             "shadow_opportunity_score", "shadow_opportunity_label", "shadow_opportunity_reason",
             "structural_tier", "eod_candidate_status", "eod_dropoff_reason",
-            "options_score", "rr", "composite", "eil_v3_verdict", "trigger_quality",
+            "options_score", "ranking_score_source", "ranking_score_100", "ranking_score_eod_50",
+            "rr", "composite", "eil_v3_verdict", "trigger_quality",
             "catalyst_trade_class", "catalyst_data_quality", "contract_repair_status",
             "direction_arbitration_status", "direction_conflict_gate",
             "direction_conflict_status", "pcr_direction_conflict_status", "pcr_vol_status",
@@ -3262,7 +3270,7 @@ def build_candidate_manifest(
         shadow_cols = [c for c in shadow_cols if c in full_out_df.columns]
         shadow_path = Path(output_path).with_name(f"missed_opportunity_shadow_book_{run_id}.csv")
         full_out_df.loc[shadow_mask, shadow_cols].sort_values(
-            ["shadow_opportunity_score", "options_score"],
+            ["shadow_opportunity_score", "ranking_score_eod_50"],
             ascending=[False, False],
         ).to_csv(shadow_path, index=False)
         log.info(
@@ -3436,6 +3444,7 @@ def build_candidate_manifest(
     if output_path:
         Path(output_path).parent.mkdir(parents=True, exist_ok=True)
         out_df.to_csv(output_path, index=False)
+        write_coverage(output_path.parent, out_df.to_dict("records"), stage="MORNING_SLATE")
         log.info(f"\n  Manifest written → {output_path}")
         focus = out_df.loc[focus_primary].sort_values(
             ["slate_rank", "ticker"], kind="mergesort"
