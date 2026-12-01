@@ -259,6 +259,8 @@ def _ticket(card: dict, folder: Path, macro_state: dict | None, today: date, mac
     entry_order = (f"BUY TO OPEN {quantity} {symbol} LIMIT {_price(card.get('limit'), 'live mid')} DAY "
                    + (f"(never above {max_pay})" if max_pay else "(max pay not on the card)"))
     target = exit_plan.get("target_option_price")
+    if isinstance(target, list):                                  # dated steps: the price in force today (WP01, 1 Dec 2026)
+        target = _gtc_price(target, today)
     if _number(target) is not None:
         exit_order = f"SELL TO CLOSE {quantity} {symbol} LIMIT {_number(target):.2f} GTC"
     elif str(target or "").strip():
@@ -267,8 +269,18 @@ def _ticket(card: dict, folder: Path, macro_state: dict | None, today: date, mac
         exit_order = "EXIT PRICE NOT ON THE CARD (one_contract_exit.target_option_price)"
         flags.append("EXIT_NOT_ON_CARD")
 
-    if fill:
+    position = card.get("_position") if isinstance(card.get("_position"), dict) else None
+    from_broker = bool(card.get("_position_state_present"))      # WP01 (ACK 1 Dec 2026): the broker read owns fills and resting exits
+    if from_broker and fill and not position:
+        flags.append("CARD_FILL_NOT_AT_BROKER")                    # typed on the card but not held now: closed, or the card is stale
+    if position:
         state = "FILLED"
+        if position["state"] not in ("PROTECTED", "MANAGED", "HELD_AFTER_CROSS"):
+            flags.append(position["state"])
+        flags += [f for f in position.get("flags", []) if f != "NEW_FILL"]
+    elif fill and not from_broker:
+        state = "FILLED"
+        flags.append("FILL_FROM_CARD_NOT_BROKER")                  # no position state file: the fill is what was typed on the card
         resting = card.get("resting_exit") if isinstance(card.get("resting_exit"), dict) else None
         if not resting or str(resting.get("state") or "").upper() not in WORKING_EXIT_STATES:
             flags.append("FILLED_NO_RESTING_EXIT")
@@ -278,6 +290,8 @@ def _ticket(card: dict, folder: Path, macro_state: dict | None, today: date, mac
     else:
         last_day = _first_date(card.get("time_stop"), card.get("window_end"))
         folder_day = _first_date(folder.name)
+        if last_day and last_day >= today and _time_stop_too_close(today, last_day):
+            flags.append("TIME_STOP_TOO_CLOSE")                    # INB-153 (WP01): a label; the theta check is the monitor's
         if last_day and last_day < today:
             state = "PAST_TIME_STOP"
         elif last_day is None and folder_day and (today - folder_day).days > OLD_CARD_DAYS:
@@ -315,6 +329,8 @@ def _ticket(card: dict, folder: Path, macro_state: dict | None, today: date, mac
         "stop": "" if card.get("stop") is None else str(card.get("stop")),
         "time_stop": "" if card.get("time_stop") is None else str(card.get("time_stop")),
         "macro_kill": macro_kill, "macro_kill_reason": macro_reason, **board,
+        "position_state": position["state"] if position else None,
+        "position_ticket": str(position.get("ticket") or "") if position else "",
         "fill": json.dumps(fill) if fill else "", "order_placed": str(card.get("order_placed") or ""),
         "resting_exit": json.dumps(card.get("resting_exit")) if isinstance(card.get("resting_exit"), dict) else "",
         "source_folder": folder.name, "decision_file": str(folder / "decisions" / f"{ticker}.json"),
@@ -328,8 +344,42 @@ def _handoff_folders(handoff_root: Path) -> list[Path]:
     return sorted(folders, key=lambda f: ((FOLDER_DATE.search(f.name) or [None, ""])[1] if FOLDER_DATE.search(f.name) else "", f.name))
 
 
-def build_tickets(handoff_root: Path, today: date, macro_state: dict | None, macro_live: dict | None = None) -> list[dict]:
-    """One ticket per live card across every hand-off folder; what needs action is first."""
+def _time_stop_too_close(today: date, last_day: date) -> bool:
+    """INB-153 (WP01, ACK 1 Dec 2026): an unfilled entry with this few weekdays to its time stop, a weekend in between,
+    lets theta eat the option before the stop. Session count from config/position_exit_rules_v1.json (time_stop_label)."""
+    try:
+        import position_state
+        max_sessions = int(position_state.load_rules()["time_stop_label"]["max_sessions"])
+    except Exception:                                              # noqa: BLE001 - no config, no label
+        return False
+    days = [today.fromordinal(today.toordinal() + i) for i in range(1, (last_day - today).days + 1)]
+    sessions = [d for d in days if d.weekday() < 5]
+    return 0 < len(sessions) <= max_sessions and any(d.weekday() >= 5 for d in days)
+
+
+UNRESOLVED_EXIT_STATES = ("STOP_CROSSED", "EXITING", "NO_RESTING_EXIT")
+FIRST_FLAGS = ("STOP_CROSSED", "EXITING", "NO_RESTING_EXIT", "FILLED_NO_RESTING_EXIT")
+
+
+def load_position_state(path: Path) -> dict | None:
+    """monitor\\position_state.json (WP01): the broker read the monitors make, as states. None when absent or unreadable."""
+    try:
+        state = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+    return state if isinstance(state, dict) and isinstance(state.get("positions"), list) else None
+
+
+def build_tickets(handoff_root: Path, today: date, macro_state: dict | None, macro_live: dict | None = None,
+                  position_state: dict | None = None) -> list[dict]:
+    """One ticket per live card across every hand-off folder; what needs action is first.
+
+    With position_state (WP01, ACK 1 Dec 2026) fills and resting exits come from the broker read, never from the card; a
+    ticker with an unresolved exit labels its other tickets HELD_EXIT_UNRESOLVED (a label: nothing is removed)."""
+    held = {}
+    if position_state:
+        held = {r["contract"]: r for r in position_state.get("positions", []) if r.get("state") != "CLOSED"}
+    unresolved = {r.get("ticker") for r in held.values() if r.get("state") in UNRESOLVED_EXIT_STATES}
     newest: dict[str, tuple[dict, Path]] = {}
     unreadable: list[dict] = []
     for folder in _handoff_folders(handoff_root):
@@ -356,10 +406,16 @@ def build_tickets(handoff_root: Path, today: date, macro_state: dict | None, mac
         except Exception as error:                             # noqa: BLE001 - the ticket stands without the label
             blocks = {"card_blocks_state": "NOT_CHECKED", "card_blocks_missing": f"{type(error).__name__}: {error}"[:120]}
         for leg in _legs(card, today):
-            tickets.append({**_ticket(leg, folder, macro_state, today, macro_live), **blocks})
+            if position_state is not None:
+                leg["_position_state_present"] = True
+                leg["_position"] = held.get(_contract(leg))
+            ticket = {**_ticket(leg, folder, macro_state, today, macro_live), **blocks}
+            if ticket["ticker"] in unresolved and not ticket.get("position_state"):
+                ticket["flags"].append("HELD_EXIT_UNRESOLVED")
+            tickets.append(ticket)
 
     def rank(ticket: dict):
-        if "FILLED_NO_RESTING_EXIT" in ticket["flags"]:
+        if any(flag in ticket["flags"] for flag in FIRST_FLAGS):
             first = ORDER["FILLED_NO_RESTING_EXIT"]
         elif ticket["macro_kill"] in ("FIRED", "REVIEW"):
             first = ORDER["MACRO"]
@@ -418,8 +474,10 @@ def write_list(tickets: list[dict], folder: Path, session: str, macro_state: dic
                f"- Criteria: {t['criteria']}" + (f" | Entry zone: {t['close_zone']}" if t["close_zone"] else "")
                + f" | Trigger basis: {t.get('trigger_basis', '')}",
                f"- Stop: {t['stop'] or 'see card'} ({t.get('stop_basis', '')}) | Time stop: {t['time_stop'] or 'see card'} | Card from: {t['source_folder']}"]
-        if t["state"] == "FILLED":
-            md += [f"- Fill recorded: {t['fill']} | Resting exit recorded: {t['resting_exit'] or 'NONE'}"]
+        if t.get("position_state"):                                # WP01: the broker read, not the card
+            md += [f"- **Position (broker): {t['position_state']}**"] + [f"  {line}" for line in str(t.get("position_ticket") or "").splitlines()]
+        elif t["state"] == "FILLED":
+            md += [f"- Fill recorded on the card: {t['fill']} | Resting exit recorded: {t['resting_exit'] or 'NONE'}"]
         md += ["- [ ] order placed (time, limit) ________   - [ ] resting exit placed (price, order id) ________   - reason if not placed: ________", ""]
     if past:
         md += [f"## Past their time stop, not filled ({len(past)}): not tickets; close the card or re-date it", "",
@@ -433,7 +491,7 @@ def write_list(tickets: list[dict], folder: Path, session: str, macro_state: dic
     columns = ["ticker", "side", "leg", "state", "flags", "macro_kill", "macro_kill_reason", "board_money_tag", "board_kill_line",
                "board_built_at_utc", "card_session_money_tag", "board_changed_this_build", "contract", "alternatives", "size", "entry_order", "exit_order",
                "criteria", "close_zone", "trigger_basis", "stop", "stop_basis", "time_stop", "decision", "final_action", "order_placed", "fill", "resting_exit",
-               "source_folder", "decision_file", "artifact_url", "card_blocks_state", "card_blocks_missing"]
+               "source_folder", "decision_file", "artifact_url", "position_state", "position_ticket", "card_blocks_state", "card_blocks_missing"]
     with csv_path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=columns, extrasaction="ignore")
         writer.writeheader()
@@ -521,7 +579,13 @@ def main(argv=None) -> int:
             print(f"live macro file: board build {live_meta['board']['built_at_utc']}")
     except Exception as error:                                   # the ticket list stands without the board line
         print(f"WARNING: live macro file not read: {type(error).__name__}: {error}")
-    tickets = build_tickets(Path(args.handoff_root), today, macro_state, live)
+    position_path = WORK / "monitor" / "position_state.json"     # WP01 (ACK 1 Dec 2026): the broker read owns fills and resting exits
+    position_state = load_position_state(position_path)
+    if position_state is None:
+        print("WARNING: monitor\\position_state.json not found: fills come from the cards (flagged FILL_FROM_CARD_NOT_BROKER)")
+    else:
+        print(f"position state: session {position_state.get('session')}, broker read {position_state.get('broker_read_at_utc')}")
+    tickets = build_tickets(Path(args.handoff_root), today, macro_state, live, position_state=position_state)
     out_folder = Path(args.out_folder) if args.out_folder else Path(context.get("handoff") or Path(args.handoff_root) / f"lab_{session}")
     sector_line = None
     try:                                                         # AVS-ARCH-LB-001 L15: which close the board's sector numbers describe

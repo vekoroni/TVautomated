@@ -1,0 +1,27 @@
+{
+  "version": "position_exit_rules_v1",
+  "approved": "ACK 1 Dec 2026: WP01 position protection, revision 1 (a crossed stop is a decision, never an automatic sell). Enhancements/fix_inbox_audit_20261201/WP01_POSITION_PROTECTION_ROOT_CAUSE_AND_DESIGN_20261201.md",
+  "default_exit_mode": "RESTING_GTC",
+  "default_exit_mode_basis": "Claude Code default on approval, 1 Dec 2026: keeps the current practice (a GTC sell at the card target after the fill, as VFC on 1 Dec). A card opts out with exit_mode MANAGED. ACK may change this one value.",
+  "exit_modes": ["RESTING_GTC", "MANAGED"],
+  "exit_price_tolerance": 0.02,
+  "careful_exit": {
+    "order": "LIMIT",
+    "time_in_force": "DAY",
+    "steps": ["mid", "mid_minus_half_spread", "bid"],
+    "floor": "bid",
+    "blackout_et": ["09:30", "09:45"],
+    "blackout_basis": "ACK execution rules, 16 Oct 2026: no option order 09:30-09:45 ET unless ACK overrides",
+    "tick": 0.01
+  },
+  "hedge": {
+    "allowed": "long options only (counter-side call or put on the card)",
+    "basis": "Permitted expressions: long shares, long calls, long puts or combinations; no short option legs without ACK approval"
+  },
+  "decisions": ["HOLD", "HEDGE", "ROLL", "REDUCE", "EXIT"],
+  "time_stop_label": {"max_sessions": 2, "theta_pct_per_day": 5.0},
+  "push_states": ["STOP_CROSSED", "EXITING", "NO_RESTING_EXIT", "EXIT_PRICE_DIFFERS", "CLOSED"],
+  "quiet_states": ["PROTECTED", "MANAGED", "HELD_AFTER_CROSS", "OFF_CARD"],
+  "state_order": ["STOP_CROSSED", "EXITING", "NO_RESTING_EXIT", "EXIT_PRICE_DIFFERS", "HELD_AFTER_CROSS", "MANAGED", "PROTECTED", "OFF_CARD", "CLOSED"],
+  "learning": {"horizons": [1, 3, 5, 10], "log": "data/scratch/workaround/monitor/stop_cross_log.csv"}
+}
