@@ -70,6 +70,8 @@ def _price_today(value, today: date):
     """The price in force today: a number, or dated steps [[date | "entry", price], ...] (the latest step on or before today)."""
     if _num(value) is not None:
         return _num(value)
+    if isinstance(value, dict):                                       # {"2026-12-01": 0.86, ...} (VFC sheet card, 1 Dec)
+        value = [[k, v] for k, v in value.items()]
     if not isinstance(value, list):
         return None
     in_force, first = None, None
@@ -229,19 +231,51 @@ def _positions(broker: dict) -> dict[str, dict]:
     return held
 
 
-def _working_sells(broker: dict) -> dict[str, list[dict]]:
-    out: dict[str, list[dict]] = {}
+def _working_sells(broker: dict, stop_types=("Stop", "Stop Limit")) -> tuple[dict[str, list[dict]], dict[str, list[dict]]]:
+    """(target sells, resting stops) per contract. A stop or stop-limit leg (e.g. the stop side of an OCO) is a resting
+    stop, never the target sell, and its quantity is not counted as covering the position (AM OCO, 1 Dec 2026)."""
+    sells: dict[str, list[dict]] = {}
+    stops: dict[str, list[dict]] = {}
     for order in broker.get("orders") or []:
         if str(order.get("status") or "") not in ("Live", "Received", "Routed", "Contingent", "In Flight"):
             continue
+        is_stop = str(order.get("order-type") or "Limit") in stop_types
         for leg in order.get("legs") or []:
             if "Sell to Close" not in str(leg.get("action") or ""):
                 continue
             c = norm(leg.get("symbol"))
             qty = _num(leg.get("remaining-quantity")) or _num(leg.get("quantity")) or 0
-            out.setdefault(c, []).append({"id": order.get("id"), "price": _num(order.get("price")), "quantity": int(qty),
-                                          "tif": str(order.get("time-in-force") or "")})
-    return out
+            item = {"id": order.get("id"), "price": _num(order.get("price")), "quantity": int(qty),
+                    "tif": str(order.get("time-in-force") or ""), "type": str(order.get("order-type") or "Limit")}
+            if is_stop:
+                item["trigger"] = _num(order.get("stop-trigger"))
+            (stops if is_stop else sells).setdefault(c, []).append(item)
+    return sells, stops
+
+
+def _counter_for(card: dict, contract: str) -> str:
+    """The hedge for a held contract: the card's contract_counter when it is on the other side, else the card's own
+    contract on the other side (primary first). A counter that is also a branch is still the counter (POET, 1 Dec 2026)."""
+    ticker = str(card.get("ticker") or "").upper()
+    side = contract[len(ticker) + 6] if len(contract) > len(ticker) + 6 else ""
+    named = norm(card.get("contract_counter"))
+    if named and named != contract and named[len(ticker) + 6:len(ticker) + 7] != side:
+        return named
+    roles = _card_contracts(card)
+    opposite = [c for c, r in roles.items() if c != contract and c[len(ticker) + 6:len(ticker) + 7] not in ("", side)]
+    opposite.sort(key=lambda c: {"PRIMARY": 0, "COUNTER": 1, "BRANCH": 2, "ALTERNATIVE": 3}.get(roles[c], 9))
+    return opposite[0] if opposite else ""
+
+
+def _sessions_between(start: str, end: date, rules: dict) -> int:
+    """Market sessions from start to end, both included (weekdays less the configured NYSE holidays)."""
+    try:
+        first = date.fromisoformat(str(start)[:10])
+    except ValueError:
+        return 1
+    holidays = set(rules.get("market_holidays") or [])
+    days = [first + timedelta(days=i) for i in range((end - first).days + 1)]
+    return max(1, sum(1 for d in days if d.weekday() < 5 and d.isoformat() not in holidays))
 
 
 def _last_sell_fill(broker: dict, contract: str) -> float | None:
@@ -264,7 +298,7 @@ def build_state(broker: dict, cards: list[dict], previous: dict | None, market: 
             index.setdefault(contract, (card, role))
     unds = (market or {}).get("underlyings") or {}
     quotes = (market or {}).get("quotes") or {}
-    working = _working_sells(broker)
+    working, resting_stops = _working_sells(broker, tuple(rules.get("stop_order_types") or ("Stop", "Stop Limit")))
     tol = float(rules["exit_price_tolerance"])
     blackout = in_blackout(now_utc, rules)
     fired = {}
@@ -300,8 +334,10 @@ def build_state(broker: dict, cards: list[dict], previous: dict | None, market: 
             row["flags"].append("EXIT_PRICE_IS_TEXT")
         elif target is None and role in ("ALTERNATIVE", "COUNTER", "BRANCH"):
             row["flags"].append("ALT_CONTRACT_NO_EXIT")
-        counter = next((c for c, r in _card_contracts(card).items() if r == "COUNTER"), "")
+        counter = _counter_for(card, contract)
         row.update(exit_mode=exit_mode, card_target=target, counter=counter, counter_quote=quotes.get(counter) or {})
+        if resting_stops.get(contract):
+            row["resting_stop"] = resting_stops[contract][0]
 
         # -- crossing: carried from the last run, re-raised past a decision's review level, or new this run
         crossed_at = prev.get("crossed_at") or ""
@@ -334,7 +370,7 @@ def build_state(broker: dict, cards: list[dict], previous: dict | None, market: 
             if decision is None and s not in sessions:
                 sessions.append(s)
             row.update(crossed_at=crossed_at, fired_rule=rule, fire_evidence=evidence, cross_sessions=sessions,
-                       sessions_unactioned=len(sessions))
+                       sessions_unactioned=_sessions_between(crossed_at, session, rules))
 
         quote = row["quote"]
         step = int(prev.get("exit_step", -1)) + 1 if prev.get("state") in ("STOP_CROSSED", "EXITING") else 0

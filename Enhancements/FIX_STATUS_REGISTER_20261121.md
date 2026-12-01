@@ -1424,3 +1424,28 @@ Evidence: `STOP_CROSS_STUDY_RESULTS_20261201.md`, pre-registered and exploratory
   - no OTO orders.
 
 - **Dated update, 1 Dec 2026 ~20:45Z:** ACK pasted the three v3.1 monitor prompts. The live open, pre-close and post-close routines match `{OPEN,PRECLOSE,POSTCLOSE}_ROUTINE_PROMPT_v3_1_20261201.txt` exactly, with schedules unchanged. Wired is now YES-REPORTED; the first run on them is the 1 Dec post-close (21:20Z). Validated stays FORWARD-PENDING.
+
+### 28.6 Monitor prompt quick wins — live 1 December 2026 ~21:05Z (ACK: "so you can fix the quick wins now")
+
+Prompt text only, no code. `Enhancements\macro_automations_v3\{OPEN,PRECLOSE,POSTCLOSE}_ROUTINE_PROMPT_v3_2_20261201.txt` build on v3.1. ACK pasted them, and the live routines match exactly (open 15,631, pre-close 16,560, post-close 18,005 characters). The schedules are unchanged.
+
+| Rows | Change | Status |
+|---|---|---|
+| INB-099 | The monitor universe adds the `lab_*` and `sheet_*` folders. Where one ticker has cards in two folders, the newest card is used and the older one is named (this also eases INB-100) | Wired YES-REPORTED; FORWARD-PENDING |
+| INB-067, INB-020 | Pre-close entry tickets follow the 22 Nov any-time trigger rule (`config\trigger_rules_v1.json`): no 15:45 send, 15:55 lift or 15:50 close rule; intraday stops by default; old cards are labelled LEGACY CLOSE RULE: re-check. The 15:55 clock is removed from execution rule 1 in all three prompts | Wired YES-REPORTED; FORWARD-PENDING |
+| INB-102 | Half-day rule: 'by the close' uses `close-at` from the market session (next half day Thu 24 Dec, 13:00 ET); a run after the close says so and writes no entry tickets | Wired YES-REPORTED; validated on 24 Dec |
+
+- **Spread gate (INB-028):** unchanged at 25%, waiting on ACK's choice between it and the 11 Nov liquidity tiers.
+- **Paste slip, corrected:** at about 20:58Z the post-close task briefly held the thesis prompt. It was re-pasted and verified at 21:00Z, before its 21:20Z run. The thesis task itself was checked and was unaffected.
+
+### 28.7 WP01 first live run and fixes, 1 December 2026 (post-close 21:20Z)
+
+The first live run worked end to end. The monitor saved the Tastytrade read, ran `position_state.py` in its sandbox, and committed `monitor\position_state.json` and `monitor\stop_cross_log.csv`, which now holds its first two rows (POET, GRAB). The push led with POET and GRAB as STOP_CROSSED decision packs, with no 'sell now', and showed AM as REPLACE 1.90 -> 1.80.
+
+Four defects found in that run were fixed test-first (5 new tests). Lane B regression: 24 files, 447 passed, 0 failed:
+- **Exit written as a date map:** an exit of the form `{date: price}` was not read. VFC's 0.86 was missed and its 0.89 GTC was called PROTECTED; it is now EXIT_PRICE_DIFFERS 0.89 -> 0.86. Fixed in `position_state.py` and in `ticket_ready.py`.
+- **OCO stop leg:** the stop-limit leg of an OCO was counted as a target sell. It is now kept as `resting_stop` (`config` `stop_order_types`). Found on AM: OCO of 1.90 / stop-limit 1.38, placed 20:29Z.
+- **Missing hedge:** the card's `contract_counter` was lost when it was also a branch, so POET's and GRAB's hedge was unpriced.
+- **Session count:** sessions without a decision restarted at 1 on a first run. They now count market sessions from the cross date (`config` `market_holidays`): GRAB 4 and POET 3 on 1 Dec.
+
+Replay re-run: 1 December now matches the post-close advice.

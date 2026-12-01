@@ -259,6 +259,8 @@ def _ticket(card: dict, folder: Path, macro_state: dict | None, today: date, mac
     entry_order = (f"BUY TO OPEN {quantity} {symbol} LIMIT {_price(card.get('limit'), 'live mid')} DAY "
                    + (f"(never above {max_pay})" if max_pay else "(max pay not on the card)"))
     target = exit_plan.get("target_option_price")
+    if isinstance(target, dict):                                  # {"2026-12-01": 0.86, ...} (VFC sheet card, 1 Dec 2026)
+        target = [[day, price] for day, price in target.items()]
     if isinstance(target, list):                                  # dated steps: the price in force today (WP01, 1 Dec 2026)
         target = _gtc_price(target, today)
     if _number(target) is not None:

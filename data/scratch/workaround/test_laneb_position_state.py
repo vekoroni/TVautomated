@@ -302,3 +302,55 @@ def test_entry_ticket_two_sessions_from_its_time_stop_over_a_weekend_is_labelled
     qqq["time_stop"] = "2026-12-04"
     (root / "lab_2026-11-20" / "decisions" / "QQQ.json").write_text(json.dumps(qqq), encoding="utf-8")
     assert "TIME_STOP_TOO_CLOSE" not in ticket_ready.build_tickets(root, date(2026, 11, 20), None)[0]["flags"]
+
+
+# ---- found by the first live post-close run (1 Dec 2026, 21:20Z) ------------------------------------------------------
+def test_an_exit_written_as_a_date_map_is_read_and_compared():
+    # VFC sheet_2026-12-01: target_option_price {"2026-12-01": 0.86, ...}; ACK's GTC rests at 0.89
+    vfc = card("VFC", VFC, one_contract_exit={"target_option_price": {"2026-12-01": 0.86, "2026-12-07": 0.80}})
+    r = row(run([vfc], [pos("VFC   270115C00022500", 1, 0.50, 0.615)], [sell("VFC   270115C00022500", 1, 0.89, oid=532223585)]), VFC)
+    assert r["state"] == "EXIT_PRICE_DIFFERS" and "0.89 -> 0.86" in r["ticket"]
+
+
+def oco(symbol, limit, stop_trigger, stop_limit, ids=(532287879, 532287880)):
+    tag = {"complex-order-id": 10536925, "complex-order-tag": "OCO::order"}
+    leg = [{"action": "Sell to Close", "symbol": symbol, "quantity": 1, "remaining-quantity": 1}]
+    return [dict(tag, id=ids[0], status="Live", **{"order-type": "Limit", "time-in-force": "GTC", "price": str(limit), "legs": leg}),
+            dict(tag, id=ids[1], status="Live", **{"order-type": "Stop Limit", "time-in-force": "GTC", "price": str(stop_limit),
+                                                  "stop-trigger": str(stop_trigger), "legs": leg})]
+
+
+def test_an_oco_stop_leg_is_a_resting_stop_not_the_target_sell():
+    am = card("AM", AM, one_contract_exit={"target_option_price": [["2026-11-25", 1.8], ["2026-12-07", 1.72]]})
+    held = [pos("AM    270115C00020000", 1, 1.15, 1.60)]
+    r = row(run([am], held, oco("AM    270115C00020000", 1.90, 1.50, 1.38)), AM)
+    assert r["state"] == "EXIT_PRICE_DIFFERS" and "532287879 1.90 -> 1.80" in r["ticket"]
+    assert "QTY_DIFFERS" not in r["flags"] and r["resting_stop"]["price"] == 1.38
+    r = row(run([am], held, oco("AM    270115C00020000", 1.80, 1.50, 1.38)), AM)
+    assert r["state"] == "PROTECTED"
+
+
+def test_the_counter_named_on_the_card_is_the_hedge_even_when_it_is_also_a_branch():
+    poet = card("POET", POET4, contract_alternative=POET3, contract_counter="POET270115C00004000", size=2, stop=4.14,
+                branches=[{"side": "PUT", "contract": POET4}, {"side": "CALL", "contract": "POET270115C00004000"}],
+                one_contract_exit={"target_option_price": 0.70})
+    market = {"underlyings": {"POET": {"last": 4.53, "low": 4.2, "high": 4.6, "close": 4.53}},
+              "quotes": {POET3: {"bid": 0.03, "ask": 0.16}, "POET270115C00004000": {"bid": 0.82, "ask": 0.88}}}
+    r = row(run([poet], [pos("POET  270115P00003000", 2, 0.32, 0.06)], market=market), POET3)
+    assert r["state"] == "STOP_CROSSED" and "POET270115C00004000 at the ask 0.88" in r["ticket"]
+
+
+def test_sessions_without_a_decision_count_market_sessions_from_the_cross_even_on_a_first_run():
+    cards = [card("GRAB", GRAB, one_contract_exit={"target_option_price": 0.30})]
+    fire = {"contract": GRAB, "rule": "EXPECTATION_EXIT", "at": "2026-11-25", "evidence": "no 15:50 print >= 2.95", "confidence": "High"}
+    r = row(run(cards, [pos("GRAB  270115C00003000", 1, 0.15, 0.135)], fires=[fire]), GRAB)       # 1 Dec, no earlier state
+    assert r["sessions_unactioned"] == 4                       # 25, 27, 30 Nov and 1 Dec: 26 Nov was Thanksgiving
+
+
+def test_ticket_list_reads_an_exit_written_as_a_date_map(tmp_path):
+    root = tmp_path / "handoff"
+    (root / "sheet_2026-12-01" / "decisions").mkdir(parents=True)
+    vfc = card("VFC", VFC, one_contract_exit={"target_option_price": {"2026-12-01": 0.86, "2026-12-07": 0.80}})
+    (root / "sheet_2026-12-01" / "decisions" / "VFC.json").write_text(json.dumps(vfc), encoding="utf-8")
+    t = ticket_ready.build_tickets(root, date(2026, 12, 1), None)[0]
+    assert t["exit_order"].endswith("LIMIT 0.86 GTC")
