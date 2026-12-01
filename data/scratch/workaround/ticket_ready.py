@@ -502,15 +502,70 @@ def write_list(tickets: list[dict], folder: Path, session: str, macro_state: dic
     return md_path, csv_path
 
 
-def refresh_context(context_path: Path, base: Path | None = None) -> list[str] | None:
+def _live_handoffs(handoff_root: Path) -> tuple[list[str], list[dict]]:
+    """WP02 (ACK 1 Dec 2026): every lab_* / sheet_* folder holding a live card, newest first, and the newest live card
+    per ticker. Labels only: nothing is removed or re-dated."""
+    folders, cards = [], {}
+    for folder in sorted(_handoff_folders(handoff_root), key=lambda f: ((FOLDER_DATE.search(f.name) or [None, ""])[1] if FOLDER_DATE.search(f.name) else "", f.name), reverse=True):
+        live = []
+        for path in sorted((folder / "decisions").glob("*.json")):
+            if re.search(r"_v\d+\.json$", path.name) or "board_row" in path.name:
+                continue
+            try:
+                card = json.loads(path.read_text(encoding="utf-8-sig"))
+            except (OSError, ValueError):
+                continue
+            if not isinstance(card, dict):
+                continue
+            decision = str(card.get("decision") or "").upper()
+            if decision.startswith(LIVE_DECISIONS) and not str(card.get("final_action") or "").upper().startswith(CLOSED_ACTIONS):
+                live.append(str(card.get("ticker") or path.stem).upper())
+        if live:
+            folders.append(folder.name)
+            for ticker in live:
+                cards.setdefault(ticker, {"ticker": ticker, "folder": folder.name})
+    return folders, sorted(cards.values(), key=lambda c: (c["folder"], c["ticker"]), reverse=False)
+
+
+def refresh_context(context_path: Path, base: Path | None = None, *, market_session: str | None = None,
+                    handoff_root: Path | None = None) -> list[str] | None:
     """Refresh today_context.json from what is on disk (F-10). Returns the keys that changed, or None when there is no context.
 
     Only the keys named here are touched; everything else avs_day.ps1 wrote is kept. A file that is absent stays null.
+    WP02 (ACK 1 Dec 2026, decision 6): also the market session, how many sessions the context is behind, every live
+    hand-off folder and its cards, and the board build time from macro_live.json. The pipeline's own fields (session,
+    run_id, handoff, ...) are never rewritten.
     """
     context_path = Path(context_path)
     if not context_path.is_file():
         return None
     context = json.loads(context_path.read_text(encoding="utf-8-sig"))
+    extra: dict = {}
+    live_file = context_path.parent / "macro_live.json"
+    if live_file.is_file():
+        try:
+            built = (json.loads(live_file.read_text(encoding="utf-8-sig")).get("board") or {}).get("built_at_utc")
+        except (OSError, ValueError):
+            built = None
+        if built:
+            extra.update(macro_board_built=built, macro_live_built=built)
+    if market_session:
+        extra["market_session"] = str(market_session)[:10]
+        try:
+            import position_state
+            extra["context_sessions_behind"] = position_state._sessions_between(
+                str(context.get("session") or market_session)[:10], date.fromisoformat(str(market_session)[:10]), position_state.load_rules()) - 1
+        except Exception:                                            # noqa: BLE001 - the count is a label
+            extra["context_sessions_behind"] = None
+    root = Path(handoff_root) if handoff_root else None
+    if root is None and (context.get("handoff") or context.get("split_handoff")):
+        named = Path(context.get("handoff") or context.get("split_handoff"))
+        root = (named if named.is_absolute() or base is None else Path(base) / named).parent
+    if root is not None and root.is_dir():
+        extra["live_handoffs"], extra["live_cards"] = _live_handoffs(root)
+    if extra:
+        context.update(extra)
+        context_path.write_text(json.dumps(context, indent=2), encoding="utf-8")
     handoff = context.get("handoff") or context.get("split_handoff")
     session = context.get("session")
     if not handoff or not session:

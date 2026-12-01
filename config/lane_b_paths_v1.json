@@ -1,0 +1,5 @@
+{
+  "version": "lane_b_paths_v1",
+  "approved": "ACK 1 Dec 2026: WP02 decision 5 (a). The board's Lane B step writes to the live Lane B folder, wherever the macro inputs run from (the release checkout since 29 Nov 2026).",
+  "workaround_root": "C:\\Users\\ACKVerissimo\\AVSHUNTER-Intelligence\\data\\scratch\\workaround"
+}

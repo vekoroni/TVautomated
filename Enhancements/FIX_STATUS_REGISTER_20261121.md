@@ -1449,3 +1449,21 @@ Four defects found in that run were fixed test-first (5 new tests). Lane B regre
 - **Session count:** sessions without a decision restarted at 1 on a first run. They now count market sessions from the cross date (`config` `market_holidays`): GRAB 4 and POET 3 on 1 Dec.
 
 Replay re-run: 1 December now matches the post-close advice.
+
+### 28.8 WP02 session state and macro-read freshness: built 1 December 2026 (Claude Code; ACK approved decisions 1-7; not committed)
+
+Design: `Enhancements\fix_inbox_audit_20261201\WP02_MACRO_STATE_AND_CONTEXT_ROOT_CAUSE_AND_DESIGN_20261201.md`, section 7 for the decisions.
+
+| Rows | Built | Wired | Tested | Validated |
+|---|---|---|---|---|
+| INB-001, INB-158, INB-215 | YES: `data\scratch\workaround\macro_state_build.py` (new) and `config\macro_state_rules_v1.json` (new). Same reader keys, plus a clock on every value, `stale_sessions`, `overnight_move` (SPY gap of 1.5 ATR or more, or VIX move of 15% or more) and fired-on-close until WP14 | PENDING: the thesis v3.2 and monitor v3.3 prompts are drafted for ACK to paste | 10 tests in `test_laneb_macro_state.py` | REPLAY-REPORTED: `wp02_replay_20261201.md` matches the live 1 Dec post-close read (KS0, KS1 and T1 un-fired, HYG fired; Brent and USD/JPY MISSING). FORWARD-PENDING |
+| INB-161, INB-011 | YES: `config\lane_b_paths_v1.json` (new, in both checkouts) and `scripts\refresh_triage_macro_context.py` (both checkouts). The board step writes macro_live to the live Lane B folder and refreshes today_context; if the folder can't be used it says so and writes nothing | YES-REPORTED: both checkouts resolve to the live folder (dry check); runs on the next Run-MacroInputs board build | Hook tests pass in the release checkout (6 + 28). The live checkout's 3 failures are already there with the change reverted (other sessions' uncommitted runner/board edits) | FORWARD-PENDING |
+| INB-003, INB-004, INB-247 | YES: `ticket_ready.refresh_context` adds market_session, context_sessions_behind, live_handoffs, live_cards and the board build time, never rewriting pipeline fields; new `context_roll.py`. The triage prompt clears `force_triage.txt` after a forced run | PENDING: the OPEN v3.3 and triage v3.1 prompts are drafted | Test 8 | FORWARD-PENDING |
+| INB-270 | Covered by the v3 prompts staging every file they name | — | — | Check on the next triage run |
+
+- **Moved to WP04:** INB-070, INB-071, INB-092, INB-155.
+- **Lane B regression:** 25 files, 457 passed, 0 failed.
+- **Prompt drafts:** `THESIS_ROUTINE_PROMPT_v3_2`, `TRIAGE_ROUTINE_PROMPT_v3_1` and `{OPEN,PRECLOSE,POSTCLOSE}_ROUTINE_PROMPT_v3_3` (all `_20261201`).
+- **One fix found by the replay:** it showed the futures snapshot keeps its rows at the top level. That was fixed, with a test added.
+
+- **Dated update, 1 Dec 2026 ~22:55Z:** ACK pasted all five WP02 prompts: thesis v3.2, triage v3.1, and open, pre-close and post-close v3.3. The live routines match the files exactly, and the schedules are unchanged. Wired is now YES-REPORTED. The first live runs are the 2 Dec thesis (08:00 London) and the open monitor (09:50 ET).

@@ -1,0 +1,19 @@
+{
+  "version": "macro_state_rules_v1",
+  "approved": "ACK 1 Dec 2026: WP02 decisions 1-4 (Enhancements/fix_inbox_audit_20261201/WP02_MACRO_STATE_AND_CONTEXT_ROOT_CAUSE_AND_DESIGN_20261201.md section 7)",
+  "default_fired_basis": "close",
+  "default_fired_basis_note": "Until WP14 sets acceptance rules, a switch counts as fired on the last completed close unless the thesis states 'intraday' (ACK decision 3).",
+  "acceptance_label": "NOT_DEFINED (WP14)",
+  "max_close_age_sessions": 1,
+  "overnight_move": {"spy_gap_atr": 1.5, "vix_change_pct": 15.0, "basis": "ACK decision 4: SPY open gap >= 1.5 ATR14 or VIX change >= 15% against the prior close"},
+  "measured_core_values": {
+    "VIX": "extras.volatility.vix_spot",
+    "VIX3M": "extras.volatility.vix3m",
+    "US10Y": "extras.rates.t10y",
+    "US2Y": "extras.rates.t2y",
+    "HY_OAS": "extras.rates.hy_oas"
+  },
+  "measured_core_values_note": "Close values taken from macro_intelligence_latest.json when no monitor quote is given; their as-of is the build's report session.",
+  "macro_authority": "ADVISORY_ONLY",
+  "agreement_overall": "NOT_ASSESSED (macro_state is built by macro_state_build.py since WP02; the triage no longer writes it)"
+}
