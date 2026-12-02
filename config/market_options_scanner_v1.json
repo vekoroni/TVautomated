@@ -1,0 +1,28 @@
+{
+  "version": "market_options_scanner_v1",
+  "authority": "ADVISORY_ONLY",
+  "paid_execution_enabled": false,
+  "paid_credit_cap": null,
+  "max_pilot_credit_cap": 500,
+  "historical_acquisition_enabled": false,
+  "allowed_product_types": ["STOCK", "ETF"],
+  "discovery_max_age_seconds": 7200,
+  "entry_quote_max_age_seconds": 60,
+  "max_detailed_contracts": 1000,
+  "uncached_exploration_fraction": 0.2,
+  "spread_review_pct": 15,
+  "oi_review_threshold": 75,
+  "max_consecutive_systemic_failures": 3,
+  "minimum_free_gib": 15,
+  "request_timeout_seconds": 20,
+  "maximum_response_bytes": 67108864,
+  "progress_interval_roots": 100,
+  "compression_level": 1,
+  "rules": {
+    "full_chain": "expiration=all; both sides; no strike, DTE, delta or stock-universe prefilter",
+    "live_chain_quote_fallback": "FORBIDDEN",
+    "rank_basis": "Evidence usability, lower observed spread, higher OI and volume; research queue only",
+    "missing_history": "UNASSESSED; never cold-start 52 weeks or invent IV rank",
+    "pilot": "500-credit pilot requires separate ACK approval; not authorised here"
+  }
+}

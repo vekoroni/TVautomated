@@ -1491,3 +1491,26 @@ the 11 failed-attempt identities cannot be recovered from these legacy CSVs.
 Branch: `fix/standalone-scanner-reliability-20261202`. Offline implemented/tested;
 integration/activation, Claude receiver and approved forward capture remain pending.
 Not CLOSED. SCN-05..08 remain deferred.
+
+## Dated update — 2 December 2026: market-wide scanner
+
+ACK approved the independent options-market scanner build, saved-data tests and
+a scanner-only commit/push. The 500-credit pilot remains disabled and unapproved.
+The new route uses a governed options-listing reference, not the 235-name scanner
+watchlist or 3,320-name pipeline universe. All listed expiries and both sides are
+assessed, with exact-contract identity, quote states, bounded refinement, durable
+credit reservations and an immutable four-family Claude handoff. No Lane B edit.
+
+Evidence: `Enhancements/market_options_scanner/HANDOFF_20261202.md`. Offline suite:
+86 passed. Saved replay: 573,851 observations across 2,196 underlying requests
+(2,027 outside the old watchlist), 937.732 seconds. States: 405,426 need refresh,
+164,619 unusable quotes, 3,806 expired. Independent `VERIFIED.json` confirms source
+numeric vectors, hashes and JSON/CSV evidence families are preserved. Queue: 1,000,
+all need refresh. No current entry-ready or whole-market-coverage claim.
+
+Evidence root: `Documents/Codex/2026-07-24/a/MARKET_SCANNER_20261202_FINAL/FINAL_MARKET_SAVED_20261202`.
+Branch: `feat/market-wide-options-scanner-20261202`, based on the committed
+standalone foundation `e8711ee`. Actual providers/credits/pipeline: zero. Paid
+execution false, paid cap null. Integration/deployment, authoritative current
+listing validation, separately approved pilot and Claude receiving validation
+remain pending. Not CLOSED.
