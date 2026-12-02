@@ -78,7 +78,7 @@ from typing import Optional
 BASE_DIR   = Path(__file__).resolve().parent.parent
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
-from domain.scanner_evidence import lead_route, volume_concentration_side
+from domain.scanner_evidence import lead_route, volume_concentration_side, quote_state
 
 OUTPUT_DIR = BASE_DIR / "data" / "output" / "universe_scanner"
 LOGS_DIR   = BASE_DIR / "data" / "logs"
@@ -1167,11 +1167,12 @@ def fetch_options_chain_marketdata(ticker: str, direction_side: str = "all") -> 
         "maxage":  "5min",
         "strikeLimit": 20,
         "columns": "optionSymbol,side,strike,expiration,bid,ask,mid,"
-                   "openInterest,volume,iv,delta,vega,dte",
+                   "openInterest,volume,iv,delta,vega,dte,updated",
     }
     # Remove None params
     params = {k: v for k, v in params.items() if v is not None}
 
+    request_parameters = dict(params)
     data = marketdata_get(url, params)
     if data and data.get("s") == "cache_miss":
         live_params = {
@@ -1179,6 +1180,7 @@ def fetch_options_chain_marketdata(ticker: str, direction_side: str = "all") -> 
             if key not in ("mode", "maxage")
         }
         log.info("%s: MarketData cache miss — requesting bounded live chain", ticker)
+        request_parameters = dict(live_params)
         data = marketdata_get(url, live_params)
     if not data:
         log.warning("%s: MarketData returned no option-chain response", ticker)
@@ -1212,14 +1214,17 @@ def fetch_options_chain_marketdata(ticker: str, direction_side: str = "all") -> 
         return None
 
     records = []
+    import hashlib
+    observed_at = datetime.now(timezone.utc).isoformat()
+    evidence_hash = hashlib.sha256(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()
+    def optional_value(key, index):
+        values = data.get(key)
+        return values[index] if isinstance(values, list) and index < len(values) else None
     for i in range(len(symbols)):
         try:
             bid = bids[i] if i < len(bids) else None
             ask = asks[i] if i < len(asks) else None
             mid = mids[i] if i < len(mids) else None
-            if (bid is None or bid == 0) and mid:
-                bid = round(mid * 0.97, 2)
-                ask = round(mid * 1.03, 2)
             exp_raw = expirations[i] if i < len(expirations) else None
             if isinstance(exp_raw, (int, float)):
                 import datetime as _dt
@@ -1236,7 +1241,19 @@ def fetch_options_chain_marketdata(ticker: str, direction_side: str = "all") -> 
                 },
                 "greeks":     {"delta": deltas[i] if i < len(deltas) else None,
                                "vega":  vegas[i]  if i < len(vegas)  else None},
-                "last_quote": {"bid": bid, "ask": ask},
+                "last_quote": {"bid": bid, "ask": ask, "indicative_mid": mid},
+                "option_symbol": symbols[i],
+                "quote_provider": "marketdata",
+                "underlying": ticker,
+                "provider_quote_time": optional_value("updated", i),
+                "currency": optional_value("currency", i),
+                "multiplier": optional_value("multiplier", i),
+                "deliverable": optional_value("deliverable", i),
+                "observed_at": observed_at,
+                "quote_state": quote_state(bid, ask, mid),
+                "raw_evidence_hash": evidence_hash,
+                "request_parameters": request_parameters,
+                "_raw_response": data,
                 "implied_volatility": ivs[i] if i < len(ivs) else None,
                 "open_interest":      ois[i] if i < len(ois) else None,
                 "volume":             vols[i] if i < len(vols) else None,
@@ -2326,7 +2343,7 @@ def score_long_contracts(ticker: str, options_df: pd.DataFrame,
             bid    = row.get("bid",   np.nan)
             ask    = row.get("ask",   np.nan)
 
-            if pd.isna(bid) or pd.isna(ask) or ask <= 0 or bid < 0:
+            if quote_state(bid, ask) != "OBSERVED_TWO_SIDED":
                 filt_rej["no_bid"] += 1; continue
 
             mid        = (bid + ask) / 2.0
@@ -2420,6 +2437,10 @@ def score_long_contracts(ticker: str, options_df: pd.DataFrame,
 
             scored.append({
                 # Identity
+                **{key: row.get(key) for key in (
+                    "option_symbol", "underlying", "quote_provider", "currency", "multiplier", "deliverable",
+                    "provider_quote_time", "observed_at", "raw_evidence_hash", "quote_state",
+                    "indicative_mid", "request_parameters")},
                 "ticker":           ticker,
                 "type":             ctype,
                 "strike":           strike,
@@ -2517,7 +2538,7 @@ def process_ticker(ticker: str, conn: sqlite3.Connection, form4_dict: Optional[d
 
     price_data = fetch_price_data(ticker)
     if not price_data:
-        return None
+        return {"acquisition_status": "NO_DATA", "reason": "PRICE_DATA_UNAVAILABLE"}
 
     # ── STEP 1: Fetch a broad chain first pass (both sides) so VMS can compute
     # direction. Then we keep this chain — fetching twice wastes credits.
@@ -2525,7 +2546,17 @@ def process_ticker(ticker: str, conn: sqlite3.Connection, form4_dict: Optional[d
     # via the direction cache in the manifest. For the current run, fetch all.
     chain = fetch_options_chain(ticker, direction_side="all")
     if not chain:
-        return None
+        return {"acquisition_status": "NO_DATA", "reason": "CHAIN_DATA_UNAVAILABLE"}
+
+    capture = {"ticker": ticker, "raw_response": chain[0].get("_raw_response"),
+               "raw_response_json": json.dumps(chain[0].get("_raw_response"), sort_keys=True, default=str),
+               "raw_evidence_basis": "DECODED_PROVIDER_JSON_NOT_HTTP_BYTES",
+               "raw_evidence_hash": chain[0].get("raw_evidence_hash"),
+               "observed_at": chain[0].get("observed_at"),
+               "request_parameters": chain[0].get("request_parameters"),
+               "provider": chain[0].get("_source", "unknown"),
+               "decoded_contract_count": len(chain),
+               "quotes": [{k: val for k, val in item.items() if k != "_raw_response"} for item in chain]}
 
     records = []
     for item in chain:
@@ -2535,6 +2566,11 @@ def process_ticker(ticker: str, conn: sqlite3.Connection, form4_dict: Optional[d
             q = item.get("last_quote", {})
             records.append({
                 "contract_type":      d.get("contract_type"),
+                **{key: item.get(key) for key in (
+                    "option_symbol", "underlying", "quote_provider", "currency", "multiplier", "deliverable",
+                    "provider_quote_time", "observed_at", "raw_evidence_hash", "quote_state",
+                    "request_parameters")},
+                "indicative_mid": q.get("indicative_mid"),
                 "strike_price":       d.get("strike_price"),
                 "expiration_date":    pd.to_datetime(d.get("expiration_date")),
                 "implied_volatility": item.get("implied_volatility"),
@@ -2549,13 +2585,13 @@ def process_ticker(ticker: str, conn: sqlite3.Connection, form4_dict: Optional[d
             continue
 
     if not records:
-        return None
+        return {"acquisition_status": "NO_DATA", "reason": "NO_DECODABLE_CHAIN_ROWS", "capture": capture}
 
     options_df = pd.DataFrame(records).dropna(
         subset=["implied_volatility", "strike_price", "expiration_date"]
     )
     if options_df.empty:
-        return None
+        return {"acquisition_status": "NO_DATA", "reason": "CHAIN_REQUIRED_FIELDS_UNAVAILABLE", "capture": capture}
 
     # Fetch real IV history from MarketData.app (or load from cache)
     iv_series = get_iv_series(ticker, price_data["spot"], conn)
@@ -2563,7 +2599,7 @@ def process_ticker(ticker: str, conn: sqlite3.Connection, form4_dict: Optional[d
     # ── STEP 2: VMS + direction voting (now has real momentum/RSI/MA inputs)
     vms = compute_vms(price_data, options_df, iv_series)
     if not vms:
-        return None
+        return {"acquisition_status": "NO_DATA", "reason": "VMS_INPUTS_UNAVAILABLE", "capture": capture}
 
     # ── STEP 3: Score contracts using long-options intelligence layer
     contracts = score_long_contracts(ticker, options_df, price_data["spot"], vms)
@@ -2607,6 +2643,7 @@ def process_ticker(ticker: str, conn: sqlite3.Connection, form4_dict: Optional[d
         "etf_flow":     etf_flow,
         "contracts":    contracts,
         "chain_source": chain_source,
+        "capture": capture,
     }
 
 
@@ -2638,6 +2675,7 @@ def run_scan(universe: list, pipeline_universe: set,
     """Parallel VMS scan across universe. Returns (contracts_df, vms_df)."""
     all_contracts = []
     vms_summary   = []
+    acquisition, captures = [], []
     attempted = successful = no_data = errors = 0
     real_iv_count = synthetic_iv_count = 0
 
@@ -2653,11 +2691,21 @@ def run_scan(universe: list, pipeline_universe: set,
 
         for future in as_completed(futures):
             ticker = futures[future]
+            attempted += 1
+            disposition = {"ticker": ticker, "tier": tier_label, "status": "ERROR",
+                           "reason": "PROCESSING_FAILED"}
             try:
                 result = future.result()
-                attempted += 1
+
+                if result and result.get("acquisition_status") == "NO_DATA":
+                    disposition.update(status="NO_DATA", reason=result["reason"])
+                    if result.get("capture"):
+                        captures.append(result["capture"])
+                    continue  # finally records the failed attempt, never forces it into intake
 
                 if result:
+                    if result.get("capture"):
+                        captures.append(result["capture"])
                     successful += 1
                     v   = result["vms"]
                     tag = "KNOWN" if ticker in pipeline_universe else "NEW"
@@ -2746,15 +2794,22 @@ def run_scan(universe: list, pipeline_universe: set,
                             f"{_dir} chain={_chain_src} | "
                             f"contracts={len(result['contracts'])}{_warn_str}"
                         )
+                    disposition.update(status="SUCCESS", reason="SCORING_COMPLETED")
                 else:
+                    disposition.update(status="NO_DATA", reason="REQUIRED_INPUT_UNAVAILABLE_STAGE_UNKNOWN")
                     no_data += 1
                     log.debug(f"  {ticker:<6} | No data")
 
             except Exception as e:
-                attempted += 1
                 errors += 1
                 log.debug(f"  {ticker:<6} | Error: {e}")
+                disposition.update(reason=type(e).__name__)
+            finally:
+                acquisition.append(disposition)
 
+    successful = sum(a["status"] == "SUCCESS" for a in acquisition)
+    no_data = sum(a["status"] == "NO_DATA" for a in acquisition)
+    errors = sum(a["status"] == "ERROR" for a in acquisition)
     log.info(
         f"{tier_label}: attempted={attempted} successful={successful} "
         f"no_data={no_data} errors={errors} | "
@@ -2774,6 +2829,9 @@ def run_scan(universe: list, pipeline_universe: set,
         pd.DataFrame(all_contracts).sort_values("olis_score", ascending=False).reset_index(drop=True)
         if all_contracts else pd.DataFrame()
     )
+
+    contracts_df.attrs["scanner_acquisition"] = acquisition
+    contracts_df.attrs["scanner_captures"] = captures
 
     return contracts_df, vms_df
 
@@ -2851,16 +2909,18 @@ def _scanner_route(vms_score: float, vms_decision: str) -> str:
 
 
 def write_outputs(contracts_df: pd.DataFrame, vms_df: pd.DataFrame,
-                  run_id: str, tiers_run: list, dry_run: bool) -> dict:
+                  run_id: str, tiers_run: list, dry_run: bool, *,
+                  acquisition=None, captures=None) -> dict:
     if dry_run:
         log.info("[DRY RUN] Output writing skipped")
         return {}
 
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    if acquisition is None:
+        acquisition = contracts_df.attrs.get("scanner_acquisition")
+    if captures is None:
+        captures = contracts_df.attrs.get("scanner_captures")
 
-    if not contracts_df.empty:
-        contracts_df.to_csv(OUTPUT_DIR / f"contracts_{run_id}.csv",  index=False)
-        contracts_df.to_csv(OUTPUT_DIR / "contracts_latest.csv",      index=False)
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
     if not vms_df.empty:
         # L2-STEP7: scanner_primary_route — prefer LSS route; fall back to VMS route.
@@ -2874,8 +2934,6 @@ def write_outputs(contracts_df: pd.DataFrame, vms_df: pd.DataFrame,
         vms_df["signal_source"]      = "MICROSTRUCTURE"
         vms_df["news_terminal_role"] = "CONFIRMATION_ONLY"
         vms_df["scanner_manifest_at"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-        vms_df.to_csv(OUTPUT_DIR / f"vms_scoreboard_{run_id}.csv",   index=False)
-        vms_df.to_csv(OUTPUT_DIR / "vms_scoreboard_latest.csv",       index=False)
 
     def tlist(df, decision, tag):
         if df.empty: return []
@@ -2946,7 +3004,7 @@ def write_outputs(contracts_df: pd.DataFrame, vms_df: pd.DataFrame,
     # Preserve all scanned tickers for context, even when evidence is incomplete.
     _detected_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     _ticker_rows: dict = {}
-    if not vms_df.empty and "lss_decision" in vms_df.columns:
+    if not vms_df.empty:
         for _, _row in vms_df.iterrows():
             _tk = str(_row.get("ticker", "")).strip().upper()
             if _tk:
@@ -2960,9 +3018,16 @@ def write_outputs(contracts_df: pd.DataFrame, vms_df: pd.DataFrame,
                 }
     manifest["tickers"] = _ticker_rows
 
+    from contracts.scanner_publication import publish_capture
+    manifest["run_kind"] = "TEST" if "TEST" in tiers_run or run_id.endswith("_TEST") else "PRODUCTION"
+    manifest = publish_capture(OUTPUT_DIR, manifest, contracts_df, vms_df,
+                               acquisition=acquisition, captures=captures)
+
     # L4-STEP1: Persist signal_history.json — append new entries, prune >90 days.
     try:
         _history: dict = {}
+        if manifest["run_kind"] == "TEST":
+            return manifest  # synthetic fixtures never touch production signal history
         if SIGNAL_HISTORY_PATH.exists():
             try:
                 _history = json.loads(SIGNAL_HISTORY_PATH.read_text(encoding="utf-8"))
@@ -2994,9 +3059,6 @@ def write_outputs(contracts_df: pd.DataFrame, vms_df: pd.DataFrame,
         log.debug("Signal history updated: %d LSS-active tickers", len(_ticker_rows))
     except Exception as _he:
         log.warning("Signal history write failed (non-critical): %s", _he)
-
-    with open(OUTPUT_DIR / "scanner_manifest.json", "w") as f:
-        json.dump(manifest, f, indent=2)
 
     log.info(f"Outputs → {OUTPUT_DIR}")
     log.info(
@@ -3102,7 +3164,16 @@ def main():
                         help="Seed IV cache locally, then backfill only missing dates from MarketData")
     parser.add_argument("--marketdata-key",   default=None,
                         help="MarketData.app API key (overrides MARKETDATA_API_KEY env var)")
+    parser.add_argument("--saved-intelligence", type=Path,
+                        help="Pinned saved Lab book JSON; export a Claude shortlist after scanning, without Evening")
+    parser.add_argument("--shortlist-output", type=Path,
+                        default=OUTPUT_DIR / "standalone_shortlists")
     args = parser.parse_args()
+
+    saved_intelligence = None
+    if args.saved_intelligence:
+        from contracts.scanner_shortlist import read_saved_intelligence
+        saved_intelligence = read_saved_intelligence(args.saved_intelligence)
 
     if not args.tier1 and not args.tier2 and not args.tickers and not args.rebuild_iv_cache and not args.test:
         parser.error("Specify at least one of: --tier1  --tier2  --tickers  --test  --rebuild-iv-cache")
@@ -3115,7 +3186,7 @@ def main():
         log.error("No MarketData.app API key. Use --marketdata-key or set MARKETDATA_API_KEY")
         sys.exit(1)
 
-    run_id = datetime.now().strftime("%Y%m%d_%H%M")
+    run_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
 
     print(f"""
     ╔════════════════════════════════════════════════════════════════╗
@@ -3133,14 +3204,12 @@ def main():
     marketdata    : {'REAL IV rank' if MARKETDATA_API_KEY != 'YOUR_MARKETDATA_API_KEY' else 'SYNTHETIC fallback (no key)'}
     """)
 
-    conn             = init_iv_cache()
     pipeline_universe = load_pipeline_universe()
 
     # ── Test mode — synthetic data, zero API calls ────────────────────────────
     if args.test:
         log.info("Starting TEST MODE — no API calls will be made")
         contracts_df, vms_df = run_test_scan(pipeline_universe, top_n=args.top_n)
-        conn.close()
         run_id_test = run_id + "_TEST"
         print_summary(contracts_df, vms_df, run_id_test, args.top_n)
         # Always write outputs in test mode (even without --dry-run)
@@ -3149,6 +3218,9 @@ def main():
         log.info("Test complete. To test orchestrator handshake:")
         log.info("  python intelligent_orchestrator.py --validate --run-id <run_id>")
         sys.exit(0)
+
+    # Synthetic mode must never initialize or alter the production IV database.
+    conn = init_iv_cache()
 
     # ── Standalone IV cache rebuild ───────────────────────────────────────────
     if args.rebuild_iv_cache:
@@ -3168,10 +3240,13 @@ def main():
     all_contracts = pd.DataFrame()
     all_vms       = pd.DataFrame()
     tiers_run     = []
+    acquisition, captures = [], []
 
     if args.tickers:
         custom = [t.strip().upper() for t in args.tickers.split(",")]
         c_df, v_df = run_scan(custom, pipeline_universe, "CUSTOM", args.top_n, conn)
+        acquisition.extend(c_df.attrs.get("scanner_acquisition", []))
+        captures.extend(c_df.attrs.get("scanner_captures", []))
         all_contracts = pd.concat([all_contracts, c_df], ignore_index=True)
         all_vms       = pd.concat([all_vms, v_df],       ignore_index=True)
         tiers_run.append("CUSTOM")
@@ -3181,6 +3256,8 @@ def main():
         t1 = build_tier1_universe()
         if t1:
             c_df, v_df = run_scan(t1, pipeline_universe, "TIER1", args.top_n, conn)
+            acquisition.extend(c_df.attrs.get("scanner_acquisition", []))
+            captures.extend(c_df.attrs.get("scanner_captures", []))
             all_contracts = pd.concat([all_contracts, c_df], ignore_index=True)
             all_vms       = pd.concat([all_vms, v_df],       ignore_index=True)
             tiers_run.append("TIER1")
@@ -3191,6 +3268,8 @@ def main():
         t2 = tier2_remaining(t1)
         if t2:
             c_df, v_df = run_scan(t2, pipeline_universe, "TIER2", args.top_n, conn)
+            acquisition.extend(c_df.attrs.get("scanner_acquisition", []))
+            captures.extend(c_df.attrs.get("scanner_captures", []))
             all_contracts = pd.concat([all_contracts, c_df], ignore_index=True)
             all_vms       = pd.concat([all_vms, v_df],       ignore_index=True)
         tiers_run.append("TIER2")
@@ -3205,14 +3284,22 @@ def main():
             .reset_index(drop=True)
         )
     if not all_contracts.empty:
-        all_contracts = (
-            all_contracts.sort_values("olis_score", ascending=False)
-            .drop_duplicates(subset=["ticker","type","strike","expiry"], keep="first")
-            .reset_index(drop=True)
-        )
+        from contracts.scanner_publication import deduplicate_nominations
+        all_contracts = deduplicate_nominations(
+            all_contracts.sort_values("olis_score", ascending=False).reset_index(drop=True))
 
     print_summary(all_contracts, all_vms, run_id, args.top_n)
-    write_outputs(all_contracts, all_vms, run_id, tiers_run, args.dry_run)
+    published = write_outputs(all_contracts, all_vms, run_id, tiers_run, args.dry_run,
+                              acquisition=acquisition, captures=captures)
+    if args.saved_intelligence and published:
+        from contracts.scanner_shortlist import build_shortlist, write_shortlist, read_saved_intelligence
+        from contracts.scanner_publication import sha256
+        handoff = build_shortlist(published, saved_intelligence,
+                                 decision_clock=datetime.now(timezone.utc).isoformat())
+        handoff["saved_intelligence_file"] = str(args.saved_intelligence.resolve())
+        handoff["input_hashes"]["saved_intelligence_file"] = sha256(args.saved_intelligence)
+        receipt = write_shortlist(args.shortlist_output, handoff)
+        log.info("Standalone Claude handoff recorded (not execution approval): %s", receipt["json"])
 
     log.info(f"Done. Log: {log_file}")
 

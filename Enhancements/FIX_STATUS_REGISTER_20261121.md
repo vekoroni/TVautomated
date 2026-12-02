@@ -1467,3 +1467,27 @@ Design: `Enhancements\fix_inbox_audit_20261201\WP02_MACRO_STATE_AND_CONTEXT_ROOT
 - **One fix found by the replay:** it showed the futures snapshot keeps its rows at the top level. That was fixed, with a test added.
 
 - **Dated update, 1 Dec 2026 ~22:55Z:** ACK pasted all five WP02 prompts: thesis v3.2, triage v3.1, and open, pre-close and post-close v3.3. The live routines match the files exactly, and the schedules are unchanged. Wired is now YES-REPORTED. The first live runs are the 2 Dec thesis (08:00 London) and the open monitor (09:50 ET).
+
+## Dated correction — 2 December 2026: standalone scanner reliability
+
+ACK released the scanner build hold for quote/publication fixes and then explicitly
+approved a standalone scanner route instead of requiring the full Evening pipeline.
+The historical section 25 BUILD HELD entries describe the 26 November decision;
+they are not a claim that today's approved standalone work remains prohibited.
+
+SCN-01 and the standalone SCN-04/03 producer slice are implemented: truthful quote
+states and exact provider identity; immutable hash-bound capture, acquisition
+census, empty publication and TEST isolation; saved-intelligence shortlist JSON/CSV
+handoff in four consumed evidence families. No scoring retune, provider call,
+pipeline run, activation, scheduler change or Lane B edit. SCN-02/03 full
+pipeline/Lab origin propagation was intentionally **not** expanded after ACK
+changed the route. Claude owns receiving-side Lane B acceptance.
+
+Evidence and limitations: `Enhancements/scanner_reliability/STANDALONE_HANDOFF_20261202.md`;
+saved artifacts under `Documents/Codex/2026-07-24/a/SCANNER_RELIABILITY_20261202`.
+173 archived candidates retained; 166 reproduced identically by old/new scorers;
+seven unreproduced by both remain explicitly unverified. Raw quote identities and
+the 11 failed-attempt identities cannot be recovered from these legacy CSVs.
+Branch: `fix/standalone-scanner-reliability-20261202`. Offline implemented/tested;
+integration/activation, Claude receiver and approved forward capture remain pending.
+Not CLOSED. SCN-05..08 remain deferred.

@@ -94,12 +94,14 @@ def test_manifest_retains_low_score_ticker_and_reports_actual_route_source(tmp_p
         "lss_route": "WATCHLIST_ONLY",
     }])
     manifest = scanner.write_outputs(pd.DataFrame(), rows, "test", ["TEST"], False)
-    scoreboard = pd.read_csv(tmp_path / "vms_scoreboard_latest.csv")
+    scoreboard = pd.read_csv(manifest["files"]["vms_scoreboard"])
+    assert not (tmp_path / "vms_scoreboard_latest.csv").exists()  # TEST namespace, not production
     assert scoreboard.loc[0, "scanner_primary_route"] == "WATCHLIST_ONLY"
     assert scoreboard.loc[0, "route_source"] == "SCANNER_LSS"
     assert manifest["tickers"]["TEST"]["lss_decision"] == "LEAD_INCOMPLETE"
     assert manifest["go_new"] == ["TEST"]  # VMS finding remains discoverable
-    assert json.loads((tmp_path / "scanner_manifest.json").read_text())["tickers"]["TEST"]
+    assert json.loads((tmp_path / "test" / "scanner_manifest.json").read_text())["tickers"]["TEST"]
+    assert not (tmp_path / "scanner_manifest.json").exists()
 
 
 def test_pipeline_context_preserves_missing_evidence_without_upgrading_route(tmp_path, monkeypatch):

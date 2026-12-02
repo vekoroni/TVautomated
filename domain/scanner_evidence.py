@@ -6,6 +6,37 @@ exchange sweep or which side initiated a trade without transaction prints.
 
 from __future__ import annotations
 
+import math
+
+
+def quote_state(bid, ask, indicative_mid=None) -> str:
+    """Only positive, ordered, observed sides are executable scanner evidence.
+
+    Zero bid is observed absence of a buyer, not a missing quote. An indicative
+    mid never supplies a missing side. No age-only filter is introduced here.
+    """
+    def number(value):
+        if value is None:
+            return None
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return float('nan')
+    b, a, m = map(number, (bid, ask, indicative_mid))
+    if any(x is not None and not math.isfinite(x) for x in (b, a)):
+        return 'NONFINITE'
+    if any(x is not None and x < 0 for x in (b, a)):
+        return 'INVALID'
+    if b == 0:
+        return 'ZERO_BID'
+    if b is None and a is None:
+        if m is not None and not math.isfinite(m):
+            return 'NONFINITE'
+        return 'INDICATIVE_ONLY' if m is not None else 'MISSING'
+    if b is None or a is None or a == 0:
+        return 'ONE_SIDED'
+    return 'CROSSED' if b > a else 'OBSERVED_TWO_SIDED'
+
 
 def volume_concentration_side(call_volume: int, put_volume: int) -> str:
     """Classify observed chain volume, preserving the no-volume state."""
